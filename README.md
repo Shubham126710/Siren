@@ -1,56 +1,61 @@
 <div align="center">
   <br />
-  <img src="./src-tauri/icons/icon.png" alt="Siren" width="84" height="84" />
-  <h1>Siren</h1>
-  <p>Precision acoustic control for desktop.</p>
-
-  <p>
-    <img src="https://img.shields.io/badge/platform-macOS-000000?style=flat-square&color=000000&labelColor=111111" alt="macOS" />
-    <img src="https://img.shields.io/badge/shell-Tauri_v2-000000?style=flat-square&color=000000&labelColor=111111" alt="Tauri v2" />
-    <img src="https://img.shields.io/badge/UI-React_19-000000?style=flat-square&color=000000&labelColor=111111" alt="React 19" />
-    <img src="https://img.shields.io/badge/language-TypeScript-000000?style=flat-square&color=000000&labelColor=111111" alt="TypeScript" />
-    <img src="https://img.shields.io/badge/styles-Tailwind_CSS-000000?style=flat-square&color=000000&labelColor=111111" alt="Tailwind CSS" />
-    <img src="https://img.shields.io/badge/release-v0.1-000000?style=flat-square&color=000000&labelColor=111111" alt="v0.1" />
-  </p>
-
-  <p>
-    <a href="#overview">Overview</a> ·
-    <a href="#screenshots">Screenshots</a> ·
-    <a href="#features">Design System & Architecture</a> ·
-    <a href="#shortcuts">Shortcuts</a> ·
-    <a href="#getting-started">Getting Started</a> ·
-    <a href="#roadmap">Roadmap</a>
-  </p>
+  <img src="./src-tauri/icons/icon.png" alt="Siren" width="72" height="72" />
   <br />
+  <h1 align="center"><strong>Siren</strong></h1>
+  <p align="center"><em>Precision acoustic control for desktop.</em></p>
+
+  <p align="center">
+    <img src="https://img.shields.io/badge/macOS-000000?style=flat-square&color=000000&labelColor=161618" alt="macOS" />&nbsp;
+    <img src="https://img.shields.io/badge/Tauri_v2-000000?style=flat-square&color=000000&labelColor=161618" alt="Tauri v2" />&nbsp;
+    <img src="https://img.shields.io/badge/React_19-000000?style=flat-square&color=000000&labelColor=161618" alt="React 19" />&nbsp;
+    <img src="https://img.shields.io/badge/TypeScript-000000?style=flat-square&color=000000&labelColor=161618" alt="TypeScript" />&nbsp;
+    <img src="https://img.shields.io/badge/Tailwind-000000?style=flat-square&color=000000&labelColor=161618" alt="Tailwind CSS" />&nbsp;
+    <img src="https://img.shields.io/badge/v0.1-000000?style=flat-square&color=000000&labelColor=161618" alt="v0.1" />
+  </p>
+
+  <p align="center">
+    <sub>
+      <a href="#overview">Overview</a> &nbsp;·&nbsp;
+      <a href="#screenshots">Screenshots</a> &nbsp;·&nbsp;
+      <a href="#architecture">Architecture</a> &nbsp;·&nbsp;
+      <a href="#shortcuts">Shortcuts</a> &nbsp;·&nbsp;
+      <a href="#getting-started">Getting Started</a> &nbsp;·&nbsp;
+      <a href="#roadmap">Roadmap</a>
+    </sub>
+  </p>
 </div>
 
----
+<br />
 
 ## Overview
 
-Siren is a monochrome, matte-black (`#000000`) desktop acoustic instrument for Soundcore Bluetooth hardware, built with Tauri v2, Rust, React, and TypeScript. Brand-specific Bluetooth logic stays strictly behind a trait-based Rust adapter (`HeadphoneAdapter`) so the interface remains decoupled from vendor protocols as new hardware support lands. Currently at `v0.1`, all controls run end-to-end against `MockSoundcoreAdapter` with simulated 100 ms latency while real RFCOMM / OpenSCQ30 transport is prepared for Phase 2.
-
-## Screenshots
+Siren is a monochrome, matte-black (`#000000`) desktop acoustic instrument for Soundcore Bluetooth hardware built with Tauri v2, Rust, React, and TypeScript. Brand-specific Bluetooth logic stays isolated behind a trait-based Rust `HeadphoneAdapter` boundary, running end-to-end against `MockSoundcoreAdapter` in `v0.1` while real RFCOMM / OpenSCQ30 transport is prepared for Phase 2.
 
 <p align="center">
-  <img src="./.github/assets/cover.png" alt="Siren Cover Stage" width="100%" /><br />
-  <sub><em>Cover Stage — oversized <code>SIREN</code> wordmark occluded behind the WebGL <code>ParticleAgent</code> bust and sparse ambient starfield.</em></sub>
+  <img src="./.github/assets/cover.png" alt="Siren Cover Stage" width="100%" />
+  <br />
+  <sub><em>Depth-occluded <code>SIREN</code> wordmark behind the WebGL <code>ParticleAgent</code> bust and sparse ambient starfield.</em></sub>
 </p>
+
+## Screenshots
 
 <table>
   <tr>
     <td width="50%" align="center">
-      <img src="./.github/assets/auth.png" alt="Siren Sign In" width="100%" /><br />
-      <sub><em>Authentication — sharp split hairline frame with tab-synced header, hardware preview, and zero-shift form switching.</em></sub>
+      <img src="./.github/assets/auth.png" alt="Siren Sign In" width="100%" />
+      <br />
+      <sub><em>Authentication — tab-synced header, hardware preview, zero-shift form.</em></sub>
     </td>
     <td width="50%" align="center">
-      <img src="./.github/assets/workspace.png" alt="Siren Hardware Workspace" width="100%" /><br />
-      <sub><em>Workspace — monumental battery telemetry, segmented tick-bar meters, studio cutout render, and collapsible sidebar.</em></sub>
+      <img src="./.github/assets/workspace.png" alt="Siren Hardware Workspace" width="100%" />
+      <br />
+      <sub><em>Workspace — battery telemetry, tick-bar meters, collapsible sidebar.</em></sub>
     </td>
   </tr>
 </table>
 
-<h2 id="features">Design System & Architecture</h2>
+<h2 id="architecture">Design System & Architecture</h2>
 
 - **Matte Hardware Aesthetic:** Pure `#000000` canvas, `1px` `#1C1C1F` hairline dividers, `0px` corners, and zero glow, drop shadow, or gradient clutter across workspace views.
 - **Technical Typography:** `DM Sans` UI headings, `Inter` Black (`900`) display hero wordmark, and `DM Mono` `tabular-nums` for battery percentages, dB/Hz readouts, firmware, and keycap labels.
@@ -150,6 +155,6 @@ Siren/
 
 ---
 
-<p align="center">
-  <sub>Created by <strong>Shubham Upadhyay</strong> · MIT License (license file planned)</sub>
-</p>
+<div align="center">
+  <sub>Shubham Upadhyay &nbsp;·&nbsp; MIT License (license file planned)</sub>
+</div>
