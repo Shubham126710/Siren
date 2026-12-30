@@ -70,6 +70,16 @@
   scrollbar-gutter: stable;
 }
 
+.siren-squircle {
+  border-radius: 22%;
+}
+
+@supports (corner-shape: squircle) {
+  .siren-squircle {
+    corner-shape: squircle;
+  }
+}
+
 /* Flat hairline range slider */
 input[type="range"].hairline-range {
   -webkit-appearance: none;

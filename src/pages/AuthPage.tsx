@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Loader2 } from "lucide-react";
 import { HardwareRender } from "../components/HardwareRender";
 import { MacActionButton } from "../components/MacActionButton";
+import { SirenLogo } from "../components/SirenLogo";
 import { useApp } from "../context/AppContext";
 
 type AuthMode = "signin" | "signup";
@@ -98,8 +99,9 @@ export function AuthPage() {
           onClick={() => navigate("cover")}
         />
 
-        <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#52525b]">
-          Siren · Sign In
+        <span className="inline-flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.12em] text-[#52525b]">
+          <SirenLogo size={16} priority />
+          <span>Siren · Sign In</span>
         </span>
       </header>
 
@@ -108,8 +110,9 @@ export function AuthPage() {
           {/* Left editorial hardware column */}
           <div className="hidden md:flex md:col-span-6 flex-col justify-between border-r border-[#1c1c1f]">
             <div className="p-9 pb-4">
-              <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#71717a]">
-                Siren · Acoustic Instrument
+              <p className="inline-flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.14em] text-[#71717a]">
+                <SirenLogo size={20} priority />
+                <span>Siren · Acoustic Instrument</span>
               </p>
               <h1 className="mt-4 text-[30px] font-medium tracking-[-0.032em] leading-[1.12] text-[#f4f4f5]">
                 Monochrome control for acoustic hardware.

@@ -4,6 +4,7 @@ import { EqCurveSvg } from "./EqCurveSvg";
 import { HardwareRender } from "./HardwareRender";
 import { Keycap, MacActionButton } from "./MacActionButton";
 import { ParticleAgent } from "./ParticleAgent";
+import { SirenLogo } from "./SirenLogo";
 import { useApp } from "../context/AppContext";
 import { SIREN_STAGES } from "../data/sirenStages";
 import { MOCK_DEVICES, ONBOARDING_PROFILES } from "../lib/presets";
@@ -151,9 +152,12 @@ export function OnboardingOrchestrator({
         className="h-12 shrink-0 px-5 pl-[88px] flex items-center justify-between border-b border-[#1c1c1f]"
       >
         <div className="flex items-center gap-3">
-          <span className="text-[13px] font-medium tracking-[-0.01em]">
-            Setup
-          </span>
+          <div className="inline-flex items-center gap-2">
+            <SirenLogo size={20} priority />
+            <span className="text-[13px] font-medium tracking-[-0.01em]">
+              Setup
+            </span>
+          </div>
           <span className="h-3 w-px bg-[#1c1c1f]" aria-hidden="true" />
           <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#71717a] tabular-nums">
             {stage.index} / 0{SIREN_STAGES.length} · {stage.label}

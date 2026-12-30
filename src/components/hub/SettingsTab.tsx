@@ -1,3 +1,4 @@
+import { SirenLogo } from "../SirenLogo";
 import { useApp } from "../../context/AppContext";
 import { MOCK_DEVICES } from "../../lib/presets";
 
@@ -163,6 +164,24 @@ export function SettingsTab() {
             Quit ⌘Q
           </button>
         </div>
+      </section>
+
+      {/* About Siren */}
+      <section className="px-6 py-5 flex items-center justify-between gap-4">
+        <div className="flex items-center gap-3 min-w-0">
+          <SirenLogo size={32} />
+          <div className="min-w-0">
+            <h3 className="text-[13px] font-medium text-[#f4f4f5]">
+              Siren Desktop Hub
+            </h3>
+            <p className="font-mono text-[10.5px] text-[#52525b] mt-0.5 truncate">
+              v0.1.0 · Source mark: /public/logo.png
+            </p>
+          </div>
+        </div>
+        <span className="font-mono text-[10px] uppercase tracking-[0.08em] text-[#52525b] shrink-0">
+          Tauri v2 · macOS
+        </span>
       </section>
     </div>
   );

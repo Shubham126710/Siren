@@ -8,6 +8,7 @@ import { PresetsTab } from "../components/hub/PresetsTab";
 import { SettingsTab } from "../components/hub/SettingsTab";
 import { Keycap, MacActionButton } from "../components/MacActionButton";
 import { Sidebar } from "../components/Sidebar";
+import { SirenLogo } from "../components/SirenLogo";
 import { useApp } from "../context/AppContext";
 import type { HubTab } from "../types/audio";
 
@@ -63,6 +64,8 @@ export function HubPage() {
           </button>
 
           <span className="h-3 w-px bg-[#1c1c1f]" aria-hidden="true" />
+
+          <SirenLogo size={20} priority />
 
           <div className="flex items-center gap-2 font-mono text-[10.5px] uppercase tracking-[0.1em]">
             <span className="text-[#52525b] tabular-nums">{meta.index}</span>

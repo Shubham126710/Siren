@@ -3,6 +3,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Maximize2, Minimize2, Pause, Play, Volume2, VolumeX } from "lucide-react";
 import { Keycap, MacActionButton } from "../components/MacActionButton";
 import { ParticleAgent } from "../components/ParticleAgent";
+import { SirenLogo } from "../components/SirenLogo";
 import { useApp } from "../context/AppContext";
 import { getStageById, SIREN_STAGES } from "../data/sirenStages";
 
@@ -88,9 +89,12 @@ export function CoverPage() {
         className="h-12 shrink-0 px-5 pl-[88px] flex items-center justify-between border-b border-[#1c1c1f]"
       >
         <div className="flex items-center gap-3">
-          <span className="text-[13px] font-medium tracking-[-0.01em] text-[#f4f4f5]">
-            Siren
-          </span>
+          <div className="inline-flex items-center gap-2">
+            <SirenLogo size={20} priority />
+            <span className="text-[13px] font-medium tracking-[-0.01em] text-[#f4f4f5]">
+              Siren
+            </span>
+          </div>
           <span className="h-3 w-px bg-[#1c1c1f]" aria-hidden="true" />
           <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#71717a] tabular-nums">
             {stage.index} · {stage.label}
