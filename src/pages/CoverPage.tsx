@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Maximize2, Minimize2, Pause, Play, Volume2, VolumeX } from "lucide-react";
+import { AmbientConstellation } from "../components/AmbientConstellation";
 import { Keycap, MacActionButton } from "../components/MacActionButton";
 import { ParticleAgent } from "../components/ParticleAgent";
 import { SirenLogo } from "../components/SirenLogo";
@@ -155,43 +156,62 @@ export function CoverPage() {
         </div>
       </header>
 
-      <main className="relative flex-1 min-h-0 flex flex-col items-center justify-center bg-black">
-        {showParticleStage ? (
-          <div className="w-full flex-1 min-h-0 max-h-[430px]">
+      <main className="relative flex-1 min-h-0 flex flex-col items-center justify-center bg-black overflow-hidden">
+        {/* Ambient monochrome constellation visible across left/right flanks above #000000 */}
+        <AmbientConstellation
+          paused={webglPaused}
+          className="pointer-events-none absolute inset-0 z-[1]"
+        />
+
+        {/* Layered depth hero stage: oversized white SIREN wordmark behind transparent WebGL bust */}
+        <div className="relative z-10 w-full flex-1 min-h-0 max-h-[440px] flex items-center justify-center overflow-hidden">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none select-none absolute inset-0 z-0 flex items-center justify-center px-4 sm:px-8"
+          >
+            <span className="-translate-y-10 font-display font-black uppercase leading-[0.84] tracking-[0.05em] pl-[0.05em] text-[clamp(4.8rem,25.5vw,26rem)] whitespace-nowrap text-white">
+              SIREN
+            </span>
+          </div>
+
+          {showParticleStage ? (
             <ParticleAgent
               state={stage.shaderState}
               paused={webglPaused}
               followCursor={stage.id === "connect"}
-              className="relative h-full w-full"
+              occludeBackdrop
+              className="relative z-10 h-full w-full translate-y-7"
             />
-          </div>
-        ) : (
-          <div className="w-full flex-1 min-h-0 max-h-[430px] flex items-center justify-center">
-            <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#52525b]">
-              Stage hidden · Press ⌘P to restore
-            </span>
-          </div>
-        )}
+          ) : (
+            <div className="relative z-10 h-full w-full flex items-center justify-center">
+              <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#71717a] bg-black px-3 py-1 border border-[#1c1c1f]">
+                Stage hidden · Press ⌘P to restore
+              </span>
+            </div>
+          )}
+        </div>
 
-        <div className="w-full max-w-[680px] px-6 pb-7 pt-1 flex flex-col items-center text-center">
-          <h1 className="text-[31px] font-medium tracking-[-0.03em] leading-[1.08] text-[#f4f4f5]">
+        <div className="relative z-20 w-full max-w-[680px] shrink-0 px-6 pb-8 pt-3 flex flex-col items-center text-center">
+          <p className="text-[14.5px] font-normal text-[#d4d4d8] tracking-[-0.01em] leading-snug">
             Precision acoustic control for desktop.
-          </h1>
-          <p className="mt-2 font-mono text-[11px] text-[#71717a] tracking-[0.02em] min-h-[16px]">
-            {stage.index} / {stage.label} — {stage.subhead}
+          </p>
+          <p className="mt-2 font-mono text-[10.5px] uppercase tracking-[0.16em] text-[#8f8f96] tabular-nums">
+            MACOS · SOUNDCORE · V0.1
           </p>
 
-          <div className="mt-5 flex items-center gap-3">
+          <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
             <MacActionButton
               label="Get Started"
               keycap="⏎"
               variant="primary"
               keyActive={pressedKey === "⏎"}
+              className="h-9 px-4"
               onClick={() => navigate("auth")}
             />
 
             <MacActionButton
               label="Explore as Guest"
+              className="h-9 px-4"
               onClick={continueAsGuest}
             />
           </div>

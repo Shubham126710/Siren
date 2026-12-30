@@ -266,6 +266,7 @@ uniform vec3 uHugFlow;
 uniform float uPx;
 uniform float uDpr;
 uniform float uDensity;
+uniform float uMaskPass;
 
 varying float vAlpha;
 varying vec3 vColor;
@@ -663,6 +664,16 @@ void main() {
   gl_PointSize = mix(bodySize, max(bodySize, fxSize), isHand * max(max(lineW, ringW), dusty));
   gl_PointSize = mix(gl_PointSize, fxSize, hugW);
   vAlpha = clamp(light, 0.0, 1.0);
+
+  // Pass 1 (uMaskPass = 1.0): solid matte #000000 silhouette mask covering
+  // head, neck, collarbone, and chest so zero white text leaks through.
+  float maskOn = step(0.5, uMaskPass);
+  float maskPick = surface * step(leaving, 0.5);
+  float maskHem = smoothstep(-1.08, -0.78, aPos.y);
+  float maskSize = maskPick * max(8.5 * uDpr, (0.044 / uPx) * uDpr);
+  vColor = mix(vColor, vec3(0.0), maskOn);
+  vAlpha = mix(vAlpha, maskPick * maskHem, maskOn);
+  gl_PointSize = mix(gl_PointSize, maskSize, maskOn);
 }
 `;
 
@@ -728,6 +739,7 @@ interface PointerState {
 interface Options {
   reduced: boolean;
   pausedRef: { readonly current: boolean };
+  occludeRef: { readonly current: boolean };
   pointer: { readonly current: PointerState };
   level: { readonly current: number };
 }
@@ -738,6 +750,7 @@ function compile(gl: WebGLRenderingContext, type: number, source: string) {
   gl.shaderSource(shader, source);
   gl.compileShader(shader);
   if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+    console.error("[ParticleAgent] shader compile failed:", gl.getShaderInfoLog(shader));
     gl.deleteShader(shader);
     return null;
   }
@@ -748,7 +761,7 @@ const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x
 
 function createFigure(
   canvas: HTMLCanvasElement,
-  { reduced, pausedRef, pointer, level }: Options,
+  { reduced, pausedRef, occludeRef, pointer, level }: Options,
 ): FigureEngine | null {
   const gl = canvas.getContext("webgl", {
     alpha: true,
@@ -765,6 +778,7 @@ function createFigure(
   gl.attachShader(program, frag);
   gl.linkProgram(program);
   if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+    console.error("[ParticleAgent] program link failed:", gl.getProgramInfoLog(program));
     gl.deleteShader(vert);
     gl.deleteShader(frag);
     gl.deleteProgram(program);
@@ -883,6 +897,7 @@ function createFigure(
   const uPx = uniform("uPx");
   const uDpr = uniform("uDpr");
   const uDensity = uniform("uDensity");
+  const uMaskPass = uniform("uMaskPass");
   const patternNames = Object.keys(PATTERNS) as PatternState[];
   const patternUniforms = patternNames.map((name) => uniform(PATTERNS[name]));
   const weights = patternNames.map(() => 0);
@@ -990,6 +1005,11 @@ function createFigure(
     patternUniforms.forEach((location, i) => gl.uniform1f(location, weights[i]));
     gl.bindBuffer(gl.ARRAY_BUFFER, posBuffer);
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, pos);
+    if (occludeRef.current) {
+      gl.uniform1f(uMaskPass, 1);
+      gl.drawArrays(gl.POINTS, 0, count);
+    }
+    gl.uniform1f(uMaskPass, 0);
     gl.drawArrays(gl.POINTS, 0, count);
   };
 
@@ -1133,6 +1153,7 @@ export interface ParticleAgentProps {
   level?: number;
   followCursor?: boolean;
   paused?: boolean;
+  occludeBackdrop?: boolean;
   className?: string;
 }
 
@@ -1141,6 +1162,7 @@ export function ParticleAgent({
   level,
   followCursor = true,
   paused = false,
+  occludeBackdrop = false,
   className,
 }: ParticleAgentProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -1149,6 +1171,7 @@ export function ParticleAgent({
   const pointer = useRef<PointerState>({ x: 0, y: 0, on: false });
   const loudness = useRef(0);
   const pausedRef = useRef(paused);
+  const occludeRef = useRef(occludeBackdrop);
   const reduced = useReducedMotion();
   const [fallback, setFallback] = useState(false);
   const [contextVersion, setContextVersion] = useState(0);
@@ -1157,6 +1180,11 @@ export function ParticleAgent({
     pausedRef.current = paused;
     engine.current?.refresh();
   }, [paused]);
+
+  useEffect(() => {
+    occludeRef.current = occludeBackdrop;
+    engine.current?.refresh();
+  }, [occludeBackdrop]);
 
   useEffect(() => {
     const el = canvas.current;
@@ -1178,6 +1206,7 @@ export function ParticleAgent({
     const figure = createFigure(el, {
       reduced,
       pausedRef,
+      occludeRef,
       pointer,
       level: loudness,
     });

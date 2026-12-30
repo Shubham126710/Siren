@@ -113,11 +113,12 @@ Every primary action mirrors its native macOS keycap directly in the interface a
 | Quick Command Palette | <kbd>⌘</kbd> <kbd>K</kbd> |
 | Cycle Ambient / ANC Mode | <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>A</kbd> |
 | Bypass / Restore EQ | <kbd>⌘</kbd> <kbd>B</kbd> |
+| Quit Siren | <kbd>⌘</kbd> <kbd>Q</kbd> |
 | Back / Cancel / Dismiss | <kbd>esc</kbd> |
 | Forward / Confirm / Next Step | <kbd>⏎</kbd> |
 
 <details>
-<summary><strong>View all 18 shortcuts</strong></summary>
+<summary><strong>View all shortcuts</strong></summary>
 
 <br />
 
@@ -134,7 +135,6 @@ Every primary action mirrors its native macOS keycap directly in the interface a
 | Focus Stage (Fullscreen) | <kbd>⌘</kbd> <kbd>⌃</kbd> <kbd>F</kbd> |
 | Preferences / Settings | <kbd>⌘</kbd> <kbd>,</kbd> |
 | Keyboard Shortcuts Reference | <kbd>⌘</kbd> <kbd>/</kbd> |
-| Quit Siren | <kbd>⌘</kbd> <kbd>Q</kbd> |
 
 </details>
 
@@ -163,7 +163,9 @@ src/
     HubPage.tsx               Persistent layout (titlebar, sidebar, status strip)
   components/
     Sidebar.tsx               Collapsible navigation rail & hover tooltips
-    ParticleAgent.tsx         Plain-WebGL monochrome particle bust
+    SirenLogo.tsx             Canonical /public/logo.png macOS squircle mark
+    AmbientConstellation.tsx  Lightweight starfield canvas behind cover hero
+    ParticleAgent.tsx         Plain-WebGL monochrome particle bust + occlusion mask
     HardwareRender.tsx        Device PNG loader with SVG silhouette fallback
     TickBatteryMeter.tsx      Segmented vertical tick-bar telemetry meter
     EqCurveSvg.tsx            Flat monochrome SVG frequency response curve
@@ -190,14 +192,14 @@ public/
 
 </details>
 
-<h2 id="roadmap">Roadmap</h2>
+<h2 id="roadmap">Roadmap (Phase 2)</h2>
 
 | Status | Milestone |
 | --- | --- |
 | Done | Tauri v2 + React + Rust trait architecture & `MockSoundcoreAdapter` |
-| Done | Multi-screen monochrome UI, 8-band EQ, local presets, native macOS menu bar & keycap navigation |
-| Planned | **Signed Tauri macOS `.dmg` Releases** — regenerate `src-tauri/icons/icon.icns` from `public/logo.png` and ship Apple Silicon & Universal installers via GitHub Releases |
-| Planned | **Real Soundcore Bluetooth Transport** — RFCOMM / OpenSCQ30 discovery and packet framing in `adapters/soundcore.rs` |
+| Done | v0.1 visual milestone: layered cover stage, refined auth, 8-band EQ, local presets, native macOS menu bar & keycap navigation |
+| Next | **Soundcore Q20i Bluetooth Adapter Layer** — real RFCOMM / OpenSCQ30 discovery and packet framing inside `src-tauri/src/adapters/soundcore.rs` |
+| Next | **Signed Tauri macOS `.dmg` Build** — Apple Silicon & Universal installers packaged with native `icons/icon.icns` via GitHub Releases |
 | Planned | **Multi-Brand Adapter Support** — pluggable Rust adapters for additional headphone ecosystems |
 | Planned | **Live Profile Sync & Firmware** — import/export EQ JSON profiles, real-time battery telemetry, and firmware inspection |
 
