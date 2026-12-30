@@ -1,0 +1,207 @@
+import { MacActionButton } from "../MacActionButton";
+import { useApp } from "../../context/AppContext";
+import type { AncMode } from "../../types/audio";
+
+const MODES: readonly {
+  id: AncMode;
+  code: string;
+  title: string;
+  detail: string;
+}[] = [
+  {
+    id: "noiseCanceling",
+    code: "01",
+    title: "Noise Canceling",
+    detail:
+      "Inverse-phase attenuation tuned for cabins, transit rumble, and desk acoustics.",
+  },
+  {
+    id: "transparency",
+    code: "02",
+    title: "Transparency",
+    detail:
+      "Pass-through microphone routing for voices and environmental awareness.",
+  },
+  {
+    id: "normal",
+    code: "03",
+    title: "Normal",
+    detail:
+      "Active processing disabled to maximize battery endurance and passive seal.",
+  },
+];
+
+const STRENGTH_LABELS = [
+  "Light",
+  "Balanced",
+  "Commute",
+  "Deep",
+  "Max",
+] as const;
+
+export function AmbientTab() {
+  const {
+    device,
+    ancMode,
+    isAncUpdating,
+    changeAncMode,
+    cycleAncMode,
+    ambientPrefs,
+    updateAmbientPrefs,
+    pressedKey,
+  } = useApp();
+
+  const isConnected = device?.isConnected ?? false;
+  const strengthActive = ancMode === "noiseCanceling" && isConnected;
+
+  return (
+    <div className="h-full flex flex-col bg-black">
+      <div className="px-6 py-4 border-b border-[#1c1c1f] flex items-center justify-between gap-4">
+        <div>
+          <p className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#71717a]">
+            Acoustic Isolation Matrix
+          </p>
+          <h2 className="mt-1 text-[20px] font-medium tracking-[-0.025em] text-[#f4f4f5]">
+            Ambient Sound
+          </h2>
+        </div>
+
+        <MacActionButton
+          label="Cycle Mode"
+          keycap="⌘⇧A"
+          keyActive={pressedKey === "⌘⇧A"}
+          disabled={!isConnected || isAncUpdating}
+          className="h-8 px-3 text-[11px]"
+          onClick={() => void cycleAncMode()}
+        />
+      </div>
+
+      {/* 3-column hairline-ruled mode matrix */}
+      <div className="grid grid-cols-1 md:grid-cols-3 border-b border-[#1c1c1f] divide-y md:divide-y-0 md:divide-x divide-[#1c1c1f]">
+        {MODES.map(({ id, code, title, detail }) => {
+          const active = ancMode === id;
+          return (
+            <button
+              key={id}
+              type="button"
+              disabled={!isConnected || isAncUpdating}
+              onClick={() => {
+                if (!active) void changeAncMode(id);
+              }}
+              className={`relative p-6 min-h-[210px] flex flex-col justify-between text-left transition-colors cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${
+                active ? "bg-[#0a0a0c]" : "hover:bg-[#050506]"
+              }`}
+            >
+              {active && (
+                <span
+                  aria-hidden="true"
+                  className="absolute left-0 right-0 top-0 h-px bg-[#f4f4f5]"
+                />
+              )}
+              <div>
+                <div className="flex items-center justify-between mb-6 font-mono text-[10px] tabular-nums">
+                  <span className={active ? "text-[#f4f4f5]" : "text-[#52525b]"}>
+                    {code}
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 text-[#71717a]">
+                    <span
+                      className="w-1.5 h-1.5"
+                      style={{
+                        backgroundColor: active ? "#f4f4f5" : "#27272a",
+                      }}
+                    />
+                    {active ? "ACTIVE" : "STANDBY"}
+                  </span>
+                </div>
+
+                <h3 className="text-[16px] font-medium tracking-[-0.015em] text-[#f4f4f5]">
+                  {title}
+                </h3>
+              </div>
+
+              <p className="text-[12px] leading-relaxed text-[#71717a] mt-6">
+                {detail}
+              </p>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Hairline tuning rows */}
+      <div className="divide-y divide-[#1c1c1f]">
+        <div className={`px-6 py-6 ${strengthActive ? "opacity-100" : "opacity-40"}`}>
+          <div className="flex items-baseline justify-between mb-4">
+            <div>
+              <h3 className="text-[13px] font-medium text-[#f4f4f5]">
+                Attenuation Strength
+              </h3>
+              <p className="font-mono text-[10.5px] text-[#52525b] mt-0.5">
+                {ancMode === "noiseCanceling"
+                  ? "Local mock parameter staged for Soundcore ANC depth packets"
+                  : "Enable Noise Canceling to adjust strength"}
+              </p>
+            </div>
+            <span className="font-mono text-[12px] tabular-nums text-[#f4f4f5]">
+              {ambientPrefs.ancStrength} / 5 · {STRENGTH_LABELS[ambientPrefs.ancStrength - 1]}
+            </span>
+          </div>
+
+          <input
+            type="range"
+            min={1}
+            max={5}
+            step={1}
+            disabled={!strengthActive}
+            value={ambientPrefs.ancStrength}
+            onChange={(e) =>
+              updateAmbientPrefs({ ancStrength: Number(e.target.value) })
+            }
+            aria-label="Noise Cancellation Strength"
+            className="hairline-range w-full"
+          />
+
+          <div className="flex justify-between mt-3 font-mono text-[10px] text-[#52525b] tabular-nums">
+            {STRENGTH_LABELS.map((label, idx) => (
+              <span
+                key={label}
+                className={
+                  ambientPrefs.ancStrength === idx + 1 ? "text-[#f4f4f5]" : undefined
+                }
+              >
+                0{idx + 1} {label}
+              </span>
+            ))}
+          </div>
+        </div>
+
+        <div className="px-6 py-5 flex items-center justify-between gap-4">
+          <div>
+            <h3 className="text-[13px] font-medium text-[#f4f4f5]">
+              Wind Noise Reduction
+            </h3>
+            <p className="font-mono text-[10.5px] text-[#52525b] mt-0.5">
+              High-pass feedforward microphone attenuation (saved locally)
+            </p>
+          </div>
+
+          <button
+            type="button"
+            role="switch"
+            aria-checked={ambientPrefs.windReduction}
+            disabled={!isConnected}
+            onClick={() =>
+              updateAmbientPrefs({ windReduction: !ambientPrefs.windReduction })
+            }
+            className={`h-8 px-3.5 border font-mono text-[10.5px] uppercase tracking-[0.08em] transition-colors cursor-pointer disabled:opacity-35 ${
+              ambientPrefs.windReduction
+                ? "bg-[#f4f4f5] text-black border-[#f4f4f5]"
+                : "bg-black text-[#71717a] border-[#1c1c1f] hover:border-[#3f3f46]"
+            }`}
+          >
+            {ambientPrefs.windReduction ? "On" : "Off"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

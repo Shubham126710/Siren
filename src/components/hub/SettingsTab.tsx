@@ -1,0 +1,169 @@
+import { useApp } from "../../context/AppContext";
+import { MOCK_DEVICES } from "../../lib/presets";
+
+export function SettingsTab() {
+  const {
+    device,
+    authSession,
+    selectedDeviceId,
+    isConnUpdating,
+    isSwitchingDevice,
+    toggleConnection,
+    switchDevice,
+    syncAll,
+    preferences,
+    updatePreferences,
+    replayOnboarding,
+    signOut,
+    quitSiren,
+  } = useApp();
+
+  const isConnected = device?.isConnected ?? false;
+
+  return (
+    <div className="min-h-full bg-black divide-y divide-[#1c1c1f]">
+      <div className="px-6 py-4">
+        <p className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#71717a]">
+          System & Simulation
+        </p>
+        <h2 className="mt-1 text-[20px] font-medium tracking-[-0.025em] text-[#f4f4f5]">
+          Settings
+        </h2>
+      </div>
+
+      {/* Simulated device switcher */}
+      <section className="px-6 py-5 space-y-4">
+        <div className="flex items-center justify-between gap-4">
+          <div>
+            <h3 className="text-[13px] font-medium text-[#f4f4f5]">
+              Hardware Adapter
+            </h3>
+            <p className="font-mono text-[10.5px] text-[#52525b] mt-0.5">
+              MockSoundcoreAdapter · 100 ms simulated latency
+            </p>
+          </div>
+
+          <button
+            type="button"
+            disabled={isConnUpdating}
+            onClick={() => void toggleConnection()}
+            className="h-8 px-3.5 border border-[#1c1c1f] hover:border-[#f4f4f5] font-mono text-[10.5px] uppercase tracking-[0.06em] text-[#f4f4f5] inline-flex items-center gap-2 cursor-pointer disabled:opacity-45"
+          >
+            <span
+              className="w-1.5 h-1.5 rounded-full"
+              style={{
+                backgroundColor: isConnected ? "#f4f4f5" : "#3f3f46",
+              }}
+            />
+            <span>{isConnected ? "Connected" : "Disconnected"}</span>
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-px bg-[#1c1c1f] border border-[#1c1c1f]">
+          {MOCK_DEVICES.map((meta) => {
+            const active = meta.id === selectedDeviceId;
+            return (
+              <button
+                key={meta.id}
+                type="button"
+                disabled={isSwitchingDevice}
+                onClick={() => void switchDevice(meta.id)}
+                className={`p-3.5 text-left transition-colors cursor-pointer disabled:opacity-45 ${
+                  active ? "bg-[#0a0a0c]" : "bg-black hover:bg-[#050506]"
+                }`}
+              >
+                <div className="flex items-center justify-between mb-1">
+                  <span className="text-[12.5px] font-medium text-[#f4f4f5]">
+                    {meta.name.replace("Soundcore ", "")}
+                  </span>
+                  <span
+                    className="w-1.5 h-1.5"
+                    style={{
+                      backgroundColor: active ? "#f4f4f5" : "#27272a",
+                    }}
+                  />
+                </div>
+                <div className="font-mono text-[10px] text-[#52525b] tabular-nums">
+                  {meta.model} · FW {meta.firmware} · {meta.formFactor}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Auto-connect */}
+      <section className="px-6 py-5 flex items-center justify-between gap-4">
+        <div>
+          <h3 className="text-[13px] font-medium text-[#f4f4f5]">
+            Auto-connect on launch
+          </h3>
+          <p className="font-mono text-[10.5px] text-[#52525b] mt-0.5">
+            Skip cover screen when a local session is stored
+          </p>
+        </div>
+
+        <button
+          type="button"
+          role="switch"
+          aria-checked={preferences.autoConnect}
+          onClick={() =>
+            updatePreferences({ autoConnect: !preferences.autoConnect })
+          }
+          className={`h-8 px-3.5 border font-mono text-[10.5px] uppercase tracking-[0.08em] transition-colors cursor-pointer ${
+            preferences.autoConnect
+              ? "bg-[#f4f4f5] text-black border-[#f4f4f5]"
+              : "bg-black text-[#71717a] border-[#1c1c1f] hover:border-[#3f3f46]"
+          }`}
+        >
+          {preferences.autoConnect ? "On" : "Off"}
+        </button>
+      </section>
+
+      {/* Session & Testing */}
+      <section className="px-6 py-5 flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h3 className="text-[13px] font-medium text-[#f4f4f5]">
+            Session & Flow Controls
+          </h3>
+          <p className="font-mono text-[10.5px] text-[#52525b] mt-0.5">
+            {authSession
+              ? `${authSession.name} (${authSession.provider})`
+              : "Guest session"}
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => void syncAll()}
+            className="h-8 px-3 border border-[#1c1c1f] hover:border-[#f4f4f5] font-mono text-[10.5px] uppercase tracking-[0.06em] text-[#a1a1aa] hover:text-[#f4f4f5] cursor-pointer"
+          >
+            Refresh
+          </button>
+          <button
+            type="button"
+            onClick={replayOnboarding}
+            className="h-8 px-3 border border-[#1c1c1f] hover:border-[#f4f4f5] font-mono text-[10.5px] uppercase tracking-[0.06em] text-[#f4f4f5] cursor-pointer"
+          >
+            Replay Onboarding
+          </button>
+          <button
+            type="button"
+            onClick={signOut}
+            className="h-8 px-3 border border-[#1c1c1f] hover:border-[#dc2626] font-mono text-[10.5px] uppercase tracking-[0.06em] text-[#a1a1aa] hover:text-[#dc2626] cursor-pointer"
+          >
+            Sign Out
+          </button>
+          <button
+            type="button"
+            onClick={() => void quitSiren()}
+            className="h-8 px-3 border border-[#1c1c1f] hover:border-[#f4f4f5] font-mono text-[10.5px] uppercase tracking-[0.06em] text-[#a1a1aa] hover:text-[#f4f4f5] cursor-pointer"
+          >
+            Quit ⌘Q
+          </button>
+        </div>
+      </section>
+    </div>
+  );
+}

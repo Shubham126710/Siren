@@ -1,0 +1,22 @@
+# Dependencies
+node_modules/
+
+# Next.js / frontend build artifacts
+.next/
+dist/
+out/
+build/
+
+# Tauri / Rust build artifacts
+src-tauri/target/
+src-tauri/gen/
+*.dmg
+*.app
+
+# Environment variables
+.env*
+
+# OS & logs
+.DS_Store
+*.log
+*.local

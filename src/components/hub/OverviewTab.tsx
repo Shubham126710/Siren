@@ -1,0 +1,246 @@
+import { EqCurveSvg } from "../EqCurveSvg";
+import { HardwareRender } from "../HardwareRender";
+import { Keycap } from "../MacActionButton";
+import { TickBatteryMeter } from "../TickBatteryMeter";
+import { useApp } from "../../context/AppContext";
+import { findMatchingPreset, MOCK_DEVICES } from "../../lib/presets";
+
+function formatHours(percent: number, fullHours: number): string {
+  const totalMinutes = Math.round((Math.max(0, percent) / 100) * fullHours * 60);
+  const h = Math.floor(totalMinutes / 60);
+  const m = totalMinutes % 60;
+  return `${h}h ${String(m).padStart(2, "0")}m`;
+}
+
+/**
+ * Hardware-first Overview dashboard:
+ * monumental battery numeral + studio monochrome product render on #000000,
+ * sharp vertical tick-bar battery meters, and 3-column bottom telemetry strip.
+ * Zero inspector clutter, zero ParticleAgent bust, zero glow or gradients.
+ */
+export function OverviewTab() {
+  const {
+    device,
+    selectedDeviceId,
+    ancMode,
+    eqBands,
+    allPresets,
+    isLoading,
+    isEqBypassed,
+    isAncUpdating,
+    cycleAncMode,
+    setActiveTab,
+    ambientPrefs,
+    pressedKey,
+  } = useApp();
+
+  if (isLoading) {
+    return (
+      <div className="h-full flex items-center justify-center bg-black">
+        <span className="font-mono text-[11px] uppercase tracking-[0.12em] text-[#52525b]">
+          Reading hardware state…
+        </span>
+      </div>
+    );
+  }
+
+  const isConnected = device?.isConnected ?? false;
+  const isEarbuds = device?.batteryCase !== null && device?.batteryCase !== undefined;
+  const formFactor = isEarbuds ? "Earbuds" : "Over-Ear";
+  const headlineBattery = device
+    ? Math.round((device.batteryLeft + device.batteryRight) / 2)
+    : 0;
+  const listeningEstimate = isEarbuds
+    ? formatHours(headlineBattery, 7.5)
+    : formatHours(headlineBattery, 33.8);
+
+  const meterKey = `${selectedDeviceId}-${isConnected}`;
+  const activePreset = findMatchingPreset(eqBands, allPresets);
+  const ancLabel =
+    ancMode === "noiseCanceling"
+      ? `Cancelling · Lvl ${ambientPrefs.ancStrength}/5`
+      : ancMode === "transparency"
+        ? "Transparency"
+        : "Normal · Passive";
+
+  const deviceMeta = MOCK_DEVICES.find((item) => item.id === selectedDeviceId);
+  const rssiPercent =
+    selectedDeviceId === "space-q45"
+      ? 88
+      : selectedDeviceId === "liberty-4-nc"
+        ? 82
+        : selectedDeviceId === "q20i"
+          ? 74
+          : 68;
+  const rssiLabel =
+    deviceMeta?.signalLabel.split("·")[1]?.trim() ?? "-54 dBm";
+
+  return (
+    <div className="min-h-full flex flex-col bg-black">
+      {/* Monumental Typography Hero + Studio Hardware Render */}
+      <section className="grid grid-cols-12 items-center border-b border-[#1c1c1f] px-8 py-7 min-h-[290px] min-w-0">
+        <div className="col-span-6 min-w-0 flex flex-col justify-center">
+          <div className="font-mono text-[10.5px] uppercase tracking-[0.12em] text-[#71717a] mb-3 inline-flex items-center gap-2">
+            <span
+              className="w-1.5 h-1.5"
+              style={{ backgroundColor: isConnected ? "#f4f4f5" : "#3f3f46" }}
+            />
+            <span>{device?.name ?? "No Device"}</span>
+          </div>
+
+          <div
+            className={`text-[88px] leading-[0.9] font-light tracking-[-0.055em] tabular-nums ${
+              isConnected ? "text-[#f4f4f5]" : "text-[#52525b]"
+            }`}
+          >
+            {headlineBattery}
+            <span className="text-[44px] text-[#71717a] ml-1 font-light">%</span>
+          </div>
+
+          <p className="mt-4 text-[13.5px] text-[#a1a1aa] tracking-[-0.01em]">
+            {isEarbuds ? "Earbuds" : "Headphones"} ·{" "}
+            {isConnected ? "Connected via LDAC" : "Disconnected"}
+          </p>
+        </div>
+
+        <div className="col-span-6 min-w-0 h-[240px] flex items-center justify-center bg-black overflow-hidden">
+          <HardwareRender
+            deviceId={selectedDeviceId}
+            name={device?.name ?? "Soundcore Headset"}
+            formFactor={formFactor}
+            className="w-full h-full max-w-[320px]"
+          />
+        </div>
+      </section>
+
+      {/* Segmented Precision Battery Meter (sharp 2px vertical ticks) */}
+      <section className="px-8 py-3 border-b border-[#1c1c1f] divide-y divide-[#141417]">
+        {isEarbuds ? (
+          <>
+            <TickBatteryMeter
+              label="Left Bud"
+              percent={device?.batteryLeft ?? 0}
+              estimate={formatHours(device?.batteryLeft ?? 0, 7.5)}
+              muted={!isConnected}
+              sequenceKey={meterKey}
+            />
+            <TickBatteryMeter
+              label="Right Bud"
+              percent={device?.batteryRight ?? 0}
+              estimate={formatHours(device?.batteryRight ?? 0, 7.5)}
+              muted={!isConnected}
+              sequenceKey={meterKey}
+            />
+            <TickBatteryMeter
+              label="Case"
+              percent={device?.batteryCase ?? 0}
+              estimate={formatHours(device?.batteryCase ?? 0, 36)}
+              muted={!isConnected}
+              sequenceKey={meterKey}
+            />
+          </>
+        ) : (
+          <>
+            <TickBatteryMeter
+              label="Battery"
+              percent={headlineBattery}
+              estimate={listeningEstimate}
+              muted={!isConnected}
+              sequenceKey={meterKey}
+            />
+            <TickBatteryMeter
+              label="Signal"
+              percent={isConnected ? rssiPercent : 0}
+              estimate={isConnected ? rssiLabel : "Offline"}
+              muted={!isConnected}
+              sequenceKey={meterKey}
+            />
+          </>
+        )}
+      </section>
+
+      {/* Clean 3-Column Bottom Telemetry Strip */}
+      <section className="flex-1 grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-[#1c1c1f]">
+        {/* Cell 1: Listening Time Left */}
+        <div className="px-8 py-6 flex flex-col justify-between bg-black">
+          <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#71717a]">
+            Listening Time Left
+          </span>
+          <div className="mt-4">
+            <div
+              className={`text-[28px] font-light tracking-[-0.03em] tabular-nums leading-none ${
+                isConnected ? "text-[#f4f4f5]" : "text-[#52525b]"
+              }`}
+            >
+              {isConnected ? listeningEstimate : "—"}
+            </div>
+            <p className="mt-2 font-mono text-[10px] text-[#52525b]">
+              {isConnected ? "Estimated at current ANC & codec" : "Device offline"}
+            </p>
+          </div>
+        </div>
+
+        {/* Cell 2: Noise Mode + [⌘⇧A] */}
+        <button
+          type="button"
+          disabled={!isConnected || isAncUpdating}
+          onClick={() => void cycleAncMode()}
+          className="px-8 py-6 flex flex-col justify-between text-left bg-black hover:bg-[#050506] transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+        >
+          <div className="flex items-center justify-between gap-2 w-full">
+            <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#71717a]">
+              Noise Mode
+            </span>
+            <Keycap active={pressedKey === "⌘⇧A"}>⌘⇧A</Keycap>
+          </div>
+          <div className="mt-4">
+            <div className="text-[20px] font-normal tracking-[-0.02em] text-[#f4f4f5]">
+              {ancLabel}
+            </div>
+            <p className="mt-2 font-mono text-[10px] text-[#52525b]">
+              {isAncUpdating ? "Updating…" : "Click or press ⌘⇧A to cycle"}
+            </p>
+          </div>
+        </button>
+
+        {/* Cell 3: Active EQ Profile + flat hairline mini-curve */}
+        <button
+          type="button"
+          onClick={() => setActiveTab("equalizer")}
+          className="px-8 py-6 flex flex-col justify-between text-left bg-black hover:bg-[#050506] transition-colors cursor-pointer"
+        >
+          <div className="flex items-center justify-between gap-2 w-full">
+            <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#71717a]">
+              Active EQ Profile
+            </span>
+            <span className="font-mono text-[10px] text-[#52525b]">
+              {isEqBypassed ? "BYPASSED" : "EDIT →"}
+            </span>
+          </div>
+
+          <div className="mt-3 w-full">
+            <div className="text-[16px] font-normal tracking-[-0.015em] text-[#f4f4f5] mb-2">
+              {isEqBypassed
+                ? "Bypassed (Flat)"
+                : activePreset
+                  ? activePreset.label
+                  : "Custom"}
+            </div>
+            <div className="h-10 w-full border-t border-b border-[#1c1c1f]">
+              <EqCurveSvg
+                bands={eqBands}
+                width={260}
+                height={38}
+                paddingX={6}
+                paddingY={6}
+                showNodes={false}
+                muted={!isConnected || isEqBypassed}
+                strokeWidth={1.35}
+              />
+            </div>
+          </div>
+        </button>
+      </section>
+    </div>
+  );
+}

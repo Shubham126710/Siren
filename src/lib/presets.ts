@@ -1,0 +1,127 @@
+import type { EqPreset, MockDeviceMeta } from "../types/audio";
+
+export const MOCK_DEVICES: readonly MockDeviceMeta[] = [
+  {
+    id: "space-q45",
+    name: "Soundcore Space Q45",
+    model: "A3040",
+    formFactor: "Over-Ear",
+    batteryPreview: 85,
+    casePreview: null,
+    firmware: "04.06",
+    signalLabel: "Strong · -48 dBm",
+  },
+  {
+    id: "liberty-4-nc",
+    name: "Soundcore Liberty 4 NC",
+    model: "A3947",
+    formFactor: "Earbuds",
+    batteryPreview: 90,
+    casePreview: 74,
+    firmware: "03.85",
+    signalLabel: "Strong · -52 dBm",
+  },
+  {
+    id: "life-q30",
+    name: "Soundcore Life Q30",
+    model: "A3028",
+    formFactor: "Over-Ear",
+    batteryPreview: 68,
+    casePreview: null,
+    firmware: "02.40",
+    signalLabel: "Nearby · -61 dBm",
+  },
+  {
+    id: "q20i",
+    name: "Soundcore Q20i",
+    model: "A3004",
+    formFactor: "Over-Ear",
+    batteryPreview: 76,
+    casePreview: null,
+    firmware: "01.58",
+    signalLabel: "Nearby · -58 dBm",
+  },
+] as const;
+
+export const BUILTIN_PRESETS: readonly EqPreset[] = [
+  {
+    id: "soundcore-signature",
+    label: "Soundcore Signature",
+    description: "Warm V-shaped lift tuned for everyday listening.",
+    bands: [4, 2, 0, -1, 0, 1, 3, 4],
+  },
+  {
+    id: "bass-booster",
+    label: "Bass Booster",
+    description: "Extended sub-bass punch with balanced upper mids.",
+    bands: [6, 5, 3, 1, 0, 0, 0, 0],
+  },
+  {
+    id: "vocal",
+    label: "Vocal Clarity",
+    description: "Brings dialogue, podcasts, and lead vocals forward.",
+    bands: [-2, -1, 1, 4, 4, 2, 0, -1],
+  },
+  {
+    id: "flat",
+    label: "Studio Reference",
+    description: "Neutral response with zero added coloration.",
+    bands: [0, 0, 0, 0, 0, 0, 0, 0],
+  },
+  {
+    id: "late-night",
+    label: "Late Night",
+    description: "Softened highs and gentle warmth for low-volume sessions.",
+    bands: [2, 2, 1, 0, -1, -2, -3, -4],
+  },
+] as const;
+
+export const ONBOARDING_PROFILES: readonly {
+  id: string;
+  presetId: string;
+  label: string;
+  tagline: string;
+  bands: number[];
+}[] = [
+  {
+    id: "deep-bass",
+    presetId: "bass-booster",
+    label: "Deep Bass",
+    tagline: "Weighty low end for electronic, hip-hop, and cinema.",
+    bands: [6, 5, 3, 1, 0, 0, 0, 0],
+  },
+  {
+    id: "studio-reference",
+    presetId: "flat",
+    label: "Studio Reference",
+    tagline: "Uncolored, faithful balance straight from the mix.",
+    bands: [0, 0, 0, 0, 0, 0, 0, 0],
+  },
+  {
+    id: "vocal-clarity",
+    presetId: "vocal",
+    label: "Vocal Clarity",
+    tagline: "Crisp midrange focus for voices, acoustic, and calls.",
+    bands: [-2, -1, 1, 4, 4, 2, 0, -1],
+  },
+  {
+    id: "late-night",
+    presetId: "late-night",
+    label: "Late Night",
+    tagline: "Relaxed treble roll-off tuned for quiet rooms.",
+    bands: [2, 2, 1, 0, -1, -2, -3, -4],
+  },
+] as const;
+
+export function findMatchingPreset(
+  bands: readonly number[],
+  presets: readonly EqPreset[],
+): EqPreset | null {
+  return (
+    presets.find(
+      (preset) =>
+        preset.bands.length === bands.length &&
+        preset.bands.every((value, idx) => value === bands[idx]),
+    ) ?? null
+  );
+}
