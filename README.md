@@ -46,15 +46,21 @@ Siren is a monochrome, matte-black (`#000000`) desktop acoustic instrument for S
     <td width="50%" align="center">
       <img src="./.github/assets/auth.png" alt="Siren Sign In" width="100%" />
       <br />
-      <sub><em>Authentication — tab-synced header, hardware preview, zero-shift form.</em></sub>
+      <sub><em>Authentication — tab-synced header, <code>Q20i</code> hardware preview, zero-shift form.</em></sub>
     </td>
     <td width="50%" align="center">
-      <img src="./.github/assets/workspace.png" alt="Siren Hardware Workspace" width="100%" />
+      <img src="./.github/assets/workspace.png" alt="Siren Overview — soundcore Q20i" width="100%" />
       <br />
-      <sub><em>Workspace — battery telemetry, tick-bar meters, collapsible sidebar.</em></sub>
+      <sub><em><code>01 / OVERVIEW</code> — live <code>soundcore Q20i</code> (<code>70%</code>, <code>AAC</code>, <code>38h 38m</code>, <code>FW 00.26</code>, <code>Soundcore Signature</code>).</em></sub>
     </td>
   </tr>
 </table>
+
+<p align="center">
+  <img src="./.github/assets/devices.png" alt="Siren Devices — Dual Connections and Hardware Controls" width="100%" />
+  <br />
+  <sub><em><code>05 / DEVICES</code> — <code>A3004</code> live card, Dual Connections multipoint routing, and 2×2 on-device Hardware Controls.</em></sub>
+</p>
 
 <h2 id="download">Download & Install (macOS)</h2>
 
@@ -159,7 +165,7 @@ Siren/
   public/
     logo.png              Canonical Siren mark source asset
     devices/              space-q45.png, liberty-4-nc.png, life-q30.png, q20i.png
-  .github/assets/         README showcase screenshots (cover.png, auth.png, workspace.png)
+  .github/assets/         README showcase screenshots (cover.png, auth.png, workspace.png, devices.png)
 ```
 
 ## Roadmap
