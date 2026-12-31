@@ -57,6 +57,7 @@ export function DevicesTab() {
     secondaryDevice,
     pairedHosts,
     touchBindings,
+    passiveTrace,
     experimentalWrites,
     toggleExperimentalWrites,
     isDualUpdating,
@@ -65,6 +66,7 @@ export function DevicesTab() {
     isConnUpdating,
     switchDevice,
     toggleConnection,
+    syncAll,
     refreshPassiveTrace,
   } = useApp();
 
@@ -397,8 +399,23 @@ export function DevicesTab() {
                   ))}
                 </div>
               ) : (
-                <div className="px-3 py-1.5 border border-[#1c1c1f] bg-[#050506] font-mono text-[10px] text-[#52525b]">
-                  Waiting for OPOv1 0x0112 paired-host response…
+                <div className="px-3 py-1.5 border border-[#1c1c1f] bg-[#050506] font-mono text-[10px] text-[#71717a] flex items-center justify-between gap-3">
+                  <span className="truncate">
+                    {passiveTrace?.vendorStatus?.toLowerCase().includes("fail") ||
+                    passiveTrace?.vendorStatus?.toLowerCase().includes("0xe00002bc")
+                      ? `${passiveTrace.vendorStatus} — toggle BT reconnect on buds if stuck.`
+                      : "Waiting for OPOv1 0x0112 paired-host response…"}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void syncAll();
+                      void refreshPassiveTrace();
+                    }}
+                    className="h-5 px-2 border border-[#27272a] hover:border-[#f4f4f5] text-[9px] uppercase tracking-[0.06em] text-[#d4d4d8] hover:text-[#f4f4f5] cursor-pointer shrink-0"
+                  >
+                    Retry ch.6
+                  </button>
                 </div>
               )}
             </section>

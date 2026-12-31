@@ -369,8 +369,7 @@ static int32_t open_rfcomm_on_main(
     return 0;
 }
 
-// Opens an explicit RFCOMM channel ID without modifying SDP selection logic.
-// Used exclusively for opt-in passive read-only tracing (`SIREN_BT_TRACE=1`).
+// Opens an explicit RFCOMM channel ID with SDP warmup and run-loop retries.
 static int32_t open_rfcomm_exact_on_main(
     const char *address,
     uint8_t channel_id,
@@ -390,15 +389,36 @@ static int32_t open_rfcomm_exact_on_main(
         return -1;
     }
 
+    if (![device isConnected]) {
+        [device openConnection:nil withPageTimeout:3000 authenticationRequired:NO];
+        CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.25, true);
+    }
+
+    // Refresh SDP record table once if empty so IOBluetooth resolves the RFCOMM DLC cleanly.
+    if (!device.services || device.services.count == 0) {
+        [device performSDPQuery:nil];
+        CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.25, true);
+    }
+
     SirenRfcommDelegate *delegate = [[SirenRfcommDelegate alloc] init];
     IOBluetoothRFCOMMChannel *channel = nil;
-    IOReturn openRes = [device openRFCOMMChannelSync:&channel withChannelID:channel_id delegate:delegate];
+    IOReturn openRes = kIOReturnError;
+    for (int attempt = 0; attempt < 3; attempt++) {
+        openRes = [device openRFCOMMChannelSync:&channel withChannelID:channel_id delegate:delegate];
+        if (openRes == kIOReturnSuccess && channel) break;
+        if (attempt == 0) {
+            [device performSDPQuery:nil];
+        }
+        if (attempt < 2) {
+            CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.4, true);
+        }
+    }
     if (openRes != kIOReturnSuccess || !channel) {
         pthread_mutex_unlock(&g_lock);
         write_err(
             err_buf,
             err_len,
-            [NSString stringWithFormat:@"Passive open failed on %@ ch.%u (IOReturn 0x%08x)",
+            [NSString stringWithFormat:@"RFCOMM open failed on %@ ch.%u (IOReturn 0x%08x)",
                 addrStr, (unsigned)channel_id, (unsigned)openRes]
         );
         return -1;

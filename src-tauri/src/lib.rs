@@ -397,8 +397,9 @@ pub fn run() {
     let app_state = AppState::new(MockSoundcoreAdapter::new());
     let soundcore_state = SoundcoreState::new();
     let poll_transport = Arc::clone(&soundcore_state.transport);
+    let exit_transport = Arc::clone(&soundcore_state.transport);
 
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .manage(app_state)
         .manage(soundcore_state)
         .setup(move |app| {
@@ -475,6 +476,14 @@ pub fn run() {
             save_offline_profiles,
             quit_app,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Siren application");
+        .build(tauri::generate_context!())
+        .expect("error while building Siren application");
+
+    app.run(move |_app_handle, event| {
+        if matches!(event, tauri::RunEvent::Exit) {
+            if let Ok(mut guard) = exit_transport.lock() {
+                let _ = guard.disconnect_headset();
+            }
+        }
+    });
 }
