@@ -156,5 +156,5 @@ Siren/
 ---
 
 <div align="center">
-  <sub>Shubham Upadhyay &nbsp;·&nbsp; MIT License (license file planned)</sub>
+  <sub>Shubham Upadhyay &nbsp;·&nbsp; <a href="./LICENSE">MIT License</a></sub>
 </div>
