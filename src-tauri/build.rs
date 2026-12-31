@@ -43,5 +43,6 @@ fn compile_macos_rfcomm() {
     println!("cargo:rustc-link-search=native={}", out_dir.display());
     println!("cargo:rustc-link-lib=static=siren_rfcomm");
     println!("cargo:rustc-link-lib=framework=IOBluetooth");
+    println!("cargo:rustc-link-lib=framework=CoreBluetooth");
     println!("cargo:rustc-link-lib=framework=Foundation");
 }

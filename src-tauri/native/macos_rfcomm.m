@@ -1,5 +1,6 @@
 #import <Foundation/Foundation.h>
 #import <IOBluetooth/IOBluetooth.h>
+#import <CoreBluetooth/CoreBluetooth.h>
 #import <pthread.h>
 #import <stdint.h>
 #import <stdio.h>
@@ -502,5 +503,215 @@ void siren_bt_close(void) {
                 pthread_mutex_unlock(&g_lock);
             }
         });
+    }
+}
+
+// ── Read-only SDP + BLE GATT diagnostic probe (ZERO mutating writes) ──
+
+static NSString *format_uuid_dashed(NSString *hex) {
+    if (hex.length == 32) {
+        return [NSString stringWithFormat:@"%@-%@-%@-%@-%@",
+            [hex substringWithRange:NSMakeRange(0, 8)],
+            [hex substringWithRange:NSMakeRange(8, 4)],
+            [hex substringWithRange:NSMakeRange(12, 4)],
+            [hex substringWithRange:NSMakeRange(16, 4)],
+            [hex substringWithRange:NSMakeRange(20, 12)]];
+    }
+    return hex ?: @"";
+}
+
+@interface SirenBleProbeDelegate : NSObject <CBCentralManagerDelegate, CBPeripheralDelegate>
+@property (nonatomic, strong) NSMutableArray<NSMutableDictionary *> *found;
+@property (nonatomic, strong) NSMutableSet<NSUUID *> *seen;
+@property (nonatomic, copy) NSString *targetLower;
+@property (nonatomic, strong) NSString *btStateLabel;
+@property (nonatomic, assign) BOOL ready;
+@end
+
+@implementation SirenBleProbeDelegate
+
+- (instancetype)initWithTarget:(NSString *)target {
+    self = [super init];
+    if (self) {
+        _found = [NSMutableArray array];
+        _seen = [NSMutableSet set];
+        _targetLower = [(target ?: @"") lowercaseString];
+        _btStateLabel = @"unknown";
+        _ready = NO;
+    }
+    return self;
+}
+
+- (void)centralManagerDidUpdateState:(CBCentralManager *)central {
+    switch (central.state) {
+        case CBManagerStatePoweredOn:
+            self.btStateLabel = @"poweredOn";
+            self.ready = YES;
+            [central scanForPeripheralsWithServices:nil options:@{CBCentralManagerScanOptionAllowDuplicatesKey: @NO}];
+            break;
+        case CBManagerStateUnauthorized:
+            self.btStateLabel = @"unauthorized";
+            break;
+        case CBManagerStatePoweredOff:
+            self.btStateLabel = @"poweredOff";
+            break;
+        case CBManagerStateUnsupported:
+            self.btStateLabel = @"unsupported";
+            break;
+        default:
+            self.btStateLabel = @"unknown";
+            break;
+    }
+}
+
+- (void)centralManager:(CBCentralManager *)central
+ didDiscoverPeripheral:(CBPeripheral *)peripheral
+     advertisementData:(NSDictionary<NSString *, id> *)advertisementData
+                  RSSI:(NSNumber *)RSSI {
+    (void)central;
+    NSString *name = peripheral.name ?: advertisementData[CBAdvertisementDataLocalNameKey] ?: @"";
+    NSString *lower = [name lowercaseString];
+    BOOL matches = self.targetLower.length > 0 && ([lower containsString:self.targetLower] || [lower containsString:@"realme"] || [lower containsString:@"t310"]);
+    if (!matches) return;
+    if ([self.seen containsObject:peripheral.identifier]) return;
+    [self.seen addObject:peripheral.identifier];
+
+    NSMutableArray<NSString *> *advServices = [NSMutableArray array];
+    for (CBUUID *u in advertisementData[CBAdvertisementDataServiceUUIDsKey]) {
+        [advServices addObject:u.UUIDString];
+    }
+    NSMutableDictionary *entry = [@{
+        @"id": peripheral.identifier.UUIDString ?: @"",
+        @"name": name,
+        @"rssi": RSSI ?: @(0),
+        @"advertisedServices": advServices,
+        @"gattServices": [NSMutableArray array]
+    } mutableCopy];
+    [self.found addObject:entry];
+}
+
+@end
+
+// Strictly read-only inspection of paired Classic Bluetooth SDP records and
+// passive BLE advertisement service UUIDs. Never opens an RFCOMM channel or
+// writes to any BLE characteristic.
+int32_t siren_bt_probe_device(
+    const char *address,
+    char *out_json,
+    size_t out_len,
+    char *err_buf,
+    size_t err_len
+) {
+    @autoreleasepool {
+        if (!out_json || out_len == 0) {
+            write_err(err_buf, err_len, @"Output buffer is null");
+            return -1;
+        }
+
+        NSString *requestedAddr = address ? [[NSString stringWithUTF8String:address] lowercaseString] : @"";
+        requestedAddr = [[requestedAddr stringByReplacingOccurrencesOfString:@":" withString:@""]
+            stringByReplacingOccurrencesOfString:@"-" withString:@""];
+
+        __block NSMutableDictionary *report = [NSMutableDictionary dictionary];
+        __block NSString *probeErr = nil;
+
+        run_on_main(^{
+            @autoreleasepool {
+                NSArray *paired = [IOBluetoothDevice pairedDevices] ?: @[];
+                IOBluetoothDevice *target = nil;
+                for (IOBluetoothDevice *dev in paired) {
+                    NSString *devAddr = [[(dev.addressString ?: @"") lowercaseString]
+                        stringByReplacingOccurrencesOfString:@":" withString:@""];
+                    devAddr = [devAddr stringByReplacingOccurrencesOfString:@"-" withString:@""];
+                    NSString *lowerName = [(dev.name ?: @"") lowercaseString];
+                    if (requestedAddr.length > 0 && [devAddr isEqualToString:requestedAddr]) {
+                        target = dev;
+                        break;
+                    }
+                    if (requestedAddr.length == 0 &&
+                        ([lowerName containsString:@"t310"] || [lowerName containsString:@"realme"])) {
+                        target = dev;
+                        break;
+                    }
+                }
+
+                if (!target) {
+                    probeErr = requestedAddr.length > 0
+                        ? @"Requested Bluetooth device not found in paired list"
+                        : @"realme Buds T310 not found in paired Bluetooth devices";
+                    return;
+                }
+
+                NSMutableArray *sdpList = [NSMutableArray array];
+                NSArray *services = target.services;
+                if ((!services || services.count == 0) && [target isConnected]) {
+                    [target performSDPQuery:nil];
+                    NSDate *sdpDeadline = [NSDate dateWithTimeIntervalSinceNow:2.5];
+                    while ([[NSDate date] compare:sdpDeadline] == NSOrderedAscending) {
+                        CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, true);
+                        services = target.services;
+                        if (services && services.count > 0) break;
+                    }
+                }
+
+                for (IOBluetoothSDPServiceRecord *rec in (services ?: @[])) {
+                    BluetoothRFCOMMChannelID ch = 0;
+                    IOReturn chRc = [rec getRFCOMMChannelID:&ch];
+                    NSMutableArray<NSString *> *uuids = [NSMutableArray array];
+                    for (IOBluetoothSDPUUID *u in service_uuids(rec)) {
+                        [uuids addObject:format_uuid_dashed(uuid_hex(u))];
+                    }
+                    [sdpList addObject:@{
+                        @"serviceName": rec.getServiceName ?: @"(unnamed)",
+                        @"rfcommChannel": (chRc == kIOReturnSuccess) ? @(ch) : [NSNull null],
+                        @"uuids": uuids
+                    }];
+                }
+
+                // Passive, read-only BLE scan (1.8s) to capture advertised GATT service UUIDs.
+                SirenBleProbeDelegate *bleDelegate = [[SirenBleProbeDelegate alloc] initWithTarget:(target.name ?: @"realme")];
+                CBCentralManager *central = [[CBCentralManager alloc] initWithDelegate:bleDelegate queue:nil];
+                NSDate *bleDeadline = [NSDate dateWithTimeIntervalSinceNow:1.8];
+                while ([[NSDate date] compare:bleDeadline] == NSOrderedAscending) {
+                    CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, true);
+                }
+                if (bleDelegate.ready) {
+                    [central stopScan];
+                }
+
+                report[@"name"] = target.name ?: @"";
+                report[@"address"] = target.addressString ?: @"";
+                report[@"isConnected"] = @([target isConnected]);
+                report[@"sdpServices"] = sdpList;
+                report[@"bleGatt"] = @{
+                    @"state": bleDelegate.btStateLabel ?: @"unknown",
+                    @"peripherals": bleDelegate.found ?: @[],
+                    @"note": @"Passive read-only scan; no GATT connections or writes performed."
+                };
+
+                if (bt_debug_on()) {
+                    NSLog(@"[siren-probe] %@", report);
+                }
+            }
+        });
+
+        if (probeErr) {
+            write_err(err_buf, err_len, probeErr);
+            return -1;
+        }
+
+        NSError *jsonErr = nil;
+        NSData *jsonData = [NSJSONSerialization dataWithJSONObject:report options:0 error:&jsonErr];
+        if (!jsonData || jsonErr) {
+            write_err(err_buf, err_len, jsonErr.localizedDescription ?: @"JSON serialization failed");
+            return -1;
+        }
+        if (jsonData.length + 1 > out_len) {
+            write_err(err_buf, err_len, @"Probe output exceeded buffer");
+            return -1;
+        }
+        memcpy(out_json, jsonData.bytes, jsonData.length);
+        out_json[jsonData.length] = '\0';
+        return 0;
     }
 }

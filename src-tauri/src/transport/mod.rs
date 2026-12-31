@@ -3,6 +3,12 @@ use std::sync::{Arc, Mutex};
 
 use crate::adapters::{EQ_BAND_COUNT, EQ_MAX_DB, EQ_MIN_DB};
 
+pub mod generic_bt;
+pub mod realme;
+pub mod registry;
+
+pub use registry::{all_driver_descriptors, detect_vendor, VendorDriverDescriptor, VendorKind};
+
 /// Paired Bluetooth audio device metadata exposed to the Siren frontend.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -14,6 +20,47 @@ pub struct PairedAudioDevice {
     pub is_paired: bool,
     pub is_connected: bool,
     pub is_soundcore: bool,
+    #[serde(default = "default_vendor_generic")]
+    pub vendor: VendorKind,
+}
+
+fn default_vendor_generic() -> VendorKind {
+    VendorKind::GenericBt
+}
+
+/// Cross-platform friendly local host name helper (`scutil` on macOS, `COMPUTERNAME` on Windows).
+#[allow(dead_code)]
+pub fn read_host_name_cross_platform() -> Option<String> {
+    #[cfg(target_os = "macos")]
+    {
+        return read_local_computer_name();
+    }
+    #[cfg(target_os = "windows")]
+    {
+        return std::env::var("COMPUTERNAME")
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        None
+    }
+}
+
+/// Read-only SDP + passive BLE GATT diagnostic probe result (`siren_bt_probe_device`).
+pub fn probe_bluetooth_device_readonly(address: Option<&str>) -> Result<serde_json::Value, String> {
+    #[cfg(target_os = "macos")]
+    {
+        let raw = macos_ffi::probe_device_json(address)?;
+        serde_json::from_str(&raw)
+            .map_err(|err| format!("Failed to parse probe JSON report: {err}"))
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = address;
+        Err("Read-only SDP/BLE probe is currently implemented on macOS only".to_string())
+    }
 }
 
 /// Secondary host (multipoint) link status reported by the headset firmware.
@@ -580,6 +627,7 @@ fn default_paired_catalog() -> Vec<PairedAudioDevice> {
             is_paired: true,
             is_connected: false,
             is_soundcore: true,
+            vendor: VendorKind::Soundcore,
         },
         PairedAudioDevice {
             address: "E8:EE:CC:30:40:02".to_string(),
@@ -589,6 +637,7 @@ fn default_paired_catalog() -> Vec<PairedAudioDevice> {
             is_paired: true,
             is_connected: true,
             is_soundcore: true,
+            vendor: VendorKind::Soundcore,
         },
         PairedAudioDevice {
             address: "E8:EE:CC:39:47:03".to_string(),
@@ -598,6 +647,7 @@ fn default_paired_catalog() -> Vec<PairedAudioDevice> {
             is_paired: true,
             is_connected: false,
             is_soundcore: true,
+            vendor: VendorKind::Soundcore,
         },
         PairedAudioDevice {
             address: "E8:EE:CC:30:28:04".to_string(),
@@ -607,6 +657,7 @@ fn default_paired_catalog() -> Vec<PairedAudioDevice> {
             is_paired: true,
             is_connected: false,
             is_soundcore: true,
+            vendor: VendorKind::Soundcore,
         },
     ]
 }
@@ -651,6 +702,40 @@ mod macos_ffi {
         ) -> i32;
 
         fn siren_bt_close();
+
+        fn siren_bt_probe_device(
+            address: *const c_char,
+            out_json: *mut c_char,
+            out_len: usize,
+            err_buf: *mut c_char,
+            err_len: usize,
+        ) -> i32;
+    }
+
+    pub fn probe_device_json(address: Option<&str>) -> Result<String, String> {
+        let c_addr = match address.map(str::trim).filter(|s| !s.is_empty()) {
+            Some(a) => Some(
+                CString::new(a)
+                    .map_err(|_| "Bluetooth address contains null byte".to_string())?,
+            ),
+            None => None,
+        };
+        let mut out = vec![0u8; 64 * 1024];
+        let mut err = vec![0u8; 512];
+        let rc = unsafe {
+            siren_bt_probe_device(
+                c_addr.as_ref().map(|c| c.as_ptr()).unwrap_or(std::ptr::null()),
+                out.as_mut_ptr() as *mut c_char,
+                out.len(),
+                err.as_mut_ptr() as *mut c_char,
+                err.len(),
+            )
+        };
+        if rc != 0 {
+            return Err(read_c_err(&err));
+        }
+        let cstr = unsafe { CStr::from_ptr(out.as_ptr() as *const c_char) };
+        Ok(cstr.to_string_lossy().into_owned())
     }
 
     fn read_c_err(buf: &[u8]) -> String {
@@ -998,14 +1083,18 @@ impl HeadsetTransport for MacOsSoundcoreTransport {
 
         Ok(raw
             .into_iter()
-            .map(|d| PairedAudioDevice {
-                model: infer_soundcore_model(&d.name),
-                address: d.address,
-                name: d.name,
-                rssi: d.rssi,
-                is_paired: d.is_paired,
-                is_connected: d.is_connected,
-                is_soundcore: d.is_soundcore,
+            .map(|d| {
+                let vendor = detect_vendor(&d.name, &d.address, &[]);
+                PairedAudioDevice {
+                    model: infer_soundcore_model(&d.name),
+                    address: d.address,
+                    name: d.name,
+                    rssi: d.rssi,
+                    is_paired: d.is_paired,
+                    is_connected: d.is_connected,
+                    is_soundcore: d.is_soundcore,
+                    vendor,
+                }
             })
             .collect())
     }

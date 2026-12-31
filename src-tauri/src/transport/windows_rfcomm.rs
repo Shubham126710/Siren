@@ -24,10 +24,10 @@ use crate::adapters::{EQ_BAND_COUNT, EQ_MAX_DB, EQ_MIN_DB};
 
 use super::{
     anc_mode_to_byte, apply_soundcore_state_payload, bt_debug_enabled, build_soundcore_frame,
-    format_hex, infer_soundcore_model, log_bt_frame, normalize_anc_mode, normalize_mac_address,
-    parse_dual_connections_packet, parse_soundcore_frame, pick_secondary_device,
-    validate_eq_bands, DualConnectionEntry, HeadsetTelemetry, HeadsetTransport,
-    PairedAudioDevice, SecondaryDeviceStatus,
+    detect_vendor, format_hex, infer_soundcore_model, log_bt_frame, normalize_anc_mode,
+    normalize_mac_address, parse_dual_connections_packet, parse_soundcore_frame,
+    pick_secondary_device, validate_eq_bands, DualConnectionEntry, HeadsetTelemetry,
+    HeadsetTransport, PairedAudioDevice, SecondaryDeviceStatus,
 };
 
 /// Soundcore vendor RFCOMM UUID128 (verified on live Q20i `A3004` as channel 10 on macOS).
@@ -413,14 +413,17 @@ impl HeadsetTransport for WindowsSoundcoreTransport {
                 .unwrap_or(false);
             let is_soundcore = is_soundcore_name(&name);
 
+            let address = format_mac_u64(addr_u64);
+            let vendor = detect_vendor(&name, &address, &[]);
             devices.push(PairedAudioDevice {
-                address: format_mac_u64(addr_u64),
+                address,
                 model: infer_soundcore_model(&name),
                 name,
                 rssi: 0,
                 is_paired: true,
                 is_connected,
                 is_soundcore,
+                vendor,
             });
         }
 

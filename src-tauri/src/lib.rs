@@ -11,7 +11,8 @@ use adapters::mock::MockSoundcoreAdapter;
 use adapters::{AdapterError, AncMode, DeviceInfo, HeadphoneAdapter, EQ_BAND_COUNT};
 use profiles::{load_profiles, save_profiles, OfflineProfileStore};
 use transport::{
-    normalize_anc_mode, HeadsetTelemetry, PairedAudioDevice, SecondaryDeviceStatus, SoundcoreState,
+    all_driver_descriptors, normalize_anc_mode, probe_bluetooth_device_readonly, HeadsetTelemetry,
+    PairedAudioDevice, SecondaryDeviceStatus, SoundcoreState, VendorDriverDescriptor,
 };
 
 pub struct AppState {
@@ -164,6 +165,20 @@ async fn refresh_multipoint(
     soundcore: State<'_, SoundcoreState>,
 ) -> Result<SecondaryDeviceStatus, String> {
     with_transport(soundcore, |t| t.refresh_multipoint()).await
+}
+
+#[tauri::command]
+fn list_vendor_drivers() -> Vec<VendorDriverDescriptor> {
+    all_driver_descriptors()
+}
+
+/// Read-only SDP + passive BLE GATT probe (defaults to `realme Buds T310`).
+/// Never opens an RFCOMM channel or performs mutating writes.
+#[tauri::command]
+async fn probe_bluetooth_device(address: Option<String>) -> Result<serde_json::Value, String> {
+    async_runtime::spawn_blocking(move || probe_bluetooth_device_readonly(address.as_deref()))
+        .await
+        .map_err(|err| format!("Bluetooth probe task failed: {err}"))?
 }
 
 // ── Offline JSON profile persistence scoped strictly to app_data_dir() ──
@@ -347,6 +362,8 @@ pub fn run() {
             set_eq_bands,
             set_dual_connections,
             refresh_multipoint,
+            list_vendor_drivers,
+            probe_bluetooth_device,
             load_offline_profiles,
             save_offline_profiles,
             quit_app,

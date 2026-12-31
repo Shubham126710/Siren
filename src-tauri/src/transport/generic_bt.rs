@@ -1,0 +1,84 @@
+//! Honest read-only fallback driver for Bluetooth headsets without a registered
+//! vendor RFCOMM/GATT protocol. Surfaces OS battery data where available and
+//! refuses mutating EQ/ANC/multipoint writes rather than faking hardware state.
+
+use crate::adapters::EQ_BAND_COUNT;
+
+use super::{HeadsetTelemetry, HeadsetTransport, PairedAudioDevice, SecondaryDeviceStatus};
+
+#[allow(dead_code)]
+pub struct GenericBtDriver {
+    telemetry: HeadsetTelemetry,
+}
+
+#[allow(dead_code)]
+impl GenericBtDriver {
+    pub fn new() -> Self {
+        Self {
+            telemetry: HeadsetTelemetry {
+                battery: 0,
+                charging: false,
+                anc_mode: "normal".to_string(),
+                eq_bands: [0; EQ_BAND_COUNT],
+                codec: "OS Bluetooth Audio (read-only)".to_string(),
+                link_state: "disconnected".to_string(),
+                device_name: String::new(),
+                device_model: "BT".to_string(),
+                firmware: "—".to_string(),
+                dual_connections: false,
+                secondary_device: SecondaryDeviceStatus::default(),
+                primary_host_name: super::read_host_name_cross_platform(),
+            },
+        }
+    }
+}
+
+impl HeadsetTransport for GenericBtDriver {
+    fn list_paired_audio_devices(&self) -> Result<Vec<PairedAudioDevice>, String> {
+        Ok(Vec::new())
+    }
+
+    fn connect_headset(&mut self, _address: &str) -> Result<HeadsetTelemetry, String> {
+        self.telemetry.link_state = "connected".to_string();
+        #[cfg(target_os = "macos")]
+        if let Some((pct, charging)) =
+            super::read_macos_accessory_battery(&self.telemetry.device_name)
+        {
+            self.telemetry.battery = pct;
+            self.telemetry.charging = charging;
+        }
+        Ok(self.telemetry.clone())
+    }
+
+    fn disconnect_headset(&mut self) -> Result<(), String> {
+        self.telemetry.link_state = "disconnected".to_string();
+        self.telemetry.secondary_device = SecondaryDeviceStatus::default();
+        Ok(())
+    }
+
+    fn get_headset_telemetry(&self) -> Result<HeadsetTelemetry, String> {
+        let mut snapshot = self.telemetry.clone();
+        #[cfg(target_os = "macos")]
+        if let Some((pct, charging)) = super::read_macos_accessory_battery(&snapshot.device_name) {
+            snapshot.battery = pct;
+            snapshot.charging = charging;
+        }
+        Ok(snapshot)
+    }
+
+    fn set_anc_mode(&mut self, _mode: &str) -> Result<(), String> {
+        Err("ANC control is not supported for generic Bluetooth headsets".to_string())
+    }
+
+    fn set_eq_bands(&mut self, _bands: [i8; EQ_BAND_COUNT]) -> Result<(), String> {
+        Err("EQ writes are not supported for generic Bluetooth headsets".to_string())
+    }
+
+    fn set_dual_connections(&mut self, _enabled: bool) -> Result<(), String> {
+        Err("Dual Connections is not supported for generic Bluetooth headsets".to_string())
+    }
+
+    fn refresh_multipoint(&mut self) -> Result<SecondaryDeviceStatus, String> {
+        Ok(SecondaryDeviceStatus::default())
+    }
+}
