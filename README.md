@@ -11,13 +11,14 @@
     <img src="https://img.shields.io/badge/React_19-000000?style=flat-square&color=000000&labelColor=161618" alt="React 19" />&nbsp;
     <img src="https://img.shields.io/badge/TypeScript-000000?style=flat-square&color=000000&labelColor=161618" alt="TypeScript" />&nbsp;
     <img src="https://img.shields.io/badge/Tailwind-000000?style=flat-square&color=000000&labelColor=161618" alt="Tailwind CSS" />&nbsp;
-    <img src="https://img.shields.io/badge/v0.1-000000?style=flat-square&color=000000&labelColor=161618" alt="v0.1" />
+    <img src="https://img.shields.io/badge/v0.2.0--alpha-000000?style=flat-square&color=000000&labelColor=161618" alt="v0.2.0-alpha" />
   </p>
 
   <p align="center">
     <sub>
       <a href="#overview">Overview</a> &nbsp;·&nbsp;
       <a href="#screenshots">Screenshots</a> &nbsp;·&nbsp;
+      <a href="#download">Download</a> &nbsp;·&nbsp;
       <a href="#architecture">Architecture</a> &nbsp;·&nbsp;
       <a href="#shortcuts">Shortcuts</a> &nbsp;·&nbsp;
       <a href="#getting-started">Getting Started</a> &nbsp;·&nbsp;
@@ -30,7 +31,7 @@
 
 ## Overview
 
-Siren is a monochrome, matte-black (`#000000`) desktop acoustic instrument for Soundcore Bluetooth hardware built with Tauri v2, Rust, React, and TypeScript. Brand-specific Bluetooth logic stays isolated behind a trait-based Rust `HeadphoneAdapter` boundary, running end-to-end against `MockSoundcoreAdapter` in `v0.1` while real RFCOMM / OpenSCQ30 transport is prepared for Phase 2.
+Siren is a monochrome, matte-black (`#000000`) desktop acoustic instrument for Soundcore Bluetooth hardware built with Tauri v2, Rust, React, and TypeScript. As of **`v0.2.0-alpha`**, it communicates directly with paired **soundcore Q20i (`A3004`)** headphones over a native macOS `IOBluetooth` RFCOMM bridge (`ch.10`) with live `pmset` battery telemetry, ANC/Transparency/Normal switching, `0x02 0x81` 8-band EQ writes, Dual Connections controls, and offline-first `profiles.json` persistence—while keeping a browser preview fallback for UI development.
 
 <p align="center">
   <img src="./.github/assets/cover.png" alt="Siren Cover Stage" width="100%" />
@@ -55,13 +56,26 @@ Siren is a monochrome, matte-black (`#000000`) desktop acoustic instrument for S
   </tr>
 </table>
 
+<h2 id="download">Download & Install (macOS)</h2>
+
+Download the latest Apple Silicon (`arm64`) `.dmg` from **[GitHub Releases](https://github.com/Shubham126710/Siren/releases)** (`Siren_0.2.0-alpha_aarch64.dmg`, macOS 11.0+), then drag **Siren.app** into **Applications**.
+
+> **First-launch note (unsigned preview):** `v0.2.0-alpha` is not notarized with an Apple Developer certificate, so macOS Gatekeeper may block the first open. Use either option:
+> 1. Right-click `/Applications/Siren.app` in Finder → **Open** → **Open**.
+> 2. Or clear the quarantine flag in Terminal:
+>    ```bash
+>    xattr -cr /Applications/Siren.app
+>    ```
+>
+> Grant **Bluetooth** access when prompted so Siren can discover and connect to your paired Soundcore headset.
+
 <h2 id="architecture">Design System & Architecture</h2>
 
 - **Matte Hardware Aesthetic:** Pure `#000000` canvas, `1px` `#1C1C1F` hairline dividers, `0px` corners, and zero glow, drop shadow, or gradient clutter across workspace views.
 - **Technical Typography:** `DM Sans` UI headings, `Inter` Black (`900`) display hero wordmark, and `DM Mono` `tabular-nums` for battery percentages, dB/Hz readouts, firmware, and keycap labels.
 - **Depth-Occluded Cover Stage:** Plain-WebGL `ParticleAgent` bust with a branchless `#000000` silhouette mask pass (no 3D library), `webglcontextlost` recovery, and automatic offscreen/hidden/reduced-motion pausing.
-- **Native macOS Integration:** Overlay titlebar clearing traffic lights, custom domain-specific macOS menu bar (`Siren`, `Audio`, `Profiles`, `Stage`, `Window`, `Docs`), and squircle Dock/app icon generated from `public/logo.png` (composited with visible `#F4F4F5` S-wave inside `src-tauri/icons/icon.icns`).
-- **Decoupled Rust Boundary:** Frontend talks exclusively through typed `invoke()` wrappers (`src/lib/audioApi.ts`) to `HeadphoneAdapter` (`MockSoundcoreAdapter` today; `soundcore.rs` stub ready for Phase 2).
+- **Native macOS Integration:** Overlay titlebar clearing traffic lights, custom domain-specific macOS menu bar (`Siren`, `Audio`, `Profiles`, `Stage`, `Window`, `Docs`), custom `#000000` DMG installer window, and squircle Dock/app icon generated from `public/logo.png` (composited with visible `#F4F4F5` S-wave inside `src-tauri/icons/icon.icns`).
+- **Live RFCOMM & Offline-First Rust Backend:** Native Objective-C `IOBluetooth` bridge (`src-tauri/native/macos_rfcomm.m`) behind the `HeadsetTransport` trait (`src-tauri/src/transport.rs`), paired with exact macOS `pmset -g accps` battery readings, frame-matched TX/RX tracing (`SIREN_BT_DEBUG=1`), atomic `profiles.json` preset/EQ persistence, and centralized per-model capability gating (`src/lib/deviceCapabilities.ts`).
 
 <h2 id="shortcuts">Navigation & Keyboard Shortcuts</h2>
 
@@ -116,7 +130,10 @@ npm run dev
 # Type-check & production frontend build
 npm run build
 
-# Run Rust adapter unit tests
+# Build unsigned macOS .dmg installer
+npm run tauri build -- --bundles dmg
+
+# Run Rust transport & protocol unit tests
 cd src-tauri && cargo test
 ```
 
@@ -130,10 +147,14 @@ Siren/
                           HardwareRender, TickBatteryMeter, EqCurveSvg, modals
     components/hub/       Overview, Equalizer, Ambient, Presets, Devices, Diagnostics, Settings
     context/              AppContext (shared state, IPC calls, persistence, keycap feedback)
-    lib/                  audioApi.ts (typed Tauri invoke), presets.ts, svgCurve.ts
+    lib/                  audioBridge.ts, deviceCapabilities.ts, battery.ts, presets.ts
   src-tauri/
-    src/adapters/         HeadphoneAdapter trait (mod.rs), MockSoundcoreAdapter, soundcore.rs stub
+    native/               macos_rfcomm.m (Objective-C IOBluetooth RFCOMM bridge)
+    src/transport.rs      HeadsetTransport trait, Q20i packet decoder, pmset battery parser
+    src/profiles.rs       Atomic offline profiles.json persistence
+    src/adapters/         Legacy mock/adapter traits kept for reference
     src/lib.rs            Tauri IPC commands & native macOS menu bar
+    dmg/                  background.png (custom #000000 660×400 DMG installer art)
     icons/                Generated native icons (icon.icns, icon.ico, PNGs from public/logo.png)
   public/
     logo.png              Canonical Siren mark source asset
@@ -148,10 +169,16 @@ Siren/
 - [x] Depth-occluded `SIREN` cover stage with sparse ambient starfield
 - [x] Native macOS squircle app icon & Dock integration
 
-### Phase 2
-- [ ] Real Soundcore Q20i Bluetooth / RFCOMM hardware adapter layer
-- [ ] Live EQ, ANC isolation, spatial audio, and codec telemetry
-- [ ] Native macOS `.dmg` packaging & notarization
+### Phase 2 — Live Hardware (`v0.2.0-alpha`)
+- [x] Native macOS `IOBluetooth` RFCOMM `ch.10` control for `soundcore Q20i` (`A3004`)
+- [x] Live `pmset` battery percentage, firmware, dynamic listening-time estimate, and ANC / Transparency / Normal toggling
+- [x] Live `0x02 0x81` 8-band EQ writes, frame-matched `send_and_trace`, and offline `profiles.json` preset/EQ persistence
+- [x] Dual Connections controls, per-model capability gating, and Hardware Controls reference
+
+### Phase 3 — Distribution & Expansion
+- [x] Custom `#000000` unsigned macOS `.dmg` installer (`Siren_0.2.0-alpha_aarch64.dmg`)
+- [ ] Apple Developer signing & notarization
+- [ ] Extended live verification for Space Q45 (`A3040`), Life Q30 (`A3028`), and Liberty 4 NC (`A3947`)
 
 ---
 
