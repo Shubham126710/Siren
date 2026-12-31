@@ -23,8 +23,10 @@ import {
   setDualConnectionsBridge,
   setEqBandsBridge,
   type HeadsetTelemetry,
+  type SecondaryDeviceStatus,
 } from "../lib/audioBridge";
 import { BUILTIN_PRESETS, findMatchingPreset } from "../lib/presets";
+import { APP_VERSION } from "../lib/version";
 import {
   DEFAULT_EQ,
   type AmbientPreferences,
@@ -146,11 +148,13 @@ interface AppContextValue {
   device: DeviceInfo | null;
   telemetryCodec: string;
   pairedRssi: number | null;
+  primaryHost: string | null;
   ancMode: AncMode;
   eqBands: number[];
   isEqBypassed: boolean;
   charging: boolean;
   dualConnections: boolean;
+  secondaryDevice: SecondaryDeviceStatus;
   isDualUpdating: boolean;
   isLoading: boolean;
   isAncUpdating: boolean;
@@ -209,13 +213,12 @@ function inferProfileId(name: string, model: string): DeviceProfileId {
 }
 
 function telemetryToDeviceInfo(t: HeadsetTelemetry): DeviceInfo {
-  const isEarbuds = t.deviceModel === "A3947";
   return {
     name: t.deviceName,
     model: t.deviceModel,
     batteryLeft: t.battery,
     batteryRight: t.battery,
-    batteryCase: isEarbuds ? 74 : null,
+    batteryCase: null,
     isConnected: t.linkState === "connected",
     firmware: t.firmware,
   };
@@ -261,6 +264,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [device, setDevice] = useState<DeviceInfo | null>(null);
   const [telemetryCodec, setTelemetryCodec] = useState<string>("");
   const [pairedRssi, setPairedRssi] = useState<number | null>(null);
+  const [primaryHost, setPrimaryHost] = useState<string | null>(null);
   const [ancMode, setAncMode] = useState<AncMode>("normal");
   const [eqBands, setEqBands] = useState<number[]>(
     Array.isArray(initial.lastEqBands) && initial.lastEqBands.length === 8
@@ -275,6 +279,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [bypassSnapshot, setBypassSnapshot] = useState<number[] | null>(null);
   const [charging, setCharging] = useState(false);
   const [dualConnections, setDualConnections] = useState(true);
+  const [secondaryDevice, setSecondaryDevice] = useState<SecondaryDeviceStatus>({
+    connected: false,
+    name: null,
+    known: false,
+  });
   const [isDualUpdating, setIsDualUpdating] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [isAncUpdating, setIsAncUpdating] = useState(false);
@@ -398,6 +407,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (typeof telemetry.dualConnections === "boolean") {
         setDualConnections(telemetry.dualConnections);
       }
+      if (telemetry.secondaryDevice) {
+        setSecondaryDevice(telemetry.secondaryDevice);
+      }
+      if (telemetry.primaryHostName !== undefined) {
+        setPrimaryHost(telemetry.primaryHostName ?? null);
+      }
       if (isTauriRuntime()) {
         try {
           const paired = await listPairedAudioDevices();
@@ -501,6 +516,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
               setCharging(telemetry.charging);
               if (typeof telemetry.dualConnections === "boolean") {
                 setDualConnections(telemetry.dualConnections);
+              }
+              if (telemetry.secondaryDevice) {
+                setSecondaryDevice(telemetry.secondaryDevice);
+              }
+              if (telemetry.primaryHostName !== undefined) {
+                setPrimaryHost(telemetry.primaryHostName ?? null);
               }
               const eqResolution = applyTelemetryEqSafely(
                 telemetry.eqBands,
@@ -728,6 +749,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (currentlyConnected) {
         await disconnectHeadset();
         setDevice((prev) => (prev ? { ...prev, isConnected: false } : prev));
+        setSecondaryDevice({ connected: false, name: null, known: false });
         pushTrace("disconnect_headset", "disconnected", performance.now() - t0, "ok");
       } else {
         let targetAddress = activeAddressRef.current ?? addressForProfile(selectedDeviceId);
@@ -751,6 +773,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setCharging(telemetry.charging);
         if (typeof telemetry.dualConnections === "boolean") {
           setDualConnections(telemetry.dualConnections);
+        }
+        if (telemetry.secondaryDevice) {
+          setSecondaryDevice(telemetry.secondaryDevice);
+        }
+        if (telemetry.primaryHostName !== undefined) {
+          setPrimaryHost(telemetry.primaryHostName ?? null);
         }
         const eqResolution = applyTelemetryEqSafely(
           telemetry.eqBands,
@@ -801,6 +829,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if (typeof telemetry.dualConnections === "boolean") {
           setDualConnections(telemetry.dualConnections);
         }
+        if (telemetry.secondaryDevice) {
+          setSecondaryDevice(telemetry.secondaryDevice);
+        }
+        if (telemetry.primaryHostName !== undefined) {
+          setPrimaryHost(telemetry.primaryHostName ?? null);
+        }
         applyTelemetryEqSafely(
           telemetry.eqBands,
           [...BUILTIN_PRESETS, ...customPresets],
@@ -820,7 +854,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const exportProfile = useCallback(() => {
     const profile = {
       app: "Siren",
-      version: "0.1.0",
+      version: APP_VERSION,
       device: device?.name ?? selectedDeviceId,
       ancMode,
       eqBands,
@@ -948,11 +982,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
     device,
     telemetryCodec,
     pairedRssi,
+    primaryHost,
     ancMode,
     eqBands,
     isEqBypassed: bypassSnapshot !== null,
     charging,
     dualConnections,
+    secondaryDevice,
     isDualUpdating,
     isLoading,
     isAncUpdating,

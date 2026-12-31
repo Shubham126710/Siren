@@ -125,14 +125,14 @@ export function ShortcutsModal() {
               />
               <InfoRow
                 label="SAMPLE RATE"
-                value={isTauri ? "44.1 / 48 kHz (CoreAudio)" : "48.0 kHz (Preview)"}
+                value={isTauri ? "Managed by CoreAudio" : "Browser Preview"}
               />
               <InfoRow label="TRANSPORT" value={rfcommLabel} />
               <InfoRow
                 label="BITRATE"
-                value={isTauri ? "~256 kbps (AAC VBR)" : "Preview mode"}
+                value={isTauri ? "Not exposed over RFCOMM" : "Browser Preview"}
               />
-              <InfoRow label="CHANNEL" value="Stereo · Dual-Mic Beamforming" />
+              <InfoRow label="CHANNEL" value="Stereo" />
             </div>
           )}
 

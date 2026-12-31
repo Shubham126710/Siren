@@ -83,6 +83,14 @@ export function OverviewTab() {
   const isTauri = isTauriRuntime();
   const deviceMeta = MOCK_DEVICES.find((item) => item.id === selectedDeviceId);
   const channelMatch = telemetryCodec.match(/ch\.(\d+)/i);
+  const liveCodecPrefix = telemetryCodec.split("·")[0]?.trim() || "";
+  const connectionLine = !isConnected
+    ? "Disconnected"
+    : isTauri
+      ? liveCodecPrefix && !liveCodecPrefix.toLowerCase().includes("idle")
+        ? `Connected via ${liveCodecPrefix}`
+        : "Connected"
+      : "Browser Preview";
   const hasRealRssi = pairedRssi !== null && pairedRssi < 0;
   const secondMeterLabel = isTauri && !hasRealRssi ? "Link" : "Signal";
   const secondMeterPercent = !isConnected
@@ -139,8 +147,7 @@ export function OverviewTab() {
           </div>
 
           <p className="mt-4 text-[13.5px] text-[#a1a1aa] tracking-[-0.01em]">
-            {isEarbuds ? "Earbuds" : "Headphones"} ·{" "}
-            {isConnected ? "Connected via AAC" : "Disconnected"}
+            {isEarbuds ? "Earbuds" : "Headphones"} · {connectionLine}
           </p>
         </div>
 

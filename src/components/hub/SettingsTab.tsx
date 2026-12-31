@@ -2,6 +2,7 @@ import { SirenLogo } from "../SirenLogo";
 import { useApp } from "../../context/AppContext";
 import { isTauriRuntime } from "../../lib/audioBridge";
 import { MOCK_DEVICES } from "../../lib/presets";
+import { APP_VERSION } from "../../lib/version";
 
 export function SettingsTab() {
   const {
@@ -190,7 +191,7 @@ export function SettingsTab() {
               Siren Desktop Hub
             </h3>
             <p className="font-mono text-[10.5px] text-[#52525b] mt-0.5 truncate">
-              v0.1.0 · Source mark: /public/logo.png
+              v{APP_VERSION} · Source mark: /public/logo.png
             </p>
           </div>
         </div>

@@ -13,6 +13,12 @@ export interface PairedAudioDevice {
   isSoundcore: boolean;
 }
 
+export interface SecondaryDeviceStatus {
+  connected: boolean;
+  name?: string | null;
+  known?: boolean;
+}
+
 export interface HeadsetTelemetry {
   battery: number;
   charging: boolean;
@@ -24,6 +30,8 @@ export interface HeadsetTelemetry {
   deviceModel: string;
   firmware: string;
   dualConnections?: boolean;
+  secondaryDevice?: SecondaryDeviceStatus;
+  primaryHostName?: string | null;
 }
 
 export interface OfflinePreset {
@@ -117,6 +125,8 @@ let fallbackTelemetry: HeadsetTelemetry = {
   deviceModel: "A3040",
   firmware: "04.06",
   dualConnections: true,
+  secondaryDevice: { connected: false, name: null, known: true },
+  primaryHostName: "Browser Preview",
 };
 
 const ADDRESS_BY_PROFILE: Record<DeviceProfileId, string> = {

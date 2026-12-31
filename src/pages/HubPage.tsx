@@ -30,6 +30,7 @@ export function HubPage() {
     error,
     clearError,
     device,
+    telemetryCodec,
     ancMode,
     charging,
     dualConnections,
@@ -249,7 +250,9 @@ export function HubPage() {
           />
           <span className="truncate">
             {isConnected
-              ? `AAC · ${device?.model ?? "—"} · FW ${device?.firmware ?? "—"}${
+              ? `${
+                  telemetryCodec.split("·")[0]?.trim() || "BT"
+                } · ${device?.model ?? "—"} · FW ${device?.firmware ?? "—"}${
                   isEqBypassed ? " · BYPASSED" : ""
                 }`
               : `OFFLINE · ${device?.model ?? "—"} · FW ${device?.firmware ?? "—"}`}

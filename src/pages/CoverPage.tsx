@@ -8,6 +8,7 @@ import { SirenLogo } from "../components/SirenLogo";
 import { useApp } from "../context/AppContext";
 import { getStageById, SIREN_STAGES } from "../data/sirenStages";
 import { ambientAudio } from "../lib/ambientAudio";
+import { APP_VERSION } from "../lib/version";
 
 export function CoverPage() {
   const {
@@ -216,7 +217,7 @@ export function CoverPage() {
             Precision acoustic control for desktop.
           </p>
           <p className="mt-2 font-mono text-[10.5px] uppercase tracking-[0.16em] text-[#8f8f96] tabular-nums">
-            MACOS · SOUNDCORE · V0.1
+            MACOS · SOUNDCORE · V{APP_VERSION.toUpperCase()}
           </p>
 
           <div className="mt-6 flex flex-wrap items-center justify-center gap-3">

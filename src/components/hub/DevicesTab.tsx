@@ -31,8 +31,10 @@ function inferProfileId(name: string, model: string): DeviceProfileId {
 export function DevicesTab() {
   const {
     device,
+    primaryHost,
     selectedDeviceId,
     dualConnections,
+    secondaryDevice,
     isDualUpdating,
     toggleDualConnections,
     isSwitchingDevice,
@@ -43,6 +45,30 @@ export function DevicesTab() {
 
   const [showPairHint, setShowPairHint] = useState(false);
   const [pairedSoundcore, setPairedSoundcore] = useState<PairedAudioDevice[]>([]);
+  const isConnected = device?.isConnected ?? false;
+  const secondaryConnected = secondaryDevice.connected;
+  const secondaryKnown = secondaryDevice.known === true;
+  const primaryLabel = !isConnected
+    ? "Disconnected"
+    : primaryHost?.trim()
+      ? primaryHost.trim()
+      : "Local Host · Connected";
+  const secondaryLabel = secondaryDevice.name?.trim()
+    ? `${secondaryDevice.name.trim()} · Connected`
+    : "Secondary Host · Connected";
+  const secondaryDisplay = !isConnected
+    ? "Offline"
+    : !dualConnections
+      ? "Disabled"
+      : secondaryConnected
+        ? secondaryLabel
+        : secondaryKnown
+          ? "Ready to pair"
+          : "Unknown (not reported)";
+
+  useEffect(() => {
+    if (secondaryConnected) setShowPairHint(false);
+  }, [secondaryConnected]);
 
   useEffect(() => {
     if (!isTauriRuntime()) return;
@@ -59,7 +85,6 @@ export function DevicesTab() {
     };
   }, [device?.isConnected, device?.model]);
 
-  const isConnected = device?.isConnected ?? false;
   const activeModel = device?.model ?? "UNKNOWN";
   const capabilities = getDeviceCapabilities(activeModel);
   const activeMeta = MOCK_DEVICES.find((m) => m.id === selectedDeviceId);
@@ -170,27 +195,31 @@ export function DevicesTab() {
         <div className="flex flex-col divide-y divide-[#1c1c1f] min-w-0 min-h-0 bg-black lg:overflow-hidden">
           {capabilities.supportsDualConnections && (
             <section className="shrink-0 p-4 space-y-2.5">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div>
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
                   <p className="font-mono text-[9.5px] uppercase tracking-[0.12em] text-[#71717a]">
                     Multipoint Routing
                   </p>
                   <h3 className="mt-0.5 text-[15px] font-medium tracking-[-0.015em] text-[#f4f4f5]">
                     Dual Connections
                   </h3>
-                  <p className="font-mono text-[10px] text-[#52525b] mt-0.5">
-                    Two hosts linked simultaneously (~0.92× battery estimate)
+                  <p className="font-mono text-[10px] text-[#52525b] mt-0.5 truncate">
+                    Two hosts linked (~0.92× battery)
                   </p>
                 </div>
 
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex items-center gap-2 shrink-0 flex-nowrap">
                   <button
                     type="button"
                     disabled={!isConnected || !dualConnections}
                     onClick={() => setShowPairHint((open) => !open)}
                     className="h-7 px-2.5 border border-[#1c1c1f] hover:border-[#f4f4f5] font-mono text-[9.5px] uppercase tracking-[0.06em] text-[#d4d4d8] hover:text-[#f4f4f5] transition-colors cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
                   >
-                    {showPairHint ? "Hide Guide" : "Connect Second Device"}
+                    {showPairHint
+                      ? "Hide Guide"
+                      : secondaryConnected
+                        ? "Show Guide"
+                        : "Connect Second Device"}
                   </button>
 
                   <button
@@ -215,12 +244,15 @@ export function DevicesTab() {
                   <span className="text-[9.5px] uppercase tracking-[0.1em] text-[#52525b] shrink-0">
                     Primary
                   </span>
-                  <span className="inline-flex items-center gap-1.5 text-[10.5px] text-[#f4f4f5] whitespace-nowrap">
+                  <span
+                    className="inline-flex items-center gap-1.5 text-[10.5px] text-[#f4f4f5] whitespace-nowrap truncate"
+                    title={primaryLabel}
+                  >
                     <span
                       className="w-1.5 h-1.5 shrink-0"
                       style={{ backgroundColor: isConnected ? "#f4f4f5" : "#3f3f46" }}
                     />
-                    {isConnected ? "Mac · Active Host" : "Disconnected"}
+                    <span className="truncate">{primaryLabel}</span>
                   </span>
                 </div>
 
@@ -228,12 +260,21 @@ export function DevicesTab() {
                   <span className="text-[9.5px] uppercase tracking-[0.1em] text-[#52525b] shrink-0">
                     Secondary
                   </span>
-                  <span className="text-[10.5px] text-[#a1a1aa] whitespace-nowrap">
-                    {!isConnected
-                      ? "Offline"
-                      : dualConnections
-                        ? "Ready to pair"
-                        : "Disabled"}
+                  <span
+                    title={secondaryDisplay}
+                    className={`inline-flex items-center gap-1.5 text-[10.5px] whitespace-nowrap truncate ${
+                      isConnected && dualConnections && secondaryConnected
+                        ? "text-[#f4f4f5]"
+                        : "text-[#a1a1aa]"
+                    }`}
+                  >
+                    {isConnected && dualConnections && secondaryConnected && (
+                      <span
+                        className="w-1.5 h-1.5 shrink-0"
+                        style={{ backgroundColor: "#f4f4f5" }}
+                      />
+                    )}
+                    <span className="truncate">{secondaryDisplay}</span>
                   </span>
                 </div>
               </div>

@@ -16,6 +16,18 @@ pub struct PairedAudioDevice {
     pub is_soundcore: bool,
 }
 
+/// Secondary host (multipoint) link status reported by the headset firmware.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct SecondaryDeviceStatus {
+    pub connected: bool,
+    #[serde(default)]
+    pub name: Option<String>,
+    /// True only when the headset actually answered a multipoint list query (`0x0b 0x01`).
+    #[serde(default)]
+    pub known: bool,
+}
+
 /// Headset telemetry snapshot matching the Phase 2 IPC contract.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -31,6 +43,10 @@ pub struct HeadsetTelemetry {
     pub firmware: String,
     #[serde(default = "default_true")]
     pub dual_connections: bool,
+    #[serde(default)]
+    pub secondary_device: SecondaryDeviceStatus,
+    #[serde(default)]
+    pub primary_host_name: Option<String>,
 }
 
 fn default_true() -> bool {
@@ -270,10 +286,218 @@ fn bt_debug_enabled() -> bool {
 }
 
 #[allow(dead_code)]
+fn format_ascii_preview(bytes: &[u8]) -> String {
+    bytes
+        .iter()
+        .map(|&b| if (0x20..=0x7e).contains(&b) { b as char } else { '.' })
+        .collect()
+}
+
+#[allow(dead_code)]
 fn log_bt_frame(dir: &str, bytes: &[u8]) {
     if bt_debug_enabled() {
-        eprintln!("[siren-rfcomm] {dir} ({} bytes): {}", bytes.len(), format_hex(bytes));
+        eprintln!(
+            "[siren-rfcomm] {dir} ({} bytes): {}",
+            bytes.len(),
+            format_hex(bytes)
+        );
+        if dir == "RX" && bytes.len() >= 12 {
+            eprintln!(
+                "[siren-rfcomm] RX ascii: {}",
+                format_ascii_preview(bytes)
+            );
+        }
     }
+}
+
+/// Parsed entry from Soundcore `0x0b 0x01` (`DualConnectionsDevicePacket`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DualConnectionEntry {
+    pub is_connected: bool,
+    pub mac_address: [u8; 6],
+    pub name: String,
+}
+
+/// Parsed multi-device response body for Soundcore command `[0x0b, 0x01]`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DualConnectionsDevicePacket {
+    pub total_packets: u8,
+    pub current_packet_index: u8,
+    pub devices: Vec<DualConnectionEntry>,
+}
+
+/// Parse an inbound Soundcore `[0x0b, 0x01]` dual-connection device packet
+/// matching `Oppzippy/OpenSCQ30`'s exact binary layout:
+///   `[total_packets, current_packet_index, ...(entry_len, is_connected, mac[6], utf8_name[entry_len - 8])]`
+#[allow(dead_code)]
+pub fn parse_dual_connections_packet(payload: &[u8]) -> Option<DualConnectionsDevicePacket> {
+    if payload.len() < 2 {
+        return None;
+    }
+    let total_packets = payload[0];
+    let current_packet_index = payload[1];
+    let mut cursor = 2;
+    let mut devices = Vec::new();
+
+    while cursor < payload.len() {
+        let entry_len = payload[cursor] as usize;
+        if entry_len < 8 || cursor + entry_len > payload.len() {
+            break;
+        }
+        let is_connected = payload[cursor + 1] != 0;
+        let mut mac_address = [0u8; 6];
+        mac_address.copy_from_slice(&payload[cursor + 2..cursor + 8]);
+        let name_bytes = &payload[cursor + 8..cursor + entry_len];
+        let trimmed_end = name_bytes
+            .iter()
+            .position(|&b| b == 0)
+            .unwrap_or(name_bytes.len());
+        let name = String::from_utf8_lossy(&name_bytes[..trimmed_end])
+            .trim()
+            .to_string();
+        devices.push(DualConnectionEntry {
+            is_connected,
+            mac_address,
+            name,
+        });
+        cursor += entry_len;
+    }
+
+    Some(DualConnectionsDevicePacket {
+        total_packets,
+        current_packet_index,
+        devices,
+    })
+}
+
+/// Select the secondary connected host (phone/tablet/other PC) from the Q20i's
+/// `0x0b 0x01` device list, excluding this Mac by exact MAC (normal or reversed byte order)
+/// and falling back to computer name match when needed.
+#[allow(dead_code)]
+pub fn pick_secondary_device(
+    entries: &[DualConnectionEntry],
+    local_mac: Option<[u8; 6]>,
+) -> SecondaryDeviceStatus {
+    let connected: Vec<&DualConnectionEntry> =
+        entries.iter().filter(|e| e.is_connected).collect();
+    if connected.is_empty() {
+        return SecondaryDeviceStatus {
+            connected: false,
+            name: None,
+            known: true,
+        };
+    }
+
+    let local_mac_rev = local_mac.map(|m| [m[5], m[4], m[3], m[2], m[1], m[0]]);
+
+    // Filter out this Mac by exact BT MAC address first (both normal and LE reversed order),
+    // otherwise by host name heuristic.
+    let others: Vec<&DualConnectionEntry> = connected
+        .iter()
+        .copied()
+        .filter(|e| {
+            if let Some(mac) = local_mac {
+                if e.mac_address == mac {
+                    return false;
+                }
+            }
+            if let Some(rev) = local_mac_rev {
+                if e.mac_address == rev {
+                    return false;
+                }
+            }
+            let lower = e.name.to_lowercase();
+            !(lower.contains("macbook")
+                || lower.contains("imac")
+                || lower.contains("mac mini")
+                || lower.contains("mac studio"))
+        })
+        .collect();
+
+    if let Some(dev) = others.first() {
+        let name = if dev.name.is_empty() {
+            None
+        } else {
+            Some(dev.name.clone())
+        };
+        return SecondaryDeviceStatus {
+            connected: true,
+            name,
+            known: true,
+        };
+    }
+
+    if connected.len() >= 2 {
+        let dev = connected[1];
+        return SecondaryDeviceStatus {
+            connected: true,
+            name: if dev.name.is_empty() {
+                None
+            } else {
+                Some(dev.name.clone())
+            },
+            known: true,
+        };
+    }
+
+    SecondaryDeviceStatus {
+        connected: false,
+        name: None,
+        known: true,
+    }
+}
+
+/// Read this Mac's friendly host name via `scutil --get ComputerName`.
+#[cfg(target_os = "macos")]
+fn read_local_computer_name() -> Option<String> {
+    let output = std::process::Command::new("scutil")
+        .args(["--get", "ComputerName"])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let name = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    if name.is_empty() {
+        None
+    } else {
+        Some(name)
+    }
+}
+
+/// Read this Mac's Bluetooth controller MAC address via `system_profiler` so we
+/// can cleanly distinguish the Mac from the secondary connected host in `0x0b 0x01`.
+#[cfg(target_os = "macos")]
+fn read_local_mac_address() -> Option<[u8; 6]> {
+    let output = std::process::Command::new("system_profiler")
+        .args(["SPBluetoothDataType"])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    let mut in_controller = false;
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with("Bluetooth Controller:") {
+            in_controller = true;
+            continue;
+        }
+        if in_controller && trimmed.starts_with("Address:") {
+            let addr = trimmed.trim_start_matches("Address:").trim();
+            let norm = normalize_mac_address(addr);
+            if norm.len() == 12 {
+                let mut mac = [0u8; 6];
+                for i in 0..6 {
+                    mac[i] = u8::from_str_radix(&norm[i * 2..i * 2 + 2], 16).ok()?;
+                }
+                return Some(mac);
+            }
+            return None;
+        }
+    }
+    None
 }
 
 #[allow(dead_code)]
@@ -487,20 +711,21 @@ struct RawPairedDevice {
 pub struct MacOsSoundcoreTransport {
     active_address: Option<String>,
     opened_channel: Option<u8>,
+    local_mac: Option<[u8; 6]>,
     telemetry: HeadsetTelemetry,
 }
 
 #[cfg(target_os = "macos")]
 impl MacOsSoundcoreTransport {
     /// Live macOS `IOBluetooth` RFCOMM transport for Soundcore Classic devices
-    /// (targeted at Q20i / `A3004`, compatible with `gmallios/SoundcoreManager`
-    /// packet framing).
+    /// (targeted at Q20i / `A3004`, compatible with `OpenSCQ30` packet framing).
     ///
     /// Set `SIREN_BT_DEBUG=1` in the environment to print raw TX/RX hex frames.
     pub fn new() -> Self {
         Self {
             active_address: None,
             opened_channel: None,
+            local_mac: read_local_mac_address(),
             telemetry: HeadsetTelemetry {
                 battery: 0,
                 charging: false,
@@ -508,10 +733,12 @@ impl MacOsSoundcoreTransport {
                 eq_bands: [0; EQ_BAND_COUNT],
                 codec: "RFCOMM / SPP (idle)".to_string(),
                 link_state: "disconnected".to_string(),
-                device_name: "Soundcore Q20i".to_string(),
-                device_model: "A3004".to_string(),
+                device_name: String::new(),
+                device_model: "—".to_string(),
                 firmware: "—".to_string(),
                 dual_connections: true,
+                secondary_device: SecondaryDeviceStatus::default(),
+                primary_host_name: read_local_computer_name(),
             },
         }
     }
@@ -571,6 +798,71 @@ impl MacOsSoundcoreTransport {
         }
     }
 
+    fn query_dual_connections_devices(&mut self) {
+        let packet = build_soundcore_frame(0x0b, 0x01, &[]);
+        log_bt_frame("TX", &packet);
+        if macos_ffi::write(&packet, 2000).is_err() {
+            return;
+        }
+
+        let mut all_devices: Vec<DualConnectionEntry> = Vec::new();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_millis(2000);
+        let mut expected_total: Option<u8> = None;
+
+        loop {
+            let remaining = deadline
+                .saturating_duration_since(std::time::Instant::now())
+                .as_millis() as i32;
+            if remaining <= 0 {
+                if bt_debug_enabled() && all_devices.is_empty() {
+                    eprintln!("[siren-rfcomm] RX timeout waiting for 0b 01");
+                }
+                break;
+            }
+            match macos_ffi::read(512, remaining.min(900)) {
+                Ok(Some(rx)) => {
+                    log_bt_frame("RX", &rx);
+                    if let Some(parsed) = parse_soundcore_frame(&rx) {
+                        if parsed.group == 0x01 && parsed.cmd == 0x01 {
+                            self.apply_state_payload(&parsed.payload);
+                            self.refresh_macos_battery();
+                            continue;
+                        }
+                        if parsed.group == 0x0b && parsed.cmd == 0x01 {
+                            if let Some(pkt) = parse_dual_connections_packet(&parsed.payload) {
+                                if bt_debug_enabled() {
+                                    eprintln!(
+                                        "[siren-rfcomm] 0b 01 packet {}/{}: {:?}",
+                                        pkt.current_packet_index, pkt.total_packets, pkt.devices
+                                    );
+                                }
+                                expected_total = Some(pkt.total_packets);
+                                all_devices.extend(pkt.devices);
+                                if pkt.current_packet_index >= pkt.total_packets {
+                                    break;
+                                }
+                            } else {
+                                break;
+                            }
+                        }
+                    }
+                }
+                Ok(None) => {
+                    if expected_total.is_none() && bt_debug_enabled() {
+                        eprintln!("[siren-rfcomm] RX timeout waiting for 0b 01");
+                    }
+                    break;
+                }
+                Err(_) => break,
+            }
+        }
+
+        if !all_devices.is_empty() {
+            self.telemetry.secondary_device =
+                pick_secondary_device(&all_devices, self.local_mac);
+        }
+    }
+
     fn send_and_trace(
         &mut self,
         packet: &[u8],
@@ -605,6 +897,11 @@ impl MacOsSoundcoreTransport {
                             self.apply_state_payload(&parsed.payload);
                             // Prefer macOS HFP/CoreBluetooth battery percentage over RFCOMM's 5-bar scale.
                             self.refresh_macos_battery();
+                        } else if parsed.group == 0x0b && parsed.cmd == 0x01 {
+                            if let Some(pkt) = parse_dual_connections_packet(&parsed.payload) {
+                                self.telemetry.secondary_device =
+                                    pick_secondary_device(&pkt.devices, self.local_mac);
+                            }
                         }
                         if parsed.group == expected_group && parsed.cmd == expected_cmd {
                             return Ok(Some(rx));
@@ -680,6 +977,7 @@ impl HeadsetTransport for MacOsSoundcoreTransport {
                     }
                     let query = build_soundcore_frame(0x01, 0x01, &[]);
                     let _ = self.send_and_trace(&query, 0x01, 0x01, 1800);
+                    self.query_dual_connections_devices();
                     return Ok(self.telemetry.clone());
                 }
             }
@@ -710,9 +1008,14 @@ impl HeadsetTransport for MacOsSoundcoreTransport {
             }
         }
 
+        if let Some(host) = read_local_computer_name() {
+            self.telemetry.primary_host_name = Some(host);
+        }
         // Send initial Soundcore state query (group 0x01, cmd 0x01) and trace response.
         let query = build_soundcore_frame(0x01, 0x01, &[]);
         let _ = self.send_and_trace(&query, 0x01, 0x01, 1800);
+        // Query OpenSCQ30 Dual Connections device list (group 0x0b, cmd 0x01).
+        self.query_dual_connections_devices();
         self.refresh_macos_battery();
 
         Ok(self.telemetry.clone())
@@ -724,6 +1027,7 @@ impl HeadsetTransport for MacOsSoundcoreTransport {
         self.opened_channel = None;
         self.telemetry.link_state = "disconnected".to_string();
         self.telemetry.codec = "RFCOMM / SPP (idle)".to_string();
+        self.telemetry.secondary_device = SecondaryDeviceStatus::default();
         Ok(())
     }
 
@@ -774,10 +1078,9 @@ impl HeadsetTransport for MacOsSoundcoreTransport {
                     .to_string(),
             );
         }
-        // SoundcoreManager multipoint command candidate (group 0x01, cmd 0x89).
-        // Raw TX/RX hex is logged under SIREN_BT_DEBUG=1 to verify Q20i (A3004) ACK.
-        let packet = build_soundcore_frame(0x01, 0x89, &[u8::from(enabled)]);
-        self.send_and_trace(&packet, 0x01, 0x89, 1200)?;
+        // OpenSCQ30 dual connections toggle command (group 0x0b, cmd 0x84).
+        let packet = build_soundcore_frame(0x0b, 0x84, &[u8::from(enabled)]);
+        self.send_and_trace(&packet, 0x0b, 0x84, 1200)?;
         self.telemetry.dual_connections = enabled;
         Ok(())
     }
@@ -804,6 +1107,8 @@ impl FallbackHeadsetTransport {
                 device_model: "A3004".to_string(),
                 firmware: "01.58".to_string(),
                 dual_connections: true,
+                secondary_device: SecondaryDeviceStatus::default(),
+                primary_host_name: None,
             },
         }
     }
@@ -902,6 +1207,48 @@ mod tests {
                 0x08, 0xee, 0x00, 0x00, 0x00, 0x02, 0x81, 0x14, 0x00, 0xfe, 0xfe, 0xa0, 0x8c,
                 0x78, 0x6e, 0x78, 0x82, 0x96, 0xa0, 0xcb
             ]
+        );
+    }
+
+    #[test]
+    fn parses_openscq30_dual_connections_device_packet() {
+        let initial = [
+            0x01, 0x01, // total=1, index=1
+            0x28, 0x01, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0x01, // Mac (connected)
+            b'M', b'a', b'c', b'B', b'o', b'o', b'k', b' ', b'A', b'i', b'r', 0, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            0x28, 0x01, 0x98, 0xb3, 0x79, 0xc3, 0x38, 0x4b, // iPhone (connected)
+            b'i', b'P', b'h', b'o', b'n', b'e', 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 0, 0,
+        ];
+        let parsed = parse_dual_connections_packet(&initial).expect("valid 0b 01 payload");
+        assert_eq!(parsed.total_packets, 1);
+        assert_eq!(parsed.current_packet_index, 1);
+        assert_eq!(parsed.devices.len(), 2);
+        assert_eq!(parsed.devices[0].name, "MacBook Air");
+        assert_eq!(parsed.devices[1].name, "iPhone");
+
+        let secondary =
+            pick_secondary_device(&parsed.devices, Some([0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0x01]));
+        assert_eq!(
+            secondary,
+            SecondaryDeviceStatus {
+                connected: true,
+                name: Some("iPhone".to_string()),
+                known: true,
+            }
+        );
+
+        // Also match Q20i's reversed little-endian MAC byte order when filtering local host.
+        let secondary_rev =
+            pick_secondary_device(&parsed.devices, Some([0x01, 0xee, 0xdd, 0xcc, 0xbb, 0xaa]));
+        assert_eq!(
+            secondary_rev,
+            SecondaryDeviceStatus {
+                connected: true,
+                name: Some("iPhone".to_string()),
+                known: true,
+            }
         );
     }
 
