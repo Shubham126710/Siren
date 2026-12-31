@@ -7,6 +7,7 @@
 
   <p align="center">
     <img src="https://img.shields.io/badge/macOS-000000?style=flat-square&color=000000&labelColor=161618" alt="macOS" />&nbsp;
+    <img src="https://img.shields.io/badge/Windows-000000?style=flat-square&color=000000&labelColor=161618" alt="Windows" />&nbsp;
     <img src="https://img.shields.io/badge/Tauri_v2-000000?style=flat-square&color=000000&labelColor=161618" alt="Tauri v2" />&nbsp;
     <img src="https://img.shields.io/badge/React_19-000000?style=flat-square&color=000000&labelColor=161618" alt="React 19" />&nbsp;
     <img src="https://img.shields.io/badge/TypeScript-000000?style=flat-square&color=000000&labelColor=161618" alt="TypeScript" />&nbsp;
@@ -17,6 +18,7 @@
   <p align="center">
     <sub>
       <a href="#overview">Overview</a> &nbsp;·&nbsp;
+      <a href="#hardware">Hardware</a> &nbsp;·&nbsp;
       <a href="#screenshots">Screenshots</a> &nbsp;·&nbsp;
       <a href="#download">Download</a> &nbsp;·&nbsp;
       <a href="#architecture">Architecture</a> &nbsp;·&nbsp;
@@ -31,7 +33,15 @@
 
 ## Overview
 
-Siren is a monochrome, matte-black (`#000000`) desktop acoustic instrument for Soundcore Bluetooth hardware built with Tauri v2, Rust, React, and TypeScript. As of **`v0.2.0-alpha`**, it communicates directly with paired **soundcore Q20i (`A3004`)** headphones over a native macOS `IOBluetooth` RFCOMM bridge (`ch.10`) with live `pmset` battery telemetry, ANC/Transparency/Normal switching, `0x02 0x81` 8-band EQ writes, Dual Connections controls, and offline-first `profiles.json` persistence—while keeping a browser preview fallback for UI development.
+Siren is a monochrome, matte-black (`#000000`) **cross-platform** desktop acoustic control hub for Bluetooth audio hardware built with Tauri v2, Rust, React, and TypeScript. It combines a native macOS `IOBluetooth` RFCOMM bridge (`ch.10`), a native Windows WinRT `RfcommDeviceService` / `StreamSocket` backend (CI-built), and a modular multi-vendor driver registry—with offline-first `profiles.json` persistence, honest OS telemetry fallbacks, and a browser preview mode for UI development.
+
+<h2 id="hardware">Supported Hardware & Drivers</h2>
+
+| Device / Category | Driver | macOS Status | Windows Status |
+| --- | --- | --- | --- |
+| **soundcore Q20i (`A3004`)** | `soundcore` (`0cf12d31-…`) | **Live** (`IOBluetooth` RFCOMM `ch.10`, `pmset` battery, FW, ANC/Normal/Transparency, `0x02 0x81` EQ, `0x0b 0x01`/`0x0b 0x84` Dual Connections) | **CI-built** (WinRT RFCOMM; live hardware verification pending) |
+| **realme Buds T310** | `realme` stub (`98:47:44`) | **In Progress** (registry detection + `realme-t310.png` + read-only SDP/BLE probe) | **In Progress** (registry detection; read-only stub) |
+| **Generic Bluetooth Headsets** | `generic_bt` | **Read-Only Fallback** (OS telemetry / battery where exposed; refuses mutating writes) | **Read-Only Fallback** (OS telemetry only; refuses mutating writes) |
 
 <p align="center">
   <img src="./.github/assets/cover.png" alt="Siren Cover Stage" width="100%" />
@@ -62,26 +72,33 @@ Siren is a monochrome, matte-black (`#000000`) desktop acoustic instrument for S
   <sub><em><code>05 / DEVICES</code> — <code>A3004</code> live card, Dual Connections multipoint routing, and 2×2 on-device Hardware Controls.</em></sub>
 </p>
 
-<h2 id="download">Download & Install (macOS)</h2>
+<h2 id="download">Download & Install</h2>
 
-Download the latest Apple Silicon (`arm64`) `.dmg` from **[GitHub Releases](https://github.com/Shubham126710/Siren/releases)** (`Siren_0.2.0-alpha_aarch64.dmg`, macOS 11.0+), then drag **Siren.app** into **Applications**.
+- **macOS (Apple Silicon `arm64`, macOS 11.0+):** Download `Siren_0.2.0-alpha_aarch64.dmg` from **[GitHub Releases](https://github.com/Shubham126710/Siren/releases)** and drag **Siren.app** into **Applications**.
+- **Windows (x64):** NSIS (`.exe`) installers—and MSI (`.msi`) on numeric `X.Y.Z` versions—are currently built via **[GitHub Actions (`windows-latest`)](https://github.com/Shubham126710/Siren/actions/workflows/windows-build.yml)** as downloadable workflow artifacts (`siren-windows-installers`). Starting with upcoming `v*` tags, Windows installers attach automatically to the matching GitHub Release.
 
-> **First-launch note (unsigned preview):** `v0.2.0-alpha` is not notarized with an Apple Developer certificate, so macOS Gatekeeper may block the first open. Use either option:
+> **macOS first-launch note (unsigned preview):** `v0.2.0-alpha` is not notarized with an Apple Developer certificate, so macOS Gatekeeper may block the first open. Use either option:
 > 1. Right-click `/Applications/Siren.app` in Finder → **Open** → **Open**.
 > 2. Or clear the quarantine flag in Terminal:
 >    ```bash
 >    xattr -cr /Applications/Siren.app
 >    ```
 >
-> Grant **Bluetooth** access when prompted so Siren can discover and connect to your paired Soundcore headset.
+> Grant **Bluetooth** access when prompted so Siren can discover and connect to your paired headset.
 
 <h2 id="architecture">Design System & Architecture</h2>
 
 - **Matte Hardware Aesthetic:** Pure `#000000` canvas, `1px` `#1C1C1F` hairline dividers, `0px` corners, and zero glow, drop shadow, or gradient clutter across workspace views.
 - **Technical Typography:** `DM Sans` UI headings, `Inter` Black (`900`) display hero wordmark, and `DM Mono` `tabular-nums` for battery percentages, dB/Hz readouts, firmware, and keycap labels.
 - **Depth-Occluded Cover Stage:** Plain-WebGL `ParticleAgent` bust with a branchless `#000000` silhouette mask pass (no 3D library), `webglcontextlost` recovery, and automatic offscreen/hidden/reduced-motion pausing.
-- **Native macOS Integration:** Overlay titlebar clearing traffic lights, custom domain-specific macOS menu bar (`Siren`, `Audio`, `Profiles`, `Stage`, `Window`, `Docs`), custom `#000000` DMG installer window, and squircle Dock/app icon generated from `public/logo.png` (composited with visible `#F4F4F5` S-wave inside `src-tauri/icons/icon.icns`).
-- **Live RFCOMM & Offline-First Rust Backend:** Native Objective-C `IOBluetooth` bridge (`src-tauri/native/macos_rfcomm.m`) behind the `HeadsetTransport` trait (`src-tauri/src/transport.rs`), paired with exact macOS `pmset -g accps` battery readings, frame-matched TX/RX tracing (`SIREN_BT_DEBUG=1`), atomic `profiles.json` preset/EQ persistence, and centralized per-model capability gating (`src/lib/deviceCapabilities.ts`).
+- **Native Desktop Integration:** Overlay titlebar clearing macOS traffic lights, custom domain-specific macOS menu bar (`Siren`, `Audio`, `Profiles`, `Stage`, `Window`, `Docs`), custom `2×` Retina `#000000` DMG installer window, and squircle Dock/app icon generated from `public/logo.png` (composited with visible `#F4F4F5` S-wave inside `src-tauri/icons/icon.icns`).
+- **Modular Multi-Vendor Transport (`src-tauri/src/transport/`):**
+  - `mod.rs` — shared `HeadsetTransport` trait, frame builder/checksum parser, `A3004` state decoder, `0x0b 0x01`/`0x0b 0x84` multipoint logic, and macOS `IOBluetooth` adapter (`src-tauri/native/macos_rfcomm.m`, plus read-only `CoreBluetooth` SDP/BLE probe).
+  - `windows_rfcomm.rs` — native Windows WinRT `RfcommDeviceService` / `StreamSocket` adapter behind `#[cfg(target_os = "windows")]`.
+  - `registry.rs` — vendor matching registry (SDP/RFCOMM UUID128 → Bluetooth name → MAC OUI → `GenericBt`).
+  - `realme.rs` — read-only `realme Buds T310` stub wired to `/devices/realme-t310.png`.
+  - `generic_bt.rs` — honest read-only OS fallback for unregistered Bluetooth headsets.
+  - Paired with atomic `profiles.json` offline persistence (`src-tauri/src/profiles.rs`), frame-matched TX/RX tracing (`SIREN_BT_DEBUG=1`), and centralized capability gating (`src/lib/deviceCapabilities.ts`).
 
 <h2 id="shortcuts">Navigation & Keyboard Shortcuts</h2>
 
@@ -155,16 +172,16 @@ Siren/
     context/              AppContext (shared state, IPC calls, persistence, keycap feedback)
     lib/                  audioBridge.ts, deviceCapabilities.ts, battery.ts, presets.ts
   src-tauri/
-    native/               macos_rfcomm.m (Objective-C IOBluetooth RFCOMM bridge)
-    src/transport/        HeadsetTransport trait, Q20i decoder, macOS IOBluetooth & Windows WinRT RFCOMM adapters
+    native/               macos_rfcomm.m (Objective-C IOBluetooth RFCOMM + read-only CoreBluetooth probe)
+    src/transport/        mod.rs, windows_rfcomm.rs, registry.rs, realme.rs, generic_bt.rs
     src/profiles.rs       Atomic offline profiles.json persistence
     src/adapters/         Legacy mock/adapter traits kept for reference
     src/lib.rs            Tauri IPC commands & native macOS menu bar
-    dmg/                  background.png (custom #000000 660×400 DMG installer art)
+    dmg/                  background.png (custom #000000 1320×800 Retina DMG installer art)
     icons/                Generated native icons (icon.icns, icon.ico, PNGs from public/logo.png)
   public/
     logo.png              Canonical Siren mark source asset
-    devices/              space-q45.png, liberty-4-nc.png, life-q30.png, q20i.png
+    devices/              space-q45.png, liberty-4-nc.png, life-q30.png, q20i.png, realme-t310.png
   .github/assets/         README showcase screenshots (cover.png, auth.png, workspace.png, devices.png)
 ```
 
