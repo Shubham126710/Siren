@@ -59,6 +59,7 @@ impl HeadsetTransport for RealmeDriver {
     }
 
     fn get_headset_telemetry(&self) -> Result<HeadsetTelemetry, String> {
+        #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
         let mut snapshot = self.telemetry.clone();
         #[cfg(target_os = "macos")]
         if let Some((pct, charging)) = super::read_macos_accessory_battery(&snapshot.device_name) {
