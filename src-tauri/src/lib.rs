@@ -1,12 +1,16 @@
 use std::sync::{Arc, Mutex};
 
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
-use tauri::{async_runtime, Emitter, State};
+use tauri::{async_runtime, AppHandle, Emitter, State};
 
 mod adapters;
+mod profiles;
+mod transport;
 
 use adapters::mock::MockSoundcoreAdapter;
-use adapters::{AdapterError, AncMode, DeviceInfo, HeadphoneAdapter};
+use adapters::{AdapterError, AncMode, DeviceInfo, HeadphoneAdapter, EQ_BAND_COUNT};
+use profiles::{load_profiles, save_profiles, OfflineProfileStore};
+use transport::{normalize_anc_mode, HeadsetTelemetry, PairedAudioDevice, SoundcoreState};
 
 pub struct AppState {
     adapter: Arc<Mutex<Box<dyn HeadphoneAdapter + Send>>>,
@@ -36,6 +40,16 @@ where
     .map_err(|err| format!("Background task failed: {err}"))?
 }
 
+fn parse_anc_mode(mode: &str) -> Result<AncMode, String> {
+    match normalize_anc_mode(mode)? {
+        "noiseCanceling" => Ok(AncMode::NoiseCanceling),
+        "transparency" => Ok(AncMode::Transparency),
+        _ => Ok(AncMode::Normal),
+    }
+}
+
+// ── Phase 1 mock adapter commands (preserved for backwards compatibility) ──
+
 #[tauri::command]
 async fn get_device_info(state: State<'_, AppState>) -> Result<DeviceInfo, String> {
     with_adapter(state, |adapter| adapter.get_device_info()).await
@@ -44,11 +58,6 @@ async fn get_device_info(state: State<'_, AppState>) -> Result<DeviceInfo, Strin
 #[tauri::command]
 async fn get_anc_mode(state: State<'_, AppState>) -> Result<AncMode, String> {
     with_adapter(state, |adapter| adapter.get_anc_mode()).await
-}
-
-#[tauri::command]
-async fn set_anc_mode(mode: AncMode, state: State<'_, AppState>) -> Result<(), String> {
-    with_adapter(state, move |adapter| adapter.set_anc_mode(mode)).await
 }
 
 #[tauri::command]
@@ -69,6 +78,105 @@ async fn toggle_connection(state: State<'_, AppState>) -> Result<bool, String> {
 #[tauri::command]
 async fn select_device(device_id: String, state: State<'_, AppState>) -> Result<DeviceInfo, String> {
     with_adapter(state, move |adapter| adapter.select_device(&device_id)).await
+}
+
+// ── Phase 2 HeadsetTransport commands (offline-first Q20i RFCOMM architecture) ──
+
+#[tauri::command]
+async fn list_paired_audio_devices(
+    soundcore: State<'_, SoundcoreState>,
+) -> Result<Vec<PairedAudioDevice>, String> {
+    let guard = soundcore
+        .transport
+        .lock()
+        .map_err(|_| "Soundcore transport lock poisoned".to_string())?;
+    guard.list_paired_audio_devices()
+}
+
+#[tauri::command]
+async fn connect_headset(
+    address: String,
+    soundcore: State<'_, SoundcoreState>,
+) -> Result<HeadsetTelemetry, String> {
+    let mut guard = soundcore
+        .transport
+        .lock()
+        .map_err(|_| "Soundcore transport lock poisoned".to_string())?;
+    guard.connect_headset(&address)
+}
+
+#[tauri::command]
+async fn disconnect_headset(soundcore: State<'_, SoundcoreState>) -> Result<(), String> {
+    let mut guard = soundcore
+        .transport
+        .lock()
+        .map_err(|_| "Soundcore transport lock poisoned".to_string())?;
+    guard.disconnect_headset()
+}
+
+#[tauri::command]
+async fn get_headset_telemetry(
+    soundcore: State<'_, SoundcoreState>,
+) -> Result<HeadsetTelemetry, String> {
+    let guard = soundcore
+        .transport
+        .lock()
+        .map_err(|_| "Soundcore transport lock poisoned".to_string())?;
+    guard.get_headset_telemetry()
+}
+
+/// Accepts string mode names (`noiseCanceling`, `transparency`, `normal`, `anc`, `off`)
+/// and updates both the Phase 2 `HeadsetTransport` and Phase 1 mock state.
+#[tauri::command]
+async fn set_anc_mode(
+    mode: String,
+    state: State<'_, AppState>,
+    soundcore: State<'_, SoundcoreState>,
+) -> Result<(), String> {
+    let parsed = parse_anc_mode(&mode)?;
+    {
+        let mut guard = soundcore
+            .transport
+            .lock()
+            .map_err(|_| "Soundcore transport lock poisoned".to_string())?;
+        guard.set_anc_mode(&mode)?;
+    }
+    with_adapter(state, move |adapter| adapter.set_anc_mode(parsed)).await
+}
+
+#[tauri::command]
+async fn set_eq_bands(
+    bands: [i8; EQ_BAND_COUNT],
+    state: State<'_, AppState>,
+    soundcore: State<'_, SoundcoreState>,
+) -> Result<(), String> {
+    {
+        let mut guard = soundcore
+            .transport
+            .lock()
+            .map_err(|_| "Soundcore transport lock poisoned".to_string())?;
+        guard.set_eq_bands(bands)?;
+    }
+    with_adapter(state, move |adapter| adapter.set_eq(bands.to_vec())).await
+}
+
+// ── Offline JSON profile persistence scoped strictly to app_data_dir() ──
+
+#[tauri::command]
+async fn load_offline_profiles(app: AppHandle) -> Result<OfflineProfileStore, String> {
+    async_runtime::spawn_blocking(move || load_profiles(&app))
+        .await
+        .map_err(|err| format!("Profile load task failed: {err}"))?
+}
+
+#[tauri::command]
+async fn save_offline_profiles(
+    app: AppHandle,
+    store: OfflineProfileStore,
+) -> Result<(), String> {
+    async_runtime::spawn_blocking(move || save_profiles(&app, &store))
+        .await
+        .map_err(|err| format!("Profile save task failed: {err}"))?
 }
 
 #[tauri::command]
@@ -205,9 +313,11 @@ fn build_siren_menu<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Resu
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app_state = AppState::new(MockSoundcoreAdapter::new());
+    let soundcore_state = SoundcoreState::new();
 
     tauri::Builder::default()
         .manage(app_state)
+        .manage(soundcore_state)
         .setup(|app| {
             let menu = build_siren_menu(app.handle())?;
             app.set_menu(menu)?;
@@ -219,11 +329,18 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_device_info,
             get_anc_mode,
-            set_anc_mode,
             get_eq,
             set_eq,
             toggle_connection,
             select_device,
+            list_paired_audio_devices,
+            connect_headset,
+            disconnect_headset,
+            get_headset_telemetry,
+            set_anc_mode,
+            set_eq_bands,
+            load_offline_profiles,
+            save_offline_profiles,
             quit_app,
         ])
         .run(tauri::generate_context!())

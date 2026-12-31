@@ -9,15 +9,23 @@ import {
   type ReactNode,
 } from "react";
 import {
-  getAncMode,
   getDeviceInfo,
-  getEq,
   quitApp as ipcQuitApp,
   selectDevice as ipcSelectDevice,
-  setAncMode as ipcSetAncMode,
-  setEq as ipcSetEq,
   toggleConnection as ipcToggleConnection,
 } from "../lib/audioApi";
+import {
+  addressForProfile,
+  connectHeadset,
+  disconnectHeadset,
+  getHeadsetTelemetry,
+  isTauriRuntime,
+  loadOfflineProfiles,
+  saveOfflineProfiles,
+  setAncModeBridge,
+  setEqBandsBridge,
+  type EqBands8,
+} from "../lib/audioBridge";
 import { BUILTIN_PRESETS } from "../lib/presets";
 import {
   DEFAULT_EQ,
@@ -229,6 +237,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [activeModal, setActiveModal] = useState<DocsModalKind>(null);
   const [pressedKey, setPressedKey] = useState<string | null>(null);
   const flashTimerRef = useRef<number | null>(null);
+  const offlineLoadedRef = useRef(false);
 
   const flashKey = useCallback((key: string) => {
     setPressedKey(key);
@@ -282,16 +291,23 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setError(null);
     const t0 = performance.now();
     try {
-      const [info, mode, eq] = await Promise.all([
-        getDeviceInfo(),
-        getAncMode(),
-        getEq(),
-      ]);
+      const telemetry = await getHeadsetTelemetry();
+      const info: DeviceInfo = isTauriRuntime()
+        ? await getDeviceInfo()
+        : {
+            name: telemetry.deviceName,
+            model: telemetry.deviceModel,
+            batteryLeft: telemetry.battery,
+            batteryRight: telemetry.battery,
+            batteryCase: telemetry.deviceModel === "A3947" ? 74 : null,
+            isConnected: telemetry.linkState === "connected",
+            firmware: telemetry.firmware,
+          };
       setDevice(info);
-      setAncMode(mode);
-      setEqBands(eq);
-      setPersistedEq(eq);
-      pushTrace("sync_state", `${info.model} · ${mode}`, performance.now() - t0, "ok");
+      setAncMode(telemetry.ancMode);
+      setEqBands([...telemetry.eqBands]);
+      setPersistedEq([...telemetry.eqBands]);
+      pushTrace("sync_state", `${telemetry.deviceModel} · ${telemetry.ancMode}`, performance.now() - t0, "ok");
     } catch (err) {
       const message = formatError(err);
       setError(message);
@@ -305,12 +321,27 @@ export function AppProvider({ children }: { children: ReactNode }) {
     let active = true;
     const bootstrap = async () => {
       try {
+        const offlineStore = await loadOfflineProfiles();
+        if (active && offlineStore.presets.length > 0) {
+          setCustomPresets(
+            offlineStore.presets.map((p) => ({
+              id: p.id,
+              label: p.label,
+              description: p.description,
+              bands: [...p.bands],
+              isCustom: true,
+            })),
+          );
+        }
         if (initial.selectedDeviceId !== "space-q45") {
-          await ipcSelectDevice(initial.selectedDeviceId);
+          await connectHeadset(addressForProfile(initial.selectedDeviceId));
+          if (isTauriRuntime()) await ipcSelectDevice(initial.selectedDeviceId);
         }
         if (active) await syncAll();
       } catch {
         if (active) await syncAll();
+      } finally {
+        offlineLoadedRef.current = true;
       }
     };
     void bootstrap();
@@ -318,6 +349,32 @@ export function AppProvider({ children }: { children: ReactNode }) {
       active = false;
     };
   }, [initial.selectedDeviceId, syncAll]);
+
+  // Persist offline EQ profiles into app_data_dir()/profiles.json (or localStorage fallback).
+  useEffect(() => {
+    if (!offlineLoadedRef.current) return;
+    const payload = {
+      activeProfile: selectedProfileLabel,
+      selectedDeviceAddress: addressForProfile(selectedDeviceId),
+      presets: customPresets.map((p) => ({
+        id: p.id,
+        label: p.label,
+        description: p.description,
+        bands: [
+          Math.round(p.bands[0] ?? 0),
+          Math.round(p.bands[1] ?? 0),
+          Math.round(p.bands[2] ?? 0),
+          Math.round(p.bands[3] ?? 0),
+          Math.round(p.bands[4] ?? 0),
+          Math.round(p.bands[5] ?? 0),
+          Math.round(p.bands[6] ?? 0),
+          Math.round(p.bands[7] ?? 0),
+        ] as EqBands8,
+        isCustom: true,
+      })),
+    };
+    void saveOfflineProfiles(payload);
+  }, [customPresets, selectedDeviceId, selectedProfileLabel]);
 
   const changeAncMode = useCallback(
     async (nextMode: AncMode) => {
@@ -327,7 +384,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setError(null);
       const t0 = performance.now();
       try {
-        await ipcSetAncMode(nextMode);
+        await setAncModeBridge(nextMode);
         pushTrace("set_anc_mode", nextMode, performance.now() - t0, "ok");
       } catch (err) {
         const message = formatError(err);
@@ -355,9 +412,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setError(null);
       const t0 = performance.now();
       try {
-        await ipcSetEq(nextBands);
+        await setEqBandsBridge(nextBands);
         setPersistedEq(nextBands);
-        pushTrace("set_eq", `[${nextBands.join(",")}]`, performance.now() - t0, "ok");
+        pushTrace("set_eq_bands", `[${nextBands.join(",")}]`, performance.now() - t0, "ok");
       } catch (err) {
         const message = formatError(err);
         setEqBands(persistedEq);
@@ -376,14 +433,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const t0 = performance.now();
     try {
       if (bypassSnapshot !== null) {
-        await ipcSetEq(bypassSnapshot);
+        await setEqBandsBridge(bypassSnapshot);
         setEqBands(bypassSnapshot);
         setPersistedEq(bypassSnapshot);
         setBypassSnapshot(null);
         pushTrace("bypass_eq", "restored", performance.now() - t0, "ok");
       } else {
         const snapshot = [...eqBands];
-        await ipcSetEq([...DEFAULT_EQ]);
+        await setEqBandsBridge([...DEFAULT_EQ]);
         setBypassSnapshot(snapshot);
         setEqBands([...DEFAULT_EQ]);
         setPersistedEq([...DEFAULT_EQ]);
@@ -403,12 +460,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setError(null);
     const t0 = performance.now();
     try {
-      const nextConnected = await ipcToggleConnection();
+      const nextConnected = isTauriRuntime()
+        ? await ipcToggleConnection()
+        : !(device?.isConnected ?? false);
+      if (nextConnected) {
+        await connectHeadset(addressForProfile(selectedDeviceId));
+      } else {
+        await disconnectHeadset();
+      }
       setDevice((prev) =>
         prev ? { ...prev, isConnected: nextConnected } : prev,
       );
       pushTrace(
-        "toggle_connection",
+        nextConnected ? "connect_headset" : "disconnect_headset",
         nextConnected ? "connected" : "disconnected",
         performance.now() - t0,
         "ok",
@@ -421,7 +485,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     } finally {
       setIsConnUpdating(false);
     }
-  }, [pushTrace, syncAll]);
+  }, [device?.isConnected, pushTrace, selectedDeviceId, syncAll]);
 
   const switchDevice = useCallback(
     async (deviceId: DeviceProfileId) => {
@@ -429,14 +493,25 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setError(null);
       const t0 = performance.now();
       try {
-        const nextInfo = await ipcSelectDevice(deviceId);
+        const telemetry = await connectHeadset(addressForProfile(deviceId));
+        const nextInfo: DeviceInfo = isTauriRuntime()
+          ? await ipcSelectDevice(deviceId)
+          : {
+              name: telemetry.deviceName,
+              model: telemetry.deviceModel,
+              batteryLeft: telemetry.battery,
+              batteryRight: telemetry.battery,
+              batteryCase: deviceId === "liberty-4-nc" ? 74 : null,
+              isConnected: true,
+              firmware: telemetry.firmware,
+            };
         setSelectedDeviceId(deviceId);
         setDevice(nextInfo);
-        pushTrace("select_device", nextInfo.model, performance.now() - t0, "ok");
+        pushTrace("connect_headset", nextInfo.model, performance.now() - t0, "ok");
       } catch (err) {
         const message = formatError(err);
         setError(message);
-        pushTrace("select_device", message, performance.now() - t0, "error");
+        pushTrace("connect_headset", message, performance.now() - t0, "error");
       } finally {
         setIsSwitchingDevice(false);
       }

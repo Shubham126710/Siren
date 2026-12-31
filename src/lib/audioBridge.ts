@@ -1,0 +1,217 @@
+import { invoke } from "@tauri-apps/api/core";
+import type { AncMode, DeviceProfileId } from "../types/audio";
+
+export type EqBands8 = [number, number, number, number, number, number, number, number];
+
+export interface PairedAudioDevice {
+  address: string;
+  name: string;
+  model: string;
+  rssi: number;
+  isPaired: boolean;
+  isConnected: boolean;
+  isSoundcore: boolean;
+}
+
+export interface HeadsetTelemetry {
+  battery: number;
+  charging: boolean;
+  ancMode: AncMode;
+  eqBands: EqBands8;
+  codec: string;
+  linkState: "connected" | "disconnected" | string;
+  deviceName: string;
+  deviceModel: string;
+  firmware: string;
+}
+
+export interface OfflinePreset {
+  id: string;
+  label: string;
+  description: string;
+  bands: EqBands8;
+  isCustom?: boolean;
+}
+
+export interface OfflineProfileStore {
+  activeProfile: string;
+  selectedDeviceAddress: string;
+  presets: OfflinePreset[];
+}
+
+const PROFILE_STORAGE_KEY = "siren:offline-profiles:v1";
+
+/** Detect whether we are running inside the Tauri desktop shell. */
+export function isTauriRuntime(): boolean {
+  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+}
+
+function toEqBands8(bands: readonly number[]): EqBands8 {
+  return [
+    Math.round(bands[0] ?? 0),
+    Math.round(bands[1] ?? 0),
+    Math.round(bands[2] ?? 0),
+    Math.round(bands[3] ?? 0),
+    Math.round(bands[4] ?? 0),
+    Math.round(bands[5] ?? 0),
+    Math.round(bands[6] ?? 0),
+    Math.round(bands[7] ?? 0),
+  ];
+}
+
+const FALLBACK_DEVICES: PairedAudioDevice[] = [
+  {
+    address: "E8:EE:CC:30:04:01",
+    name: "Soundcore Q20i",
+    model: "A3004",
+    rssi: -58,
+    isPaired: true,
+    isConnected: false,
+    isSoundcore: true,
+  },
+  {
+    address: "E8:EE:CC:30:40:02",
+    name: "Soundcore Space Q45",
+    model: "A3040",
+    rssi: -48,
+    isPaired: true,
+    isConnected: true,
+    isSoundcore: true,
+  },
+  {
+    address: "E8:EE:CC:39:47:03",
+    name: "Soundcore Liberty 4 NC",
+    model: "A3947",
+    rssi: -52,
+    isPaired: true,
+    isConnected: false,
+    isSoundcore: true,
+  },
+  {
+    address: "E8:EE:CC:30:28:04",
+    name: "Soundcore Life Q30",
+    model: "A3028",
+    rssi: -61,
+    isPaired: true,
+    isConnected: false,
+    isSoundcore: true,
+  },
+];
+
+let fallbackTelemetry: HeadsetTelemetry = {
+  battery: 85,
+  charging: false,
+  ancMode: "normal",
+  eqBands: [0, 0, 0, 0, 0, 0, 0, 0],
+  codec: "Browser fallback",
+  linkState: "connected",
+  deviceName: "Soundcore Space Q45",
+  deviceModel: "A3040",
+  firmware: "04.06",
+};
+
+const ADDRESS_BY_PROFILE: Record<DeviceProfileId, string> = {
+  q20i: "E8:EE:CC:30:04:01",
+  "space-q45": "E8:EE:CC:30:40:02",
+  "liberty-4-nc": "E8:EE:CC:39:47:03",
+  "life-q30": "E8:EE:CC:30:28:04",
+};
+
+export function addressForProfile(profileId: DeviceProfileId): string {
+  return ADDRESS_BY_PROFILE[profileId];
+}
+
+export async function listPairedAudioDevices(): Promise<PairedAudioDevice[]> {
+  if (isTauriRuntime()) {
+    return invoke<PairedAudioDevice[]>("list_paired_audio_devices");
+  }
+  return FALLBACK_DEVICES.map((d) => ({ ...d }));
+}
+
+export async function connectHeadset(address: string): Promise<HeadsetTelemetry> {
+  if (isTauriRuntime()) {
+    return invoke<HeadsetTelemetry>("connect_headset", { address });
+  }
+  const match =
+    FALLBACK_DEVICES.find((d) => d.address === address) ?? FALLBACK_DEVICES[1];
+  fallbackTelemetry = {
+    ...fallbackTelemetry,
+    deviceName: match.name,
+    deviceModel: match.model,
+    linkState: "connected",
+  };
+  return { ...fallbackTelemetry };
+}
+
+export async function disconnectHeadset(): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke<void>("disconnect_headset");
+    return;
+  }
+  fallbackTelemetry = { ...fallbackTelemetry, linkState: "disconnected" };
+}
+
+export async function getHeadsetTelemetry(): Promise<HeadsetTelemetry> {
+  if (isTauriRuntime()) {
+    return invoke<HeadsetTelemetry>("get_headset_telemetry");
+  }
+  return { ...fallbackTelemetry, eqBands: [...fallbackTelemetry.eqBands] as EqBands8 };
+}
+
+export async function setAncModeBridge(mode: AncMode | string): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke<void>("set_anc_mode", { mode });
+    return;
+  }
+  if (fallbackTelemetry.linkState !== "connected") {
+    throw new Error("Headset is disconnected");
+  }
+  fallbackTelemetry = { ...fallbackTelemetry, ancMode: mode as AncMode };
+}
+
+export async function setEqBandsBridge(bands: readonly number[]): Promise<void> {
+  const fixed = toEqBands8(bands);
+  if (isTauriRuntime()) {
+    await invoke<void>("set_eq_bands", { bands: fixed });
+    return;
+  }
+  if (fallbackTelemetry.linkState !== "connected") {
+    throw new Error("Headset is disconnected");
+  }
+  fallbackTelemetry = { ...fallbackTelemetry, eqBands: fixed };
+}
+
+export async function loadOfflineProfiles(): Promise<OfflineProfileStore> {
+  if (isTauriRuntime()) {
+    return invoke<OfflineProfileStore>("load_offline_profiles");
+  }
+  try {
+    const raw = window.localStorage.getItem(PROFILE_STORAGE_KEY);
+    if (!raw) {
+      return {
+        activeProfile: "Studio Reference",
+        selectedDeviceAddress: ADDRESS_BY_PROFILE["space-q45"],
+        presets: [],
+      };
+    }
+    return JSON.parse(raw) as OfflineProfileStore;
+  } catch {
+    return {
+      activeProfile: "Studio Reference",
+      selectedDeviceAddress: ADDRESS_BY_PROFILE["space-q45"],
+      presets: [],
+    };
+  }
+}
+
+export async function saveOfflineProfiles(store: OfflineProfileStore): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke<void>("save_offline_profiles", { store });
+    return;
+  }
+  try {
+    window.localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(store));
+  } catch {
+    // Ignore storage quota issues in standalone browser fallback
+  }
+}
