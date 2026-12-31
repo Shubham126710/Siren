@@ -8,12 +8,15 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { listen } from "@tauri-apps/api/event";
 import { quitApp as ipcQuitApp } from "../lib/audioApi";
 import {
   addressForProfile,
   connectHeadset,
   disconnectHeadset,
   getHeadsetTelemetry,
+  getPassiveTraceStatus,
+  setPassiveTraceEnabled,
   isTauriRuntime,
   listPairedAudioDevices,
   loadOfflineProfiles,
@@ -24,6 +27,7 @@ import {
   setDualConnectionsBridge,
   setEqBandsBridge,
   type HeadsetTelemetry,
+  type PassiveTraceSnapshot,
   type SecondaryDeviceStatus,
 } from "../lib/audioBridge";
 import {
@@ -160,6 +164,9 @@ interface AppContextValue {
   charging: boolean;
   dualConnections: boolean;
   secondaryDevice: SecondaryDeviceStatus;
+  passiveTrace: PassiveTraceSnapshot | null;
+  refreshPassiveTrace: () => Promise<void>;
+  togglePassiveTrace: (enabled?: boolean) => Promise<void>;
   isDualUpdating: boolean;
   isLoading: boolean;
   isAncUpdating: boolean;
@@ -372,6 +379,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     name: null,
     known: false,
   });
+  const [passiveTrace, setPassiveTrace] = useState<PassiveTraceSnapshot | null>(null);
   const [isDualUpdating, setIsDualUpdating] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [isAncUpdating, setIsAncUpdating] = useState(false);
@@ -858,6 +866,35 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
   }, [activePresetId, bypassSnapshot, device?.model, eqBands, pushTrace, setError]);
 
+  const refreshPassiveTrace = useCallback(async () => {
+    if (!isTauriRuntime()) return;
+    try {
+      const snap = await getPassiveTraceStatus();
+      setPassiveTrace(snap);
+    } catch {
+      // Non-fatal diagnostic poll
+    }
+  }, []);
+
+  const togglePassiveTrace = useCallback(
+    async (explicit?: boolean) => {
+      const next = explicit ?? !(passiveTrace?.enabled ?? false);
+      try {
+        const snap = await setPassiveTraceEnabled(next);
+        setPassiveTrace(snap);
+        pushTrace(
+          "passive_trace",
+          next ? "ch.5 listening (zero writes)" : "disabled",
+          0,
+          "ok",
+        );
+      } catch (err) {
+        pushTrace("passive_trace", formatError(err), 0, "error");
+      }
+    },
+    [passiveTrace?.enabled, pushTrace],
+  );
+
   const telemetryPollInFlightRef = useRef(false);
   const refreshLiveTelemetry = useCallback(async () => {
     if (!isTauriRuntime() || telemetryPollInFlightRef.current) return;
@@ -878,6 +915,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if (telemetry.secondaryDevice) {
           setSecondaryDevice(telemetry.secondaryDevice);
         }
+      } else {
+        setEqBands([...DEFAULT_EQ]);
+        setDualConnections(false);
+        setSecondaryDevice({ connected: false, name: null, known: false });
       }
       const paired = await listPairedAudioDevices();
       const activeNorm = normalizeAddr(activeAddressRef.current);
@@ -887,24 +928,72 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (match) {
         setPairedRssi(isValidRssi(match.rssi) ? match.rssi : null);
       }
+      void refreshPassiveTrace();
     } catch {
       // Quiet background poll: never flash stale error banners during transient misses.
     } finally {
       telemetryPollInFlightRef.current = false;
     }
-  }, []);
+  }, [refreshPassiveTrace]);
 
-  // Re-query live battery & accessory state on interval, window focus, and visibility change
-  // so OS pmset drops (e.g. 100% -> 80% -> unreported) reflect immediately without reload.
+  // Listen to backend 15s `siren:telemetry` and `siren:bt-trace` events so UI stays live
+  // without manual restarts or restarts on OS Bluetooth/pmset changes.
   useEffect(() => {
-    if (!isTauriRuntime() || !device?.isConnected) return;
+    if (!isTauriRuntime()) return;
+    let unlistenTelemetry: (() => void) | undefined;
+    let unlistenTrace: (() => void) | undefined;
+
+    void listen<HeadsetTelemetry>("siren:telemetry", ({ payload }) => {
+      const caps = getDeviceCapabilities(payload.deviceModel);
+      const canMutate = supportsMutatingControls(caps.supportStatus);
+      setDevice(telemetryToDeviceInfo(payload));
+      setTelemetryCodec(payload.codec);
+      setCharging(payload.charging);
+      if (payload.primaryHostName !== undefined) {
+        setPrimaryHost(payload.primaryHostName ?? null);
+      }
+      if (canMutate) {
+        setAncMode(payload.ancMode);
+        if (typeof payload.dualConnections === "boolean") {
+          setDualConnections(payload.dualConnections);
+        }
+        if (payload.secondaryDevice) {
+          setSecondaryDevice(payload.secondaryDevice);
+        }
+      } else {
+        setEqBands([...DEFAULT_EQ]);
+        setDualConnections(false);
+        setSecondaryDevice({ connected: false, name: null, known: false });
+      }
+    }).then((fn) => {
+      unlistenTelemetry = fn;
+    });
+
+    void listen<PassiveTraceSnapshot>("siren:bt-trace", ({ payload }) => {
+      setPassiveTrace(payload);
+    }).then((fn) => {
+      unlistenTrace = fn;
+    });
+
+    void refreshPassiveTrace();
+
+    return () => {
+      unlistenTelemetry?.();
+      unlistenTrace?.();
+    };
+  }, [refreshPassiveTrace]);
+
+  // Re-query live OS connection state and `pmset -g accps` battery on a 15s interval,
+  // window focus, and visibility change (even if device briefly dropped offline).
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
 
     const handleRefresh = () => {
       if (document.visibilityState === "hidden") return;
       void refreshLiveTelemetry();
     };
 
-    const id = window.setInterval(handleRefresh, 5000);
+    const id = window.setInterval(handleRefresh, 15000);
     window.addEventListener("focus", handleRefresh);
     document.addEventListener("visibilitychange", handleRefresh);
     return () => {
@@ -912,7 +1001,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       window.removeEventListener("focus", handleRefresh);
       document.removeEventListener("visibilitychange", handleRefresh);
     };
-  }, [device?.isConnected, refreshLiveTelemetry]);
+  }, [refreshLiveTelemetry]);
 
   const toggleDualConnections = useCallback(
     async (explicit?: boolean) => {
@@ -1258,6 +1347,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     charging,
     dualConnections,
     secondaryDevice,
+    passiveTrace,
+    refreshPassiveTrace,
+    togglePassiveTrace,
     isDualUpdating,
     isLoading,
     isAncUpdating,

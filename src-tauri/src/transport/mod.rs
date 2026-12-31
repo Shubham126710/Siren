@@ -7,6 +7,7 @@ pub mod generic_bt;
 pub mod realme;
 pub mod registry;
 
+pub use realme::PassiveTraceSnapshot;
 pub use registry::{all_driver_descriptors, detect_vendor, VendorDriverDescriptor, VendorKind};
 
 /// Paired Bluetooth audio device metadata exposed to the Siren frontend.
@@ -146,6 +147,12 @@ pub trait HeadsetTransport: Send {
     fn set_eq_bands(&mut self, bands: [i8; EQ_BAND_COUNT]) -> Result<(), String>;
     fn set_dual_connections(&mut self, enabled: bool) -> Result<(), String>;
     fn refresh_multipoint(&mut self) -> Result<SecondaryDeviceStatus, String>;
+    fn get_passive_trace_status(&mut self) -> PassiveTraceSnapshot {
+        PassiveTraceSnapshot::default()
+    }
+    fn set_passive_trace_enabled(&mut self, _enabled: bool) -> PassiveTraceSnapshot {
+        PassiveTraceSnapshot::default()
+    }
 }
 
 /// Managed Tauri state wrapping the active `HeadsetTransport`.
@@ -250,11 +257,32 @@ impl HeadsetTransport for MultiVendorTransport {
     }
 
     fn get_headset_telemetry(&self) -> Result<HeadsetTelemetry, String> {
-        match self.active_vendor {
-            VendorKind::Soundcore => self.soundcore.get_headset_telemetry(),
-            VendorKind::Realme => self.realme.get_headset_telemetry(),
-            VendorKind::GenericBt => self.generic.get_headset_telemetry(),
+        let mut snapshot = match self.active_vendor {
+            VendorKind::Soundcore => self.soundcore.get_headset_telemetry()?,
+            VendorKind::Realme => self.realme.get_headset_telemetry()?,
+            VendorKind::GenericBt => self.generic.get_headset_telemetry()?,
+        };
+        if self.active_vendor == VendorKind::Realme {
+            if let Some(target_addr) = self.realme.active_address() {
+                let target_norm = normalize_mac_address(target_addr);
+                if let Ok(list) = self.soundcore.list_paired_audio_devices() {
+                    if let Some(dev) = list
+                        .into_iter()
+                        .find(|d| normalize_mac_address(&d.address) == target_norm)
+                    {
+                        if !dev.is_connected {
+                            snapshot.link_state = "disconnected".to_string();
+                            snapshot.battery = 0;
+                            snapshot.battery_reported = false;
+                            snapshot.charging = false;
+                        } else {
+                            snapshot.link_state = "connected".to_string();
+                        }
+                    }
+                }
+            }
         }
+        Ok(snapshot)
     }
 
     fn set_anc_mode(&mut self, mode: &str) -> Result<(), String> {
@@ -286,6 +314,20 @@ impl HeadsetTransport for MultiVendorTransport {
             VendorKind::Soundcore => self.soundcore.refresh_multipoint(),
             VendorKind::Realme => self.realme.refresh_multipoint(),
             VendorKind::GenericBt => self.generic.refresh_multipoint(),
+        }
+    }
+
+    fn get_passive_trace_status(&mut self) -> PassiveTraceSnapshot {
+        match self.active_vendor {
+            VendorKind::Realme => self.realme.poll_passive_trace(),
+            _ => PassiveTraceSnapshot::default(),
+        }
+    }
+
+    fn set_passive_trace_enabled(&mut self, enabled: bool) -> PassiveTraceSnapshot {
+        match self.active_vendor {
+            VendorKind::Realme => self.realme.set_trace_enabled(enabled),
+            _ => PassiveTraceSnapshot::default(),
         }
     }
 }
@@ -814,6 +856,14 @@ mod macos_ffi {
             err_len: usize,
         ) -> i32;
 
+        fn siren_bt_open_rfcomm_exact(
+            address: *const c_char,
+            channel_id: u8,
+            timeout_ms: i32,
+            err_buf: *mut c_char,
+            err_len: usize,
+        ) -> i32;
+
         fn siren_bt_open_rfcomm(
             address: *const c_char,
             preferred_channel: u8,
@@ -898,6 +948,29 @@ mod macos_ffi {
         }
         let cstr = unsafe { CStr::from_ptr(out.as_ptr() as *const c_char) };
         Ok(cstr.to_string_lossy().into_owned())
+    }
+
+    pub fn open_rfcomm_exact(
+        address: &str,
+        channel_id: u8,
+        timeout_ms: i32,
+    ) -> Result<(), String> {
+        let c_addr =
+            CString::new(address).map_err(|_| "Bluetooth address contains null byte".to_string())?;
+        let mut err = vec![0u8; 512];
+        let rc = unsafe {
+            siren_bt_open_rfcomm_exact(
+                c_addr.as_ptr(),
+                channel_id,
+                timeout_ms,
+                err.as_mut_ptr() as *mut c_char,
+                err.len(),
+            )
+        };
+        if rc != 0 {
+            return Err(read_c_err(&err));
+        }
+        Ok(())
     }
 
     pub fn open_rfcomm(

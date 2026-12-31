@@ -22,6 +22,27 @@ export interface SecondaryDeviceStatus {
   known?: boolean;
 }
 
+export interface PassiveTraceEvent {
+  timestampMs: number;
+  channel: number;
+  uuid: string;
+  direction: string;
+  summary: string;
+  hex: string;
+}
+
+export interface PassiveTraceSnapshot {
+  enabled: boolean;
+  deviceAddress?: string | null;
+  fastPairChannel: number;
+  fastPairUuid: string;
+  fastPairStatus: string;
+  vendorChannel: number;
+  vendorUuid: string;
+  vendorStatus: string;
+  events: PassiveTraceEvent[];
+}
+
 export interface HeadsetTelemetry {
   battery: number;
   batteryReported?: boolean;
@@ -234,6 +255,40 @@ export async function refreshMultipointBridge(): Promise<SecondaryDeviceStatus> 
     return invoke<SecondaryDeviceStatus>("refresh_multipoint");
   }
   return fallbackTelemetry.secondaryDevice ?? { connected: false, name: null, known: true };
+}
+
+export async function getPassiveTraceStatus(): Promise<PassiveTraceSnapshot> {
+  if (isTauriRuntime()) {
+    return invoke<PassiveTraceSnapshot>("get_passive_trace_status");
+  }
+  return {
+    enabled: false,
+    deviceAddress: null,
+    fastPairChannel: 5,
+    fastPairUuid: "df21fe2c-2515-4fdb-8886-f12c4d67927c",
+    fastPairStatus: "Disabled (browser preview)",
+    vendorChannel: 6,
+    vendorUuid: "0000079a-d102-11e1-9b23-00025b00a5a5",
+    vendorStatus: "Write-gated (not opened)",
+    events: [],
+  };
+}
+
+export async function setPassiveTraceEnabled(enabled: boolean): Promise<PassiveTraceSnapshot> {
+  if (isTauriRuntime()) {
+    return invoke<PassiveTraceSnapshot>("set_passive_trace_enabled", { enabled });
+  }
+  return {
+    enabled,
+    deviceAddress: null,
+    fastPairChannel: 5,
+    fastPairUuid: "df21fe2c-2515-4fdb-8886-f12c4d67927c",
+    fastPairStatus: enabled ? "Simulated (browser preview)" : "Disabled (browser preview)",
+    vendorChannel: 6,
+    vendorUuid: "0000079a-d102-11e1-9b23-00025b00a5a5",
+    vendorStatus: "Write-gated (not opened)",
+    events: [],
+  };
 }
 
 export async function loadOfflineProfiles(): Promise<OfflineProfileStore> {

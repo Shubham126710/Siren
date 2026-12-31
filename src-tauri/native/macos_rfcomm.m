@@ -369,6 +369,72 @@ static int32_t open_rfcomm_on_main(
     return 0;
 }
 
+// Opens an explicit RFCOMM channel ID without modifying SDP selection logic.
+// Used exclusively for opt-in passive read-only tracing (`SIREN_BT_TRACE=1`).
+static int32_t open_rfcomm_exact_on_main(
+    const char *address,
+    uint8_t channel_id,
+    int32_t timeout_ms,
+    char *err_buf,
+    size_t err_len
+) {
+    (void)timeout_ms;
+    pthread_mutex_lock(&g_lock);
+    close_locked();
+
+    NSString *addrStr = [NSString stringWithUTF8String:address];
+    IOBluetoothDevice *device = [IOBluetoothDevice deviceWithAddressString:addrStr];
+    if (!device) {
+        pthread_mutex_unlock(&g_lock);
+        write_err(err_buf, err_len, [NSString stringWithFormat:@"Device not found for address %@", addrStr]);
+        return -1;
+    }
+
+    SirenRfcommDelegate *delegate = [[SirenRfcommDelegate alloc] init];
+    IOBluetoothRFCOMMChannel *channel = nil;
+    IOReturn openRes = [device openRFCOMMChannelSync:&channel withChannelID:channel_id delegate:delegate];
+    if (openRes != kIOReturnSuccess || !channel) {
+        pthread_mutex_unlock(&g_lock);
+        write_err(
+            err_buf,
+            err_len,
+            [NSString stringWithFormat:@"Passive open failed on %@ ch.%u (IOReturn 0x%08x)",
+                addrStr, (unsigned)channel_id, (unsigned)openRes]
+        );
+        return -1;
+    }
+
+    g_device = device;
+    g_channel = channel;
+    g_delegate = delegate;
+    pthread_mutex_unlock(&g_lock);
+    return 0;
+}
+
+int32_t siren_bt_open_rfcomm_exact(
+    const char *address,
+    uint8_t channel_id,
+    int32_t timeout_ms,
+    char *err_buf,
+    size_t err_len
+) {
+    if (!address || address[0] == '\0') {
+        write_err(err_buf, err_len, @"Bluetooth address is empty");
+        return -1;
+    }
+    if (channel_id == 0) {
+        write_err(err_buf, err_len, @"RFCOMM channel ID must be > 0");
+        return -1;
+    }
+    __block int32_t rc = -1;
+    run_on_main(^{
+        @autoreleasepool {
+            rc = open_rfcomm_exact_on_main(address, channel_id, timeout_ms, err_buf, err_len);
+        }
+    });
+    return rc;
+}
+
 int32_t siren_bt_open_rfcomm(
     const char *address,
     uint8_t preferred_channel,

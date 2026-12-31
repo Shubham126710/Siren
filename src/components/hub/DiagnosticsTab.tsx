@@ -13,6 +13,9 @@ export function DiagnosticsTab() {
     ancMode,
     eqBands,
     runLog,
+    passiveTrace,
+    refreshPassiveTrace,
+    togglePassiveTrace,
     clearRunLog,
     syncAll,
     webglPaused,
@@ -49,13 +52,16 @@ export function DiagnosticsTab() {
         </div>
 
         <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => void syncAll()}
-            className="h-8 px-3 border border-[#1c1c1f] hover:border-[#f4f4f5] font-mono text-[10.5px] uppercase tracking-[0.06em] text-[#f4f4f5] cursor-pointer"
-          >
-            Sync State
-          </button>
+        <button
+          type="button"
+          onClick={() => {
+            void syncAll();
+            void refreshPassiveTrace();
+          }}
+          className="h-8 px-3 border border-[#1c1c1f] hover:border-[#f4f4f5] font-mono text-[10.5px] uppercase tracking-[0.06em] text-[#f4f4f5] cursor-pointer"
+        >
+          Sync State
+        </button>
           {runLog.length > 0 && (
             <button
               type="button"
@@ -98,6 +104,93 @@ export function DiagnosticsTab() {
         />
         <Cell label="EVENTS" value={String(runLog.length).padStart(2, "0")} />
       </div>
+
+      {/* Opt-in passive read-only frame tracer (`SIREN_BT_TRACE=1` or UI toggle) */}
+      {passiveTrace?.enabled ? (
+        <section className="border-b border-[#1c1c1f] bg-black">
+          <div className="px-6 py-2.5 border-b border-[#1c1c1f] flex items-center justify-between gap-4 font-mono text-[10px] uppercase tracking-[0.1em]">
+            <span className="text-[#f4f4f5] inline-flex items-center gap-2">
+              <span className="w-1.5 h-1.5 bg-[#f4f4f5]" />
+              Passive Frame Trace (Zero Writes)
+            </span>
+            <div className="flex items-center gap-3">
+              <span className="text-[#71717a] tabular-nums">
+                {String(passiveTrace.events.length).padStart(2, "0")} EVENTS
+              </span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked="true"
+                onClick={() => void togglePassiveTrace(false)}
+                className="h-6 px-2.5 border border-[#f4f4f5] bg-[#f4f4f5] text-black text-[9.5px] uppercase tracking-[0.08em] cursor-pointer"
+              >
+                Trace On
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-px bg-[#1c1c1f] border-b border-[#1c1c1f]">
+            <div className="bg-black px-5 py-3 min-w-0">
+              <div className="font-mono text-[9.5px] uppercase tracking-[0.1em] text-[#52525b]">
+                CH.{passiveTrace.fastPairChannel} FAST PAIR · {passiveTrace.fastPairUuid}
+              </div>
+              <div className="mt-1 font-mono text-[11px] text-[#f4f4f5] truncate">
+                {passiveTrace.fastPairStatus}
+              </div>
+            </div>
+            <div className="bg-black px-5 py-3 min-w-0">
+              <div className="font-mono text-[9.5px] uppercase tracking-[0.1em] text-[#52525b]">
+                CH.{passiveTrace.vendorChannel} VENDOR SPP · {passiveTrace.vendorUuid}
+              </div>
+              <div className="mt-1 font-mono text-[11px] text-[#a1a1aa] truncate">
+                {passiveTrace.vendorStatus}
+              </div>
+            </div>
+          </div>
+
+          {passiveTrace.events.length === 0 ? (
+            <div className="px-6 py-4 font-mono text-[10.5px] text-[#52525b]">
+              Waiting for unsolicited passive RX bytes on ch.{passiveTrace.fastPairChannel}…
+            </div>
+          ) : (
+            <div className="max-h-[180px] overflow-y-auto siren-scroll divide-y divide-[#141417]">
+              {passiveTrace.events.map((ev, idx) => (
+                <div
+                  key={`${ev.timestampMs}-${idx}`}
+                  className="px-6 py-2 grid grid-cols-12 items-center gap-3 font-mono text-[10.5px]"
+                >
+                  <span className="col-span-2 text-[#f4f4f5] tabular-nums">
+                    {ev.direction} · ch.{ev.channel}
+                  </span>
+                  <span className="col-span-4 text-[#a1a1aa] truncate">
+                    {ev.summary}
+                  </span>
+                  <span className="col-span-6 text-[#71717a] truncate tabular-nums">
+                    {ev.hex || ev.uuid}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      ) : (
+        isReadOnlyProbe && (
+          <div className="px-6 py-2.5 border-b border-[#1c1c1f] bg-[#050506] font-mono text-[10px] text-[#71717a] flex items-center justify-between gap-4">
+            <span className="truncate">
+              Passive Fast Pair ch.5 trace off (ch.6 remains write-gated).
+            </span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked="false"
+              onClick={() => void togglePassiveTrace(true)}
+              className="h-6 px-2.5 border border-[#27272a] hover:border-[#f4f4f5] text-[#d4d4d8] hover:text-[#f4f4f5] text-[9.5px] uppercase tracking-[0.08em] shrink-0 cursor-pointer"
+            >
+              Enable Trace
+            </button>
+          </div>
+        )
+      )}
 
       {/* Execution trace / Run Log */}
       <div className="px-6 py-3 border-b border-[#1c1c1f] flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.1em] text-[#71717a]">

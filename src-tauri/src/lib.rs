@@ -12,7 +12,8 @@ use adapters::{AdapterError, AncMode, DeviceInfo, HeadphoneAdapter, EQ_BAND_COUN
 use profiles::{load_profiles, save_profiles, OfflineProfileStore};
 use transport::{
     all_driver_descriptors, normalize_anc_mode, probe_bluetooth_device_readonly, HeadsetTelemetry,
-    PairedAudioDevice, SecondaryDeviceStatus, SoundcoreState, VendorDriverDescriptor,
+    PairedAudioDevice, PassiveTraceSnapshot, SecondaryDeviceStatus, SoundcoreState,
+    VendorDriverDescriptor,
 };
 
 pub struct AppState {
@@ -165,6 +166,21 @@ async fn refresh_multipoint(
     soundcore: State<'_, SoundcoreState>,
 ) -> Result<SecondaryDeviceStatus, String> {
     with_transport(soundcore, |t| t.refresh_multipoint()).await
+}
+
+#[tauri::command]
+async fn get_passive_trace_status(
+    soundcore: State<'_, SoundcoreState>,
+) -> Result<PassiveTraceSnapshot, String> {
+    with_transport(soundcore, |t| Ok(t.get_passive_trace_status())).await
+}
+
+#[tauri::command]
+async fn set_passive_trace_enabled(
+    enabled: bool,
+    soundcore: State<'_, SoundcoreState>,
+) -> Result<PassiveTraceSnapshot, String> {
+    with_transport(soundcore, move |t| Ok(t.set_passive_trace_enabled(enabled))).await
 }
 
 #[tauri::command]
@@ -335,13 +351,51 @@ fn build_siren_menu<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Resu
 pub fn run() {
     let app_state = AppState::new(MockSoundcoreAdapter::new());
     let soundcore_state = SoundcoreState::new();
+    let poll_transport = Arc::clone(&soundcore_state.transport);
 
     tauri::Builder::default()
         .manage(app_state)
         .manage(soundcore_state)
-        .setup(|app| {
+        .setup(move |app| {
             let menu = build_siren_menu(app.handle())?;
             app.set_menu(menu)?;
+
+            // Lightweight 15s background emitter for live OS battery / connection
+            // transitions and opt-in `SIREN_BT_TRACE=1` passive RX frames.
+            let handle = app.handle().clone();
+            let transport_arc = Arc::clone(&poll_transport);
+            std::thread::spawn(move || {
+                let mut last_telemetry: Option<HeadsetTelemetry> = None;
+                let mut last_trace_len: usize = 0;
+                loop {
+                    std::thread::sleep(std::time::Duration::from_secs(15));
+                    let (tel_opt, trace_opt) = match transport_arc.lock() {
+                        Ok(mut guard) => {
+                            let tel = guard.get_headset_telemetry().ok();
+                            let tr = guard.get_passive_trace_status();
+                            (tel, if tr.enabled { Some(tr) } else { None })
+                        }
+                        Err(_) => continue,
+                    };
+                    if let Some(tel) = tel_opt {
+                        let changed = last_telemetry
+                            .as_ref()
+                            .map(|prev| prev != &tel)
+                            .unwrap_or(true);
+                        if changed {
+                            let _ = handle.emit("siren:telemetry", &tel);
+                            last_telemetry = Some(tel);
+                        }
+                    }
+                    if let Some(tr) = trace_opt {
+                        if tr.events.len() != last_trace_len {
+                            last_trace_len = tr.events.len();
+                            let _ = handle.emit("siren:bt-trace", &tr);
+                        }
+                    }
+                }
+            });
+
             Ok(())
         })
         .on_menu_event(|app, event| {
@@ -362,6 +416,8 @@ pub fn run() {
             set_eq_bands,
             set_dual_connections,
             refresh_multipoint,
+            get_passive_trace_status,
+            set_passive_trace_enabled,
             list_vendor_drivers,
             probe_bluetooth_device,
             load_offline_profiles,
