@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from "react";
 import { PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
 import { AmbientTab } from "../components/hub/AmbientTab";
 import { DevicesTab } from "../components/hub/DevicesTab";
@@ -10,6 +11,7 @@ import { Keycap, MacActionButton } from "../components/MacActionButton";
 import { Sidebar } from "../components/Sidebar";
 import { SirenLogo } from "../components/SirenLogo";
 import { useApp } from "../context/AppContext";
+import { formatListeningEstimate } from "../lib/battery";
 import type { HubTab } from "../types/audio";
 
 const TAB_META: Record<HubTab, { index: string; label: string }> = {
@@ -28,6 +30,9 @@ export function HubPage() {
     error,
     clearError,
     device,
+    ancMode,
+    charging,
+    dualConnections,
     isEqBypassed,
     preferences,
     updatePreferences,
@@ -40,6 +45,77 @@ export function HubPage() {
   const meta = TAB_META[activeTab];
   const collapsed = preferences.sidebarCollapsed;
   const isConnected = device?.isConnected ?? false;
+  const batteryPercent = device
+    ? Math.round((device.batteryLeft + device.batteryRight) / 2)
+    : null;
+  const isLowBattery =
+    isConnected && !charging && batteryPercent !== null && batteryPercent <= 20;
+  const lowTier: 10 | 20 | null = !isLowBattery
+    ? null
+    : batteryPercent <= 10
+      ? 10
+      : 20;
+  const lowEstimate = formatListeningEstimate({
+    model: device?.model,
+    batteryPercent: batteryPercent ?? 0,
+    ancMode,
+    isConnected,
+    charging,
+    dualConnections,
+  });
+
+  const [dismissedLowTier, setDismissedLowTier] = useState<10 | 20 | null>(null);
+  const [batteryToast, setBatteryToast] = useState<string | null>(null);
+  const lastNotifiedTierRef = useRef<10 | 20 | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (lowTier === null) {
+      lastNotifiedTierRef.current = null;
+      setDismissedLowTier(null);
+      return;
+    }
+
+    const prevTier = lastNotifiedTierRef.current;
+    // Notify once when crossing below 20%, and once more if dropping below 10%.
+    if (prevTier === null || (prevTier === 20 && lowTier === 10)) {
+      lastNotifiedTierRef.current = lowTier;
+      const msg = `Low battery — ${batteryPercent}% remaining (~${lowEstimate}). Charge your ${
+        device?.name ?? "headset"
+      } soon.`;
+      setBatteryToast(msg);
+
+      if (
+        typeof window !== "undefined" &&
+        "Notification" in window &&
+        Notification.permission === "granted"
+      ) {
+        try {
+          new Notification("Siren — Low Battery", { body: msg });
+        } catch {
+          // Non-fatal in WKWebView contexts that block Web Notification API
+        }
+      }
+
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+      toastTimerRef.current = window.setTimeout(() => {
+        setBatteryToast(null);
+        toastTimerRef.current = null;
+      }, 6500);
+    }
+  }, [batteryPercent, device?.name, lowEstimate, lowTier]);
+
+  const showLowBatteryBanner = isLowBattery && dismissedLowTier !== lowTier;
 
   return (
     <div className="h-full w-full max-w-full flex flex-col bg-black text-[#f4f4f5] overflow-hidden">
@@ -129,6 +205,29 @@ export function HubPage() {
             </div>
           )}
 
+          {showLowBatteryBanner && (
+            <div
+              role="status"
+              className="px-6 py-2 border-b border-[#3f2a0f] bg-[#0a0702] flex items-center justify-between gap-3 font-mono text-[10.5px] text-[#d4d4d8]"
+            >
+              <span className="inline-flex items-center gap-2 min-w-0">
+                <span className="w-1.5 h-1.5 bg-[#f59e0b] shrink-0" />
+                <span className="truncate tabular-nums">
+                  Low battery — {batteryPercent}% remaining (~{lowEstimate}). Charge your{" "}
+                  {device?.name ?? "headset"} soon.
+                </span>
+              </span>
+              <button
+                type="button"
+                onClick={() => setDismissedLowTier(lowTier)}
+                className="text-[#71717a] hover:text-[#f4f4f5] cursor-pointer shrink-0"
+                aria-label="Dismiss low battery warning"
+              >
+                <X className="w-3.5 h-3.5" strokeWidth={1.6} />
+              </button>
+            </div>
+          )}
+
           <div key={activeTab} className="siren-view-enter w-full min-w-0 min-h-full">
             {activeTab === "overview" && <OverviewTab />}
             {activeTab === "equalizer" && <EqualizerTab />}
@@ -165,6 +264,27 @@ export function HubPage() {
           <span>⌘B Bypass</span>
         </div>
       </footer>
+
+      {batteryToast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed right-5 bottom-12 z-40 max-w-[380px] px-4 py-3 border border-[#3f2a0f] bg-[#0a0a0c] flex items-start justify-between gap-3 font-mono text-[10.5px] text-[#f4f4f5]"
+        >
+          <span className="inline-flex items-start gap-2 min-w-0">
+            <span className="w-1.5 h-1.5 mt-1.5 bg-[#f59e0b] shrink-0" />
+            <span className="leading-relaxed tabular-nums">{batteryToast}</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => setBatteryToast(null)}
+            className="text-[#71717a] hover:text-[#f4f4f5] cursor-pointer shrink-0"
+            aria-label="Dismiss notification"
+          >
+            <X className="w-3.5 h-3.5" strokeWidth={1.6} />
+          </button>
+        </div>
+      )}
     </div>
   );
 }

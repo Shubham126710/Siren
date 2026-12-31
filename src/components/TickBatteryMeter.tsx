@@ -4,6 +4,8 @@ export interface TickBatteryMeterProps {
   estimate?: string;
   ticks?: number;
   muted?: boolean;
+  /** Highlight meter in restrained amber for low-battery warnings. */
+  alert?: boolean;
   /** Change this key (e.g. deviceId + connection state) to replay sequential fill. */
   sequenceKey?: string;
 }
@@ -18,6 +20,7 @@ export function TickBatteryMeter({
   estimate,
   ticks = 28,
   muted = false,
+  alert = false,
   sequenceKey,
 }: TickBatteryMeterProps) {
   const clamped = Math.max(0, Math.min(100, Math.round(percent)));
@@ -50,7 +53,9 @@ export function TickBatteryMeter({
                 backgroundColor: isFilled
                   ? muted
                     ? "#52525b"
-                    : "#ffffff"
+                    : alert
+                      ? "#f59e0b"
+                      : "#ffffff"
                   : "#1f1f22",
                 animationDelay: isFilled && !muted ? `${idx * 12}ms` : undefined,
               }}
@@ -60,7 +65,11 @@ export function TickBatteryMeter({
       </div>
 
       <div className="w-32 shrink-0 text-right font-mono tabular-nums flex items-baseline justify-end gap-2.5">
-        <span className={`text-[13px] ${muted ? "text-[#52525b]" : "text-[#f4f4f5]"}`}>
+        <span
+          className={`text-[13px] ${
+            muted ? "text-[#52525b]" : alert ? "text-[#fbbf24]" : "text-[#f4f4f5]"
+          }`}
+        >
           {clamped}%
         </span>
         {estimate && (

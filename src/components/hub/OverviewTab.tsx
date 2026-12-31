@@ -57,6 +57,8 @@ export function OverviewTab() {
   const headlineBattery = device
     ? Math.round((device.batteryLeft + device.batteryRight) / 2)
     : 0;
+  const isLowBattery =
+    isConnected && !charging && device !== null && headlineBattery <= 20;
   const listeningEstimate = formatListeningEstimate({
     model: device?.model,
     batteryPercent: headlineBattery,
@@ -119,13 +121,21 @@ export function OverviewTab() {
             <span>{device?.name ?? "No Device"}</span>
           </div>
 
-          <div
-            className={`text-[88px] leading-[0.9] font-light tracking-[-0.055em] tabular-nums ${
-              isConnected ? "text-[#f4f4f5]" : "text-[#52525b]"
-            }`}
-          >
-            {headlineBattery}
-            <span className="text-[44px] text-[#71717a] ml-1 font-light">%</span>
+          <div className="flex items-end gap-3 flex-wrap">
+            <div
+              className={`text-[88px] leading-[0.9] font-light tracking-[-0.055em] tabular-nums ${
+                isConnected ? "text-[#f4f4f5]" : "text-[#52525b]"
+              }`}
+            >
+              {headlineBattery}
+              <span className="text-[44px] text-[#71717a] ml-1 font-light">%</span>
+            </div>
+
+            {isLowBattery && (
+              <span className="mb-2 px-2 py-0.5 border border-[#78350f] bg-[#140d04] font-mono text-[9.5px] uppercase tracking-[0.12em] text-[#fbbf24]">
+                Low Battery
+              </span>
+            )}
           </div>
 
           <p className="mt-4 text-[13.5px] text-[#a1a1aa] tracking-[-0.01em]">
@@ -153,6 +163,7 @@ export function OverviewTab() {
               percent={device?.batteryLeft ?? 0}
               estimate={formatHours(device?.batteryLeft ?? 0, 7.5)}
               muted={!isConnected}
+              alert={isConnected && !charging && (device?.batteryLeft ?? 0) <= 20}
               sequenceKey={meterKey}
             />
             <TickBatteryMeter
@@ -160,6 +171,7 @@ export function OverviewTab() {
               percent={device?.batteryRight ?? 0}
               estimate={formatHours(device?.batteryRight ?? 0, 7.5)}
               muted={!isConnected}
+              alert={isConnected && !charging && (device?.batteryRight ?? 0) <= 20}
               sequenceKey={meterKey}
             />
             <TickBatteryMeter
@@ -177,6 +189,7 @@ export function OverviewTab() {
               percent={headlineBattery}
               estimate={listeningEstimate}
               muted={!isConnected}
+              alert={isLowBattery}
               sequenceKey={meterKey}
             />
             <TickBatteryMeter

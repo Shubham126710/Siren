@@ -7,6 +7,7 @@ import { ParticleAgent } from "../components/ParticleAgent";
 import { SirenLogo } from "../components/SirenLogo";
 import { useApp } from "../context/AppContext";
 import { getStageById, SIREN_STAGES } from "../data/sirenStages";
+import { ambientAudio } from "../lib/ambientAudio";
 
 export function CoverPage() {
   const {
@@ -26,8 +27,22 @@ export function CoverPage() {
 
   const stage = getStageById(activeStageId);
   const stageIndex = SIREN_STAGES.findIndex((item) => item.id === stage.id);
-  const [soundCueEnabled, setSoundCueEnabled] = useState(true);
+  const [ambientSoundOn, setAmbientSoundOn] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
+
+  // Fade ambient texture cleanly when unmounting CoverPage (e.g. entering Auth / Hub).
+  useEffect(() => {
+    return () => {
+      ambientAudio.fadeOut();
+    };
+  }, []);
+
+  const handleToggleAmbientSound = () => {
+    const next = !ambientSoundOn;
+    // Call resume() / ramp synchronously inside the click handler for WKWebView autoplay rules.
+    const started = ambientAudio.setEnabled(next);
+    setAmbientSoundOn(next ? started : false);
+  };
 
   // Return -> Get Started, Left/Right or 1–7 -> switch Siren acoustic stage
   useEffect(() => {
@@ -128,12 +143,17 @@ export function CoverPage() {
 
           <button
             type="button"
-            onClick={() => setSoundCueEnabled((v) => !v)}
-            title={soundCueEnabled ? "Mute audio preview" : "Enable audio preview"}
-            aria-label={soundCueEnabled ? "Mute audio preview" : "Enable audio preview"}
-            className="w-7 h-7 flex items-center justify-center text-[#71717a] hover:text-[#f4f4f5] border border-transparent hover:border-[#1c1c1f] transition-colors cursor-pointer"
+            onClick={handleToggleAmbientSound}
+            aria-pressed={ambientSoundOn}
+            title={ambientSoundOn ? "Ambient Sound: On" : "Ambient Sound: Off"}
+            aria-label={ambientSoundOn ? "Ambient Sound: On" : "Ambient Sound: Off"}
+            className={`w-7 h-7 flex items-center justify-center border transition-colors cursor-pointer ${
+              ambientSoundOn
+                ? "text-[#f4f4f5] border-[#3f3f46] bg-[#0a0a0c]"
+                : "text-[#52525b] border-transparent hover:text-[#f4f4f5] hover:border-[#1c1c1f]"
+            }`}
           >
-            {soundCueEnabled ? (
+            {ambientSoundOn ? (
               <Volume2 className="w-3.5 h-3.5" strokeWidth={1.6} />
             ) : (
               <VolumeX className="w-3.5 h-3.5" strokeWidth={1.6} />
@@ -231,7 +251,10 @@ export function CoverPage() {
                 <button
                   type="button"
                   aria-pressed={active}
-                  onClick={() => setActiveStageId(item.id)}
+                  onClick={() => {
+                    ambientAudio.playUiTick();
+                    setActiveStageId(item.id);
+                  }}
                   className={`h-7 px-2.5 flex items-center gap-1.5 font-mono text-[10.5px] tracking-[0.04em] border transition-colors cursor-pointer ${
                     active
                       ? "text-[#f4f4f5] border-[#f4f4f5]"
