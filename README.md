@@ -12,7 +12,7 @@
     <img src="https://img.shields.io/badge/React_19-000000?style=flat-square&color=000000&labelColor=161618" alt="React 19" />&nbsp;
     <img src="https://img.shields.io/badge/TypeScript-000000?style=flat-square&color=000000&labelColor=161618" alt="TypeScript" />&nbsp;
     <img src="https://img.shields.io/badge/Tailwind-000000?style=flat-square&color=000000&labelColor=161618" alt="Tailwind CSS" />&nbsp;
-    <img src="https://img.shields.io/badge/v0.2.0--alpha-000000?style=flat-square&color=000000&labelColor=161618" alt="v0.2.0-alpha" />
+    <img src="https://img.shields.io/badge/v0.3.0--alpha-000000?style=flat-square&color=000000&labelColor=161618" alt="v0.3.0-alpha" />
   </p>
 
   <p align="center">
@@ -43,8 +43,22 @@ Siren is a monochrome, matte-black (`#000000`) **cross-platform** desktop acoust
 | **Soundcore Space Q45 (`A3040`)** | `soundcore` | `EXPERIMENTAL` | Unverified on live hardware |
 | **Soundcore Life Q30 (`A3028`)** | `soundcore` | `EXPERIMENTAL` | Unverified on live hardware |
 | **Soundcore Liberty 4 NC (`A3947`)** | `soundcore` | `EXPERIMENTAL` | Unverified on live hardware |
-| **realme Buds T310** | `realme` stub (`98:47:44`) | `PROBE ONLY` | Registry + `realme-t310.png` + read-only SDP/BLE probe (mutating writes disabled) |
+| **realme Buds T310 (`RMA2303`)** | `realme` (`0000079a-…` `OPOv1 ch.6`) | `VERIFIED (ANC + Telemetry)` | **macOS:** Live `OPOv1 ch.6` — L/R battery (`0x0106`), FW `1.1.0.45` (`0x0105`), multipoint host list (`0x0112`), active EQ preset ID (`0x010F`), and **verified `0x0404` / `0x8404` ANC switching** (`status=0x00`); EQ uses **Host DSP / Equalizer APO export / macOS AU guide** (`0` custom HW slots) |
 | **Generic Bluetooth Headsets** | `generic_bt` | `READ-ONLY` | OS telemetry / battery where exposed; refuses mutating writes |
+
+### Live-Verified `realme Buds T310` `OPOv1 ch.6` Protocol Table
+
+Framing (matching [`samiifound/Earshot`](https://github.com/samiifound/Earshot)): `0xAA | varint7_le(len(body)) | 0x00 0x00 | cmd: u16_le | seq: u8 | payload_len: u16_le | payload` (no checksum).
+
+| Command | ID | Status on T310 (`FW 1.1.0.45`) | Observed Live Result |
+| --- | --- | --- | --- |
+| `HELLO` | `0x0100` → `0x8100` | Verified | `status=0x00`, capabilities bitmask `bf 1f 5a 20 45 04 40 00` |
+| `QUERY_BATTERY` | `0x0106` → `0x8106` | Verified | Per-bud `L:80%` / `R:70%` / `Case: closed` (`01 50 02 46 03 00`) |
+| `QUERY_FIRMWARE` | `0x0105` → `0x8105` | Verified | `"1,2,1.1.0.45,2,2,1.1.0.45"` |
+| `QUERY_DUAL_DEVICES` | `0x0112` → `0x8112` | Verified | Returns paired/active hosts (`MacBook Air`, `Shyama's F36`, `realme GT 6T`) |
+| `QUERY_EQ` | `0x010F` → `0x810F` | Verified (read-only) | Active preset ID (`eq_id = 3`); `0x0122` returned `0` custom slots |
+| `SET_ANC` | `0x0404` → `0x8404` | Verified | `ANC_MAX (0x08)`, `TRANSPARENCY (0x02)`, `OFF (0x01)` all ACK `status=0x00` with link intact |
+| Custom HW EQ / `SET_EQ_PRESET` | — | Host DSP | Export **`siren_realme_eq.txt`** (Equalizer APO `GraphicEQ:`) on Windows or follow the macOS `BlackHole + AU Lab` guide inside `02 / EQUALIZER` |
 
 <p align="center">
   <img src="./.github/assets/cover.png" alt="Siren Cover Stage" width="100%" />
@@ -77,10 +91,10 @@ Siren is a monochrome, matte-black (`#000000`) **cross-platform** desktop acoust
 
 <h2 id="download">Download & Install</h2>
 
-- **macOS (Apple Silicon `arm64`, macOS 11.0+):** Download `Siren_0.2.0-alpha_aarch64.dmg` from **[GitHub Releases](https://github.com/Shubham126710/Siren/releases)** and drag **Siren.app** into **Applications**.
-- **Windows (x64):** NSIS (`.exe`) installers—and MSI (`.msi`) on numeric `X.Y.Z` versions—are currently built via **[GitHub Actions (`windows-latest`)](https://github.com/Shubham126710/Siren/actions/workflows/windows-build.yml)** as downloadable workflow artifacts (`siren-windows-installers`). Starting with upcoming `v*` tags, Windows installers attach automatically to the matching GitHub Release.
+- **macOS (Apple Silicon `arm64`, macOS 11.0+):** Download `Siren_0.3.0-alpha_aarch64.dmg` from **[GitHub Releases](https://github.com/Shubham126710/Siren/releases)** and drag **Siren.app** into **Applications**.
+- **Windows (x64):** NSIS (`.exe`) installers—and MSI (`.msi`) on numeric `X.Y.Z` versions—are built via **[GitHub Actions (`windows-latest`)](https://github.com/Shubham126710/Siren/actions/workflows/windows-build.yml)** and attached to `v0.3.0-alpha` and subsequent `v*` releases.
 
-> **macOS first-launch note (unsigned preview):** `v0.2.0-alpha` is not notarized with an Apple Developer certificate, so macOS Gatekeeper may block the first open. Use either option:
+> **macOS first-launch note (unsigned preview):** `v0.3.0-alpha` is not notarized with an Apple Developer certificate, so macOS Gatekeeper may block the first open. Use either option:
 > 1. Right-click `/Applications/Siren.app` in Finder → **Open** → **Open**.
 > 2. Or clear the quarantine flag in Terminal:
 >    ```bash
@@ -99,7 +113,7 @@ Siren is a monochrome, matte-black (`#000000`) **cross-platform** desktop acoust
   - `mod.rs` — shared `HeadsetTransport` trait, frame builder/checksum parser, `A3004` state decoder, `0x0b 0x01`/`0x0b 0x84` multipoint logic, and macOS `IOBluetooth` adapter (`src-tauri/native/macos_rfcomm.m`, plus read-only `CoreBluetooth` SDP/BLE probe).
   - `windows_rfcomm.rs` — native Windows WinRT `RfcommDeviceService` / `StreamSocket` adapter behind `#[cfg(target_os = "windows")]`.
   - `registry.rs` — vendor matching registry (SDP/RFCOMM UUID128 → Bluetooth name → MAC OUI → `GenericBt`).
-  - `realme.rs` — read-only `realme Buds T310` stub wired to `/devices/realme-t310.png`.
+  - `realme.rs` — live verified `OPOv1 ch.6` driver (`L/R battery`, `FW 1.1.0.45`, multipoint list, `0x0404` ANC switching) plus passive Fast Pair `ch.5` tracer and `siren_realme_eq.txt` Equalizer APO export.
   - `generic_bt.rs` — honest read-only OS fallback for unregistered Bluetooth headsets.
   - Paired with atomic `profiles.json` offline persistence (`src-tauri/src/profiles.rs`), frame-matched TX/RX tracing (`SIREN_BT_DEBUG=1`), and centralized capability gating (`src/lib/deviceCapabilities.ts`).
 

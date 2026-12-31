@@ -95,12 +95,12 @@ pub fn descriptor_for(vendor: VendorKind) -> VendorDriverDescriptor {
         },
         VendorKind::Realme => VendorDriverDescriptor {
             vendor,
-            display_name: "realme Audio (Probe Stub)",
+            display_name: "realme Audio (OPOv1 ch.6)",
             image_path: Some(super::realme::DEFAULT_IMAGE_PATH),
             supports_eq: false,
-            supports_anc: false,
+            supports_anc: true,
             supports_dual_connections: false,
-            probe_hint: "Read-only driver stub. Run probe_bluetooth_device to inspect SDP/BLE GATT UUIDs.",
+            probe_hint: "Live verified OPOv1 ch.6: L/R battery, FW 1.1.0.45, paired hosts, ANC 0x0404/0x8404.",
         },
         VendorKind::GenericBt => VendorDriverDescriptor {
             vendor,

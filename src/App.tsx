@@ -5,7 +5,11 @@ import { AnimatePresence, motion } from "framer-motion";
 import { CommandPalette } from "./components/CommandPalette";
 import { ShortcutsModal } from "./components/ShortcutsModal";
 import { AppProvider, useApp } from "./context/AppContext";
-import { getDeviceCapabilities, supportsMutatingControls } from "./lib/deviceCapabilities";
+import {
+  canControlAnc,
+  getDeviceCapabilities,
+  supportsMutatingControls,
+} from "./lib/deviceCapabilities";
 import { AuthPage } from "./pages/AuthPage";
 import { CoverPage } from "./pages/CoverPage";
 import { HubPage } from "./pages/HubPage";
@@ -203,7 +207,7 @@ function AppShell() {
       }
 
       if (meta && event.shiftKey && lower === "a") {
-        if (!supportsMutatingControls(getDeviceCapabilities(device?.model).supportStatus)) {
+        if (!canControlAnc(getDeviceCapabilities(device?.model))) {
           return;
         }
         event.preventDefault();

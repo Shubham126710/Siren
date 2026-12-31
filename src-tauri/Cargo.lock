@@ -2454,7 +2454,7 @@ checksum = "cec46f711611ccc34f2e73b2c8a1ae785dc993c84467a374c7f9f70cc30acfb5"
 
 [[package]]
 name = "siren"
-version = "0.2.0-alpha"
+version = "0.3.0-alpha"
 dependencies = [
  "serde",
  "serde_json",

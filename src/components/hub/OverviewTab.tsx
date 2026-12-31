@@ -6,6 +6,7 @@ import { useApp } from "../../context/AppContext";
 import { isTauriRuntime } from "../../lib/audioBridge";
 import { formatListeningEstimate } from "../../lib/battery";
 import {
+  canControlAnc,
   formatSupportBadge,
   getDeviceCapabilities,
   supportsMutatingControls,
@@ -83,6 +84,7 @@ export function OverviewTab() {
   const activePreset = findMatchingPreset(eqBands, allPresets);
   const capabilities = getDeviceCapabilities(device?.model);
   const canMutate = supportsMutatingControls(capabilities.supportStatus);
+  const canAnc = canControlAnc(capabilities);
   const supportBadge =
     capabilities.supportStatus !== "verified"
       ? formatSupportBadge(capabilities.supportStatus)
@@ -277,7 +279,7 @@ export function OverviewTab() {
         {/* Cell 2: Noise Mode + [⌘⇧A] */}
         <button
           type="button"
-          disabled={!isConnected || !canMutate || isAncUpdating}
+          disabled={!isConnected || !canAnc || isAncUpdating}
           onClick={() => void cycleAncMode()}
           className="px-8 py-6 flex flex-col justify-between text-left bg-black hover:bg-[#050506] transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
         >
@@ -285,7 +287,7 @@ export function OverviewTab() {
             <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#71717a]">
               Noise Mode
             </span>
-            {canMutate ? (
+            {canAnc ? (
               <Keycap active={pressedKey === "⌘⇧A"}>⌘⇧A</Keycap>
             ) : (
               <span className="font-mono text-[9px] uppercase tracking-[0.1em] text-[#52525b]">
@@ -295,10 +297,10 @@ export function OverviewTab() {
           </div>
           <div className="mt-4">
             <div className="text-[20px] font-normal tracking-[-0.02em] text-[#f4f4f5]">
-              {!isConnected ? "—" : canMutate ? ancLabel : "Not reported"}
+              {!isConnected ? "—" : canAnc ? ancLabel : "Not reported"}
             </div>
             <p className="mt-2 font-mono text-[10px] text-[#52525b]">
-              {!canMutate
+              {!canAnc
                 ? "Probe only · writes disabled"
                 : isAncUpdating
                   ? "Updating…"

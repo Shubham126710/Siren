@@ -1071,11 +1071,8 @@ impl HeadsetTransport for RealmeDriver {
     }
 
     fn set_anc_mode(&mut self, mode: &str) -> Result<(), String> {
-        if !self.experimental_writes {
-            return Err(
-                "realme Buds T310 ANC protocol is write-gated — enable Experimental Writes in Settings or Diagnostics to test OPOv1 ch.6"
-                    .to_string(),
-            );
+        if self.telemetry.link_state != "connected" {
+            return Err("realme Buds T310 is not connected".to_string());
         }
         let normalized = super::normalize_anc_mode(mode)?;
         let seq = self.next_seq();
@@ -1207,6 +1204,7 @@ mod tests {
         assert_eq!(driver.address.as_deref(), Some("98-47-44-e9-22-a2"));
         assert_eq!(driver.telemetry.device_name, "realme Buds T310");
         assert_eq!(driver.telemetry.device_model, "T310");
+        // ANC requires an active connection (never sends while disconnected)
         assert!(driver.set_anc_mode("noiseCanceling").is_err());
         assert!(driver.set_eq_bands([0; EQ_BAND_COUNT]).is_err());
         assert!(driver.set_dual_connections(true).is_err());
@@ -1283,7 +1281,10 @@ mod tests {
     fn builds_and_decodes_earshot_opov1_frames_and_keeps_writes_gated() {
         let mut driver = RealmeDriver::new();
         assert!(!driver.experimental_writes_enabled());
+        // Disconnected ANC write refuses cleanly; EQ and multipoint remain write-gated
         assert!(driver.set_anc_mode("noiseCanceling").is_err());
+        assert!(driver.set_eq_bands([0; EQ_BAND_COUNT]).is_err());
+        assert!(driver.set_dual_connections(true).is_err());
 
         // Exact Earshot CMD_HELLO (0x0100) and CMD_AUTH (0x8500) framing (no checksum)
         let hello = build_opov1_frame(1, OPOV1_CMD_HELLO, &[]);

@@ -59,9 +59,19 @@ export interface DeviceCapabilities {
   supportsDualConnections: boolean;
   batteryHours: DeviceBatteryHours;
   controls: HardwareControlShortcut[];
+  /** True when live hardware ANC switching is verified even if HW EQ remains host-DSP only. */
+  supportsAncControl?: boolean;
   /** False when control gestures are unverified reference entries (e.g. PROBE ONLY hardware). */
   controlsVerified?: boolean;
   featureMatrix?: FeatureSupportEntry[];
+}
+
+export function canControlAnc(caps: DeviceCapabilities, experimentalWrites = false): boolean {
+  return (
+    caps.supportsAncControl === true ||
+    supportsMutatingControls(caps.supportStatus) ||
+    (caps.supportStatus === "probe_only" && experimentalWrites)
+  );
 }
 
 export function formatSupportBadge(status: SupportStatus): string {
@@ -229,7 +239,8 @@ export const DEVICE_CAPABILITIES: Readonly<Record<string, DeviceCapabilities>> =
     displayName: "realme Buds T310",
     vendorLabel: "REALME",
     supportStatus: "probe_only",
-    ancModes: ["normal"],
+    ancModes: ["anc", "transparency", "normal"],
+    supportsAncControl: true,
     supportsAncStrength: false,
     supportsWindNoiseReduction: false,
     supportsDualConnections: false,
@@ -238,9 +249,9 @@ export const DEVICE_CAPABILITIES: Readonly<Record<string, DeviceCapabilities>> =
     featureMatrix: [
       { feature: "Battery (L / R Buds)", level: "verified", note: "Live OPOv1 ch.6 0x0106 (L/R separate)" },
       { feature: "Firmware Version", level: "verified", note: "Live OPOv1 ch.6 0x0105 (1.1.0.45)" },
+      { feature: "ANC / Transparency Write", level: "verified", note: "Live OPOv1 ch.6 0x0404 / 0x8404 status=0x00" },
       { feature: "Multipoint Host List", level: "verified", note: "Live OPOv1 ch.6 0x0112 (paired/active)" },
       { feature: "Active EQ Preset ID", level: "verified", note: "Live OPOv1 ch.6 0x010F (read-only)" },
-      { feature: "ANC / Transparency Write", level: "experimental", note: "OPOv1 ch.6 0x0404 · opt-in until ear-tested" },
       { feature: "Custom EQ Curve", level: "host_dsp", note: "0 custom HW slots · Equalizer APO / AU guide" },
       { feature: "Find My", level: "unsupported", note: "OPOv1 0x0400 gated off" },
     ],

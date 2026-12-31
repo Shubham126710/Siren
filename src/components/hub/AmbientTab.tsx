@@ -3,6 +3,7 @@ import { useApp } from "../../context/AppContext";
 import { formatListeningEstimate } from "../../lib/battery";
 import {
   ancModeToCapability,
+  canControlAnc,
   getDeviceCapabilities,
   supportsMutatingControls,
 } from "../../lib/deviceCapabilities";
@@ -69,15 +70,17 @@ export function AmbientTab() {
   const isConnected = device?.isConnected ?? false;
   const capabilities = getDeviceCapabilities(device?.model);
   const isWritable = supportsMutatingControls(capabilities.supportStatus);
+  const isVerifiedAnc = capabilities.supportsAncControl === true && !isWritable;
   const isExperimentalAnc =
-    capabilities.supportStatus === "probe_only" && experimentalWrites;
-  const canUseAncMatrix = isWritable || isExperimentalAnc;
+    !isVerifiedAnc && capabilities.supportStatus === "probe_only" && experimentalWrites;
+  const canUseAncMatrix = canControlAnc(capabilities, experimentalWrites);
   const canControl = isConnected && canUseAncMatrix;
-  const visibleModes = isExperimentalAnc
-    ? MODES
-    : MODES.filter((m) =>
-        capabilities.ancModes.includes(ancModeToCapability(m.id)),
-      );
+  const visibleModes =
+    isExperimentalAnc || isVerifiedAnc
+      ? MODES
+      : MODES.filter((m) =>
+          capabilities.ancModes.includes(ancModeToCapability(m.id)),
+        );
   const strengthActive =
     capabilities.supportsAncStrength && ancMode === "noiseCanceling" && isConnected;
   const windActive = capabilities.supportsWindNoiseReduction && isConnected;

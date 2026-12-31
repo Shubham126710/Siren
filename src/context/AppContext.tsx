@@ -34,6 +34,7 @@ import {
   type SecondaryDeviceStatus,
 } from "../lib/audioBridge";
 import {
+  canControlAnc,
   getDeviceCapabilities,
   supportsMutatingControls,
 } from "../lib/deviceCapabilities";
@@ -775,13 +776,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const changeAncMode = useCallback(
     async (nextMode: AncMode) => {
       const caps = getDeviceCapabilities(device?.model);
-      const isExpAnc = caps.supportStatus === "probe_only" && experimentalWrites;
-      if (!supportsMutatingControls(caps.supportStatus) && !isExpAnc) {
+      const isVerifiedAncOnly =
+        caps.supportsAncControl === true && !supportsMutatingControls(caps.supportStatus);
+      const isExpAnc =
+        !isVerifiedAncOnly && caps.supportStatus === "probe_only" && experimentalWrites;
+      if (!canControlAnc(caps, experimentalWrites)) {
         return;
       }
       const previous = ancMode;
-      // For experimental ch.6 writes, never optimistically fake Active Mode before ACK succeeds.
-      if (!isExpAnc) {
+      // Wait for real 0x8404 ACK on OPOv1 ch.6 before updating Active Mode.
+      if (!isExpAnc && !isVerifiedAncOnly) {
         setAncMode(nextMode);
       }
       setIsAncUpdating(true);
@@ -790,10 +794,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
       try {
         await setAncModeBridge(nextMode);
         setAncMode(nextMode);
-        pushTrace("set_anc_mode", `${nextMode}${isExpAnc ? " (exp ch.6)" : ""}`, performance.now() - t0, "ok");
+        pushTrace(
+          "set_anc_mode",
+          `${nextMode}${isVerifiedAncOnly ? " (OPOv1 ch.6)" : isExpAnc ? " (exp ch.6)" : ""}`,
+          performance.now() - t0,
+          "ok",
+        );
       } catch (err) {
         const message = formatError(err);
-        if (!isExpAnc) {
+        if (!isExpAnc && !isVerifiedAncOnly) {
           setAncMode(previous);
         }
         setError(message);
@@ -807,10 +816,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const cycleAncMode = useCallback(async () => {
     const caps = getDeviceCapabilities(device?.model);
-    if (
-      !supportsMutatingControls(caps.supportStatus) &&
-      !(caps.supportStatus === "probe_only" && experimentalWrites)
-    ) {
+    if (!canControlAnc(caps, experimentalWrites)) {
       return;
     }
     const idx = ANC_CYCLE.indexOf(ancMode);
