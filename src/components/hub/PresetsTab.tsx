@@ -160,7 +160,7 @@ export function PresetsTab() {
                 <button
                   type="button"
                   disabled={!isConnected || isEqUpdating || isActive}
-                  onClick={() => void commitEq([...preset.bands])}
+                  onClick={() => void commitEq([...preset.bands], preset.id)}
                   className={`flex-1 h-7 border font-mono text-[10px] uppercase tracking-[0.08em] transition-colors cursor-pointer disabled:cursor-not-allowed ${
                     isActive
                       ? "bg-[#f4f4f5] text-black border-[#f4f4f5]"

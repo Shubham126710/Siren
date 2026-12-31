@@ -80,17 +80,29 @@ async fn select_device(device_id: String, state: State<'_, AppState>) -> Result<
     with_adapter(state, move |adapter| adapter.select_device(&device_id)).await
 }
 
-// ── Phase 2 HeadsetTransport commands (offline-first Q20i RFCOMM architecture) ──
+// ── Phase 2 HeadsetTransport commands (live macOS IOBluetooth RFCOMM) ──
+
+async fn with_transport<T, F>(soundcore: State<'_, SoundcoreState>, op: F) -> Result<T, String>
+where
+    T: Send + 'static,
+    F: FnOnce(&mut dyn transport::HeadsetTransport) -> Result<T, String> + Send + 'static,
+{
+    let transport = Arc::clone(&soundcore.transport);
+    async_runtime::spawn_blocking(move || {
+        let mut guard = transport
+            .lock()
+            .map_err(|_| "Soundcore transport lock poisoned".to_string())?;
+        op(guard.as_mut())
+    })
+    .await
+    .map_err(|err| format!("Bluetooth worker failed: {err}"))?
+}
 
 #[tauri::command]
 async fn list_paired_audio_devices(
     soundcore: State<'_, SoundcoreState>,
 ) -> Result<Vec<PairedAudioDevice>, String> {
-    let guard = soundcore
-        .transport
-        .lock()
-        .map_err(|_| "Soundcore transport lock poisoned".to_string())?;
-    guard.list_paired_audio_devices()
+    with_transport(soundcore, |t| t.list_paired_audio_devices()).await
 }
 
 #[tauri::command]
@@ -98,35 +110,23 @@ async fn connect_headset(
     address: String,
     soundcore: State<'_, SoundcoreState>,
 ) -> Result<HeadsetTelemetry, String> {
-    let mut guard = soundcore
-        .transport
-        .lock()
-        .map_err(|_| "Soundcore transport lock poisoned".to_string())?;
-    guard.connect_headset(&address)
+    with_transport(soundcore, move |t| t.connect_headset(&address)).await
 }
 
 #[tauri::command]
 async fn disconnect_headset(soundcore: State<'_, SoundcoreState>) -> Result<(), String> {
-    let mut guard = soundcore
-        .transport
-        .lock()
-        .map_err(|_| "Soundcore transport lock poisoned".to_string())?;
-    guard.disconnect_headset()
+    with_transport(soundcore, |t| t.disconnect_headset()).await
 }
 
 #[tauri::command]
 async fn get_headset_telemetry(
     soundcore: State<'_, SoundcoreState>,
 ) -> Result<HeadsetTelemetry, String> {
-    let guard = soundcore
-        .transport
-        .lock()
-        .map_err(|_| "Soundcore transport lock poisoned".to_string())?;
-    guard.get_headset_telemetry()
+    with_transport(soundcore, |t| t.get_headset_telemetry()).await
 }
 
 /// Accepts string mode names (`noiseCanceling`, `transparency`, `normal`, `anc`, `off`)
-/// and updates both the Phase 2 `HeadsetTransport` and Phase 1 mock state.
+/// and forwards over the active RFCOMM transport (updating mock state on success).
 #[tauri::command]
 async fn set_anc_mode(
     mode: String,
@@ -134,13 +134,8 @@ async fn set_anc_mode(
     soundcore: State<'_, SoundcoreState>,
 ) -> Result<(), String> {
     let parsed = parse_anc_mode(&mode)?;
-    {
-        let mut guard = soundcore
-            .transport
-            .lock()
-            .map_err(|_| "Soundcore transport lock poisoned".to_string())?;
-        guard.set_anc_mode(&mode)?;
-    }
+    let mode_for_bt = mode.clone();
+    with_transport(soundcore, move |t| t.set_anc_mode(&mode_for_bt)).await?;
     with_adapter(state, move |adapter| adapter.set_anc_mode(parsed)).await
 }
 
@@ -150,14 +145,16 @@ async fn set_eq_bands(
     state: State<'_, AppState>,
     soundcore: State<'_, SoundcoreState>,
 ) -> Result<(), String> {
-    {
-        let mut guard = soundcore
-            .transport
-            .lock()
-            .map_err(|_| "Soundcore transport lock poisoned".to_string())?;
-        guard.set_eq_bands(bands)?;
-    }
+    with_transport(soundcore, move |t| t.set_eq_bands(bands)).await?;
     with_adapter(state, move |adapter| adapter.set_eq(bands.to_vec())).await
+}
+
+#[tauri::command]
+async fn set_dual_connections(
+    enabled: bool,
+    soundcore: State<'_, SoundcoreState>,
+) -> Result<(), String> {
+    with_transport(soundcore, move |t| t.set_dual_connections(enabled)).await
 }
 
 // ── Offline JSON profile persistence scoped strictly to app_data_dir() ──
@@ -339,6 +336,7 @@ pub fn run() {
             get_headset_telemetry,
             set_anc_mode,
             set_eq_bands,
+            set_dual_connections,
             load_offline_profiles,
             save_offline_profiles,
             quit_app,

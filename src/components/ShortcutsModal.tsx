@@ -1,5 +1,6 @@
 import { Keycap, MacActionButton } from "./MacActionButton";
 import { useApp, type DocsModalKind } from "../context/AppContext";
+import { isTauriRuntime } from "../lib/audioBridge";
 
 const TABS: readonly { id: Exclude<DocsModalKind, null>; label: string }[] = [
   { id: "shortcuts", label: "Shortcuts" },
@@ -34,6 +35,7 @@ export function ShortcutsModal() {
     activeModal,
     setActiveModal,
     device,
+    telemetryCodec,
     ancMode,
     eqBands,
     runLog,
@@ -42,6 +44,15 @@ export function ShortcutsModal() {
   } = useApp();
 
   if (!activeModal) return null;
+
+  const isTauri = isTauriRuntime();
+  const isConnected = device?.isConnected ?? false;
+  const channelMatch = telemetryCodec.match(/ch\.(\d+)/i);
+  const rfcommLabel = isTauri
+    ? channelMatch && isConnected
+      ? `IOBluetooth RFCOMM (ch.${channelMatch[1]})`
+      : "IOBluetooth RFCOMM"
+    : "MockSoundcoreAdapter (in-memory)";
 
   return (
     <div
@@ -104,10 +115,23 @@ export function ShortcutsModal() {
           {activeModal === "codec" && (
             <div className="divide-y divide-[#1c1c1f] font-mono text-[11.5px]">
               <InfoRow label="DEVICE" value={device?.name ?? "—"} />
-              <InfoRow label="CODEC" value="LDAC / AAC (Simulated)" />
-              <InfoRow label="SAMPLE RATE" value="96.0 kHz / 24-bit" />
-              <InfoRow label="TRANSPORT" value="BT Classic RFCOMM (Stubbed)" />
-              <InfoRow label="BITRATE" value="990 kbps (Best Effort)" />
+              <InfoRow
+                label="CODEC"
+                value={
+                  isTauri
+                    ? telemetryCodec || "AAC (macOS Bluetooth)"
+                    : "AAC · Browser Preview"
+                }
+              />
+              <InfoRow
+                label="SAMPLE RATE"
+                value={isTauri ? "44.1 / 48 kHz (CoreAudio)" : "48.0 kHz (Preview)"}
+              />
+              <InfoRow label="TRANSPORT" value={rfcommLabel} />
+              <InfoRow
+                label="BITRATE"
+                value={isTauri ? "~256 kbps (AAC VBR)" : "Preview mode"}
+              />
               <InfoRow label="CHANNEL" value="Stereo · Dual-Mic Beamforming" />
             </div>
           )}
@@ -131,7 +155,7 @@ export function ShortcutsModal() {
 
           {activeModal === "diagnostics" && (
             <div className="divide-y divide-[#1c1c1f] font-mono text-[11.5px]">
-              <InfoRow label="ADAPTER" value="MockSoundcoreAdapter (in-memory)" />
+              <InfoRow label="ADAPTER" value={rfcommLabel} />
               <InfoRow label="MODEL / FW" value={device ? `${device.model} / ${device.firmware}` : "—"} />
               <InfoRow label="CONNECTED" value={device?.isConnected ? "TRUE" : "FALSE"} />
               <InfoRow label="ANC MODE" value={ancMode} />

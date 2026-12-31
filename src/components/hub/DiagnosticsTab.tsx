@@ -1,4 +1,5 @@
 import { useApp } from "../../context/AppContext";
+import { isTauriRuntime } from "../../lib/audioBridge";
 
 /**
  * Dedicated Diagnostics tab holding adapter telemetry, codec state, and
@@ -7,6 +8,7 @@ import { useApp } from "../../context/AppContext";
 export function DiagnosticsTab() {
   const {
     device,
+    telemetryCodec,
     ancMode,
     eqBands,
     runLog,
@@ -15,6 +17,18 @@ export function DiagnosticsTab() {
     webglPaused,
     showParticleStage,
   } = useApp();
+
+  const isTauri = isTauriRuntime();
+  const isConnected = device?.isConnected ?? false;
+  const channelMatch = telemetryCodec.match(/ch\.(\d+)/i);
+  const adapterLabel = isTauri
+    ? channelMatch && isConnected
+      ? `IOBluetooth RFCOMM (ch.${channelMatch[1]})`
+      : "IOBluetooth RFCOMM"
+    : "MockSoundcore";
+  const codecLabel = isTauri
+    ? telemetryCodec || "AAC · Bluetooth Audio"
+    : "AAC · Browser Preview";
 
   return (
     <div className="min-h-full flex flex-col bg-black">
@@ -50,16 +64,16 @@ export function DiagnosticsTab() {
 
       {/* Adapter & transport ledger */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-px bg-[#1c1c1f] border-b border-[#1c1c1f]">
-        <Cell label="ADAPTER" value="MockSoundcore" />
+        <Cell label="ADAPTER" value={adapterLabel} />
         <Cell
           label="LINK"
-          value={device?.isConnected ? "CONNECTED" : "OFFLINE"}
+          value={isConnected ? "CONNECTED" : "OFFLINE"}
         />
         <Cell
           label="MODEL / FW"
           value={device ? `${device.model} · ${device.firmware}` : "—"}
         />
-        <Cell label="CODEC / RATE" value="LDAC · 96 kHz" />
+        <Cell label="CODEC / LINK" value={codecLabel} />
         <Cell label="ANC MODE" value={ancMode} />
         <Cell
           label="EQ VECTOR"

@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use crate::adapters::{EQ_BAND_COUNT, EQ_MAX_DB, EQ_MIN_DB};
 
@@ -16,7 +16,7 @@ pub struct PairedAudioDevice {
     pub is_soundcore: bool,
 }
 
-/// Offline-first headset telemetry snapshot matching the Phase 2 IPC contract.
+/// Headset telemetry snapshot matching the Phase 2 IPC contract.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct HeadsetTelemetry {
@@ -29,12 +29,49 @@ pub struct HeadsetTelemetry {
     pub device_name: String,
     pub device_model: String,
     pub firmware: String,
+    #[serde(default = "default_true")]
+    pub dual_connections: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+/// Estimate remaining listening time in minutes from model rating, battery %,
+/// active noise mode, and optional Dual Connections multiplier (~0.92x).
+#[allow(dead_code)]
+pub fn estimate_listening_minutes(
+    model: &str,
+    battery_pct: u8,
+    anc_mode: &str,
+    dual_connections: bool,
+) -> u32 {
+    let base_hours: f64 = match (model, normalize_anc_mode(anc_mode).unwrap_or("normal")) {
+        ("A3004", "noiseCanceling") => 40.0,
+        ("A3004", "transparency") => 45.0,
+        ("A3004", _) => 60.0,
+        ("A3040", "noiseCanceling") => 50.0,
+        ("A3040", "transparency") => 55.0,
+        ("A3040", _) => 65.0,
+        ("A3028", "noiseCanceling") => 40.0,
+        ("A3028", "transparency") => 45.0,
+        ("A3028", _) => 60.0,
+        ("A3947", "noiseCanceling") => 8.0,
+        ("A3947", "transparency") => 9.0,
+        ("A3947", _) => 10.0,
+        (_, "noiseCanceling") => 30.0,
+        (_, "transparency") => 35.0,
+        (_, _) => 40.0,
+    };
+    let clamped = f64::from(battery_pct.min(100));
+    let dual_factor = if dual_connections { 0.92 } else { 1.0 };
+    ((clamped / 100.0) * base_hours * dual_factor * 60.0).round() as u32
 }
 
 /// Trait abstracting platform-specific Bluetooth Classic RFCOMM transports.
 ///
-/// Implementations stay behind `SoundcoreState(Mutex<Box<dyn HeadsetTransport>>)`
-/// so real IOBluetooth packet I/O can drop in without changing IPC or UI layers.
+/// Implementations stay behind `SoundcoreState` so IOBluetooth packet I/O runs
+/// on a blocking worker without changing IPC signatures or UI components.
 pub trait HeadsetTransport: Send {
     fn list_paired_audio_devices(&self) -> Result<Vec<PairedAudioDevice>, String>;
     fn connect_headset(&mut self, address: &str) -> Result<HeadsetTelemetry, String>;
@@ -42,17 +79,18 @@ pub trait HeadsetTransport: Send {
     fn get_headset_telemetry(&self) -> Result<HeadsetTelemetry, String>;
     fn set_anc_mode(&mut self, mode: &str) -> Result<(), String>;
     fn set_eq_bands(&mut self, bands: [i8; EQ_BAND_COUNT]) -> Result<(), String>;
+    fn set_dual_connections(&mut self, enabled: bool) -> Result<(), String>;
 }
 
 /// Managed Tauri state wrapping the active `HeadsetTransport`.
 pub struct SoundcoreState {
-    pub transport: Mutex<Box<dyn HeadsetTransport>>,
+    pub transport: Arc<Mutex<Box<dyn HeadsetTransport>>>,
 }
 
 impl SoundcoreState {
     pub fn new() -> Self {
         Self {
-            transport: Mutex::new(create_default_transport()),
+            transport: Arc::new(Mutex::new(create_default_transport())),
         }
     }
 }
@@ -63,6 +101,15 @@ impl Default for SoundcoreState {
     }
 }
 
+/// Normalize Bluetooth MAC addresses so `B0:38:E2:6D:B5:C3` and
+/// `b0-38-e2-6d-b5-c3` compare equal.
+pub fn normalize_mac_address(addr: &str) -> String {
+    addr.chars()
+        .filter(|c| c.is_ascii_hexdigit())
+        .map(|c| c.to_ascii_lowercase())
+        .collect()
+}
+
 /// Normalize frontend/UI ANC mode strings into canonical protocol labels.
 pub fn normalize_anc_mode(mode: &str) -> Result<&'static str, String> {
     match mode.trim() {
@@ -70,6 +117,25 @@ pub fn normalize_anc_mode(mode: &str) -> Result<&'static str, String> {
         "transparency" | "Transparency" => Ok("transparency"),
         "normal" | "off" | "Normal" => Ok("normal"),
         other => Err(format!("Unsupported ANC mode: {other}")),
+    }
+}
+
+/// Map canonical ANC mode string to Soundcore Q20i (A3004) RFCOMM mode byte.
+pub fn anc_mode_to_byte(mode: &str) -> Result<u8, String> {
+    match normalize_anc_mode(mode)? {
+        "noiseCanceling" => Ok(0x00),
+        "transparency" => Ok(0x01),
+        _ => Ok(0x02), // normal
+    }
+}
+
+/// Map Soundcore Q20i (A3004) RFCOMM mode byte to canonical ANC mode string.
+pub fn anc_byte_to_mode(byte: u8) -> Option<&'static str> {
+    match byte {
+        0x00 => Some("noiseCanceling"),
+        0x01 => Some("transparency"),
+        0x02 => Some("normal"),
+        _ => None,
     }
 }
 
@@ -90,7 +156,6 @@ pub fn validate_eq_bands(bands: [i8; EQ_BAND_COUNT]) -> Result<(), String> {
 ///
 /// `[0x08, 0xee, 0x00, 0x00, 0x00, group, cmd, len_lo, len_hi, ...payload, checksum]`
 /// where `checksum` is the low 8-bit modular sum of all preceding bytes.
-#[allow(dead_code)]
 pub fn build_soundcore_frame(group: u8, cmd: u8, payload: &[u8]) -> Vec<u8> {
     // Frame header (9 bytes) + payload + trailing checksum byte.
     let total_len = (9 + payload.len() + 1) as u16;
@@ -105,6 +170,129 @@ pub fn build_soundcore_frame(group: u8, cmd: u8, payload: &[u8]) -> Vec<u8> {
     frame
 }
 
+/// Parsed inbound Soundcore packet (`[0x09, 0xff, ...]`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ParsedSoundcoreFrame {
+    pub group: u8,
+    pub cmd: u8,
+    pub payload: Vec<u8>,
+}
+
+/// Verify `[0x09, 0xff]` header and trailing modular sum checksum.
+#[allow(dead_code)]
+pub fn parse_soundcore_frame(bytes: &[u8]) -> Option<ParsedSoundcoreFrame> {
+    if bytes.len() < 10 || bytes[0] != 0x09 || bytes[1] != 0xff {
+        return None;
+    }
+    let declared_len = u16::from_le_bytes([bytes[7], bytes[8]]) as usize;
+    if declared_len < 10 || bytes.len() < declared_len {
+        return None;
+    }
+    let frame = &bytes[..declared_len];
+    let expected = frame[..declared_len - 1]
+        .iter()
+        .fold(0u8, |acc, &b| acc.wrapping_add(b));
+    if frame[declared_len - 1] != expected {
+        return None;
+    }
+    Some(ParsedSoundcoreFrame {
+        group: frame[5],
+        cmd: frame[6],
+        payload: frame[9..declared_len - 1].to_vec(),
+    })
+}
+
+/// Parse macOS `pmset -g accps` output to read the exact HFP/CoreBluetooth
+/// accessory battery percentage (e.g. `70%`) and charging state when available.
+#[cfg(any(target_os = "macos", test))]
+pub fn parse_pmset_accps_battery(output: &str, device_name: &str) -> Option<(u8, bool)> {
+    let target = device_name.trim().to_lowercase();
+    if target.is_empty() {
+        return None;
+    }
+
+    for line in output.lines() {
+        let trimmed = line.trim();
+        if !trimmed.starts_with('-') {
+            continue;
+        }
+        let lower = trimmed.to_lowercase();
+        if !lower.contains(&target) {
+            continue;
+        }
+        let pct = trimmed
+            .split('%')
+            .next()
+            .and_then(|before| before.rsplit(|c: char| !c.is_ascii_digit()).next())
+            .and_then(|digits| digits.parse::<u8>().ok())
+            .filter(|&v| v <= 100)?;
+        let is_charging = lower.contains("charging") && !lower.contains("discharging");
+        return Some((pct, is_charging));
+    }
+
+    None
+}
+
+#[cfg(target_os = "macos")]
+fn read_macos_accessory_battery(device_name: &str) -> Option<(u8, bool)> {
+    let output = std::process::Command::new("pmset")
+        .args(["-g", "accps"])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    let parsed = parse_pmset_accps_battery(&text, device_name);
+    if bt_debug_enabled() {
+        if let Some((pct, chg)) = parsed {
+            eprintln!("[siren-rfcomm] macOS pmset battery for '{device_name}': {pct}% (charging={chg})");
+        }
+    }
+    parsed
+}
+
+/// Format raw bytes as lowercase space-separated hex for `SIREN_BT_DEBUG=1` tracing.
+#[allow(dead_code)]
+pub fn format_hex(bytes: &[u8]) -> String {
+    bytes
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+#[allow(dead_code)]
+fn bt_debug_enabled() -> bool {
+    std::env::var("SIREN_BT_DEBUG")
+        .map(|v| matches!(v.trim(), "1" | "true" | "TRUE" | "yes"))
+        .unwrap_or(false)
+}
+
+#[allow(dead_code)]
+fn log_bt_frame(dir: &str, bytes: &[u8]) {
+    if bt_debug_enabled() {
+        eprintln!("[siren-rfcomm] {dir} ({} bytes): {}", bytes.len(), format_hex(bytes));
+    }
+}
+
+#[allow(dead_code)]
+fn infer_soundcore_model(name: &str) -> String {
+    let lower = name.to_lowercase();
+    if lower.contains("q20i") {
+        "A3004".to_string()
+    } else if lower.contains("q45") {
+        "A3040".to_string()
+    } else if lower.contains("liberty 4 nc") {
+        "A3947".to_string()
+    } else if lower.contains("q30") {
+        "A3028".to_string()
+    } else {
+        "BT".to_string()
+    }
+}
+
+#[cfg(any(not(target_os = "macos"), test))]
 fn default_paired_catalog() -> Vec<PairedAudioDevice> {
     vec![
         PairedAudioDevice {
@@ -146,166 +334,451 @@ fn default_paired_catalog() -> Vec<PairedAudioDevice> {
     ]
 }
 
-fn model_defaults(address: &str) -> (String, String, String, u8) {
-    match address {
-        "E8:EE:CC:30:04:01" | "q20i" => (
-            "Soundcore Q20i".to_string(),
-            "A3004".to_string(),
-            "01.58".to_string(),
-            76,
-        ),
-        "E8:EE:CC:39:47:03" | "liberty-4-nc" => (
-            "Soundcore Liberty 4 NC".to_string(),
-            "A3947".to_string(),
-            "03.85".to_string(),
-            90,
-        ),
-        "E8:EE:CC:30:28:04" | "life-q30" => (
-            "Soundcore Life Q30".to_string(),
-            "A3028".to_string(),
-            "02.40".to_string(),
-            68,
-        ),
-        _ => (
-            "Soundcore Space Q45".to_string(),
-            "A3040".to_string(),
-            "04.06".to_string(),
-            85,
-        ),
+#[cfg(target_os = "macos")]
+mod macos_ffi {
+    use std::ffi::{CStr, CString};
+    use std::os::raw::c_char;
+
+    extern "C" {
+        fn siren_bt_list_paired(
+            out_json: *mut c_char,
+            out_len: usize,
+            err_buf: *mut c_char,
+            err_len: usize,
+        ) -> i32;
+
+        fn siren_bt_open_rfcomm(
+            address: *const c_char,
+            preferred_channel: u8,
+            timeout_ms: i32,
+            opened_channel: *mut u8,
+            err_buf: *mut c_char,
+            err_len: usize,
+        ) -> i32;
+
+        fn siren_bt_write(
+            data: *const u8,
+            len: usize,
+            timeout_ms: i32,
+            err_buf: *mut c_char,
+            err_len: usize,
+        ) -> i32;
+
+        fn siren_bt_read(
+            out_buf: *mut u8,
+            max_len: usize,
+            timeout_ms: i32,
+            out_read: *mut usize,
+            err_buf: *mut c_char,
+            err_len: usize,
+        ) -> i32;
+
+        fn siren_bt_close();
+    }
+
+    fn read_c_err(buf: &[u8]) -> String {
+        let end = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
+        String::from_utf8_lossy(&buf[..end]).trim().to_string()
+    }
+
+    pub fn list_paired_json() -> Result<String, String> {
+        let mut out = vec![0u8; 32 * 1024];
+        let mut err = vec![0u8; 512];
+        let rc = unsafe {
+            siren_bt_list_paired(
+                out.as_mut_ptr() as *mut c_char,
+                out.len(),
+                err.as_mut_ptr() as *mut c_char,
+                err.len(),
+            )
+        };
+        if rc != 0 {
+            return Err(read_c_err(&err));
+        }
+        let cstr = unsafe { CStr::from_ptr(out.as_ptr() as *const c_char) };
+        Ok(cstr.to_string_lossy().into_owned())
+    }
+
+    pub fn open_rfcomm(
+        address: &str,
+        preferred_channel: u8,
+        timeout_ms: i32,
+    ) -> Result<u8, String> {
+        let c_addr =
+            CString::new(address).map_err(|_| "Bluetooth address contains null byte".to_string())?;
+        let mut opened_channel: u8 = 0;
+        let mut err = vec![0u8; 512];
+        let rc = unsafe {
+            siren_bt_open_rfcomm(
+                c_addr.as_ptr(),
+                preferred_channel,
+                timeout_ms,
+                &mut opened_channel,
+                err.as_mut_ptr() as *mut c_char,
+                err.len(),
+            )
+        };
+        if rc != 0 {
+            return Err(read_c_err(&err));
+        }
+        Ok(opened_channel)
+    }
+
+    pub fn write(data: &[u8], timeout_ms: i32) -> Result<(), String> {
+        let mut err = vec![0u8; 512];
+        let rc = unsafe {
+            siren_bt_write(
+                data.as_ptr(),
+                data.len(),
+                timeout_ms,
+                err.as_mut_ptr() as *mut c_char,
+                err.len(),
+            )
+        };
+        if rc != 0 {
+            return Err(read_c_err(&err));
+        }
+        Ok(())
+    }
+
+    /// Returns `Ok(Some(bytes))` on data, `Ok(None)` on timeout, or `Err(...)` on close/error.
+    pub fn read(max_len: usize, timeout_ms: i32) -> Result<Option<Vec<u8>>, String> {
+        let mut buf = vec![0u8; max_len];
+        let mut out_read: usize = 0;
+        let mut err = vec![0u8; 512];
+        let rc = unsafe {
+            siren_bt_read(
+                buf.as_mut_ptr(),
+                buf.len(),
+                timeout_ms,
+                &mut out_read,
+                err.as_mut_ptr() as *mut c_char,
+                err.len(),
+            )
+        };
+        match rc {
+            0 => {
+                buf.truncate(out_read);
+                Ok(Some(buf))
+            }
+            1 => Ok(None),
+            _ => Err(read_c_err(&err)),
+        }
+    }
+
+    pub fn close() {
+        unsafe { siren_bt_close() };
     }
 }
 
 #[cfg(target_os = "macos")]
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawPairedDevice {
+    address: String,
+    name: String,
+    rssi: i16,
+    is_paired: bool,
+    is_connected: bool,
+    is_soundcore: bool,
+}
+
+#[cfg(target_os = "macos")]
 pub struct MacOsSoundcoreTransport {
-    devices: Vec<PairedAudioDevice>,
     active_address: Option<String>,
+    opened_channel: Option<u8>,
     telemetry: HeadsetTelemetry,
 }
 
 #[cfg(target_os = "macos")]
 impl MacOsSoundcoreTransport {
-    /// Offline-first macOS RFCOMM adapter stub.
+    /// Live macOS `IOBluetooth` RFCOMM transport for Soundcore Classic devices
+    /// (targeted at Q20i / `A3004`, compatible with `gmallios/SoundcoreManager`
+    /// packet framing).
     ///
-    /// TODO(Phase 2b — IOBluetooth RFCOMM I/O):
-    /// - Query paired devices via `IOBluetoothDevice.pairedDevices()` using
-    ///   `objc2` + `objc2-io-bluetooth` (or a small Swift static helper library).
-    /// - Open an RFCOMM channel on SPP UUID `00001101-0000-1000-8000-00805f9b34fb`
-    ///   (Soundcore Q20i / A3004 exposes a serial profile on channel 12–14 depending
-    ///   on firmware; verify via SDP record query rather than hard-coding).
-    /// - Follow `gmallios/SoundcoreManager` packet framing:
-    ///   - Request state:   `build_soundcore_frame(0x01, 0x01, &[])`
-    ///   - Set ANC mode:    `build_soundcore_frame(0x06, 0x81, &[mode_byte, custom_level])`
-    ///     (`0x00` = ANC, `0x01` = Normal, `0x02` = Transparency; verify Q20i byte map)
-    ///   - Set 8-band EQ:   `build_soundcore_frame(0x02, 0x81, &[preset_lo, preset_hi, ...gains])`
-    ///     (each gain encoded as `(db_tenths + 120) as u8`, i.e. 0 dB = `120`)
-    /// - Add `NSBluetoothAlwaysUsageDescription` to `Info.plist` for macOS TCC prompts.
-    /// - Remember macOS requires Audio/RFCOMM entitlements when distributing signed `.dmg`s.
+    /// Set `SIREN_BT_DEBUG=1` in the environment to print raw TX/RX hex frames.
     pub fn new() -> Self {
         Self {
-            devices: default_paired_catalog(),
-            active_address: Some("E8:EE:CC:30:40:02".to_string()),
+            active_address: None,
+            opened_channel: None,
             telemetry: HeadsetTelemetry {
-                battery: 85,
+                battery: 0,
                 charging: false,
                 anc_mode: "normal".to_string(),
                 eq_bands: [0; EQ_BAND_COUNT],
-                codec: "LDAC · 96kHz (simulated)".to_string(),
-                link_state: "connected".to_string(),
-                device_name: "Soundcore Space Q45".to_string(),
-                device_model: "A3040".to_string(),
-                firmware: "04.06".to_string(),
+                codec: "RFCOMM / SPP (idle)".to_string(),
+                link_state: "disconnected".to_string(),
+                device_name: "Soundcore Q20i".to_string(),
+                device_model: "A3004".to_string(),
+                firmware: "—".to_string(),
+                dual_connections: true,
             },
         }
     }
 
-    fn resolve_address(&self, requested: &str) -> String {
-        match requested {
-            "q20i" => "E8:EE:CC:30:04:01".to_string(),
-            "space-q45" => "E8:EE:CC:30:40:02".to_string(),
-            "liberty-4-nc" => "E8:EE:CC:39:47:03".to_string(),
-            "life-q30" => "E8:EE:CC:30:28:04".to_string(),
-            other => other.to_string(),
+    fn apply_state_payload(&mut self, payload: &[u8]) {
+        // Verified against live soundcore Q20i (A3004) 61-byte state payload:
+        //   [0]      battery level (0..=5 discrete bar, or 6..=100 direct percent)
+        //   [1]      charging flag (0 or 1)
+        //   [2..7]   ASCII firmware version (e.g. "00.26")
+        //   [7..11]  ASCII numeric model suffix (e.g. "3004" -> "A3004")
+        //   [25..33] 8-band EQ gains encoded as offset-120 in 0.1 dB steps (0x78 = 0 dB)
+        //   [35]     ANC mode byte (0x00=ANC, 0x01=Transparency, 0x02=Normal)
+        if let Some(&batt_raw) = payload.first() {
+            self.telemetry.battery = match batt_raw {
+                0..=5 => batt_raw * 20,
+                6..=100 => batt_raw,
+                _ => self.telemetry.battery,
+            };
         }
+        if let Some(&charging_raw) = payload.get(1) {
+            self.telemetry.charging = charging_raw != 0;
+        }
+        if payload.len() >= 7 {
+            if let Ok(fw) = std::str::from_utf8(&payload[2..7]) {
+                let trimmed = fw.trim_matches(|c: char| !c.is_ascii_graphic());
+                if !trimmed.is_empty() {
+                    self.telemetry.firmware = trimmed.to_string();
+                }
+            }
+        }
+        if payload.len() >= 11 {
+            if let Ok(model_suffix) = std::str::from_utf8(&payload[7..11]) {
+                let digits = model_suffix.trim_matches(|c: char| !c.is_ascii_alphanumeric());
+                if !digits.is_empty() {
+                    self.telemetry.device_model = format!("A{digits}");
+                }
+            }
+        }
+        if payload.len() >= 33 {
+            let mut decoded = [0i8; EQ_BAND_COUNT];
+            for (i, &b) in payload[25..33].iter().enumerate() {
+                decoded[i] = ((i16::from(b) - 120) / 10).clamp(i16::from(EQ_MIN_DB), i16::from(EQ_MAX_DB)) as i8;
+            }
+            self.telemetry.eq_bands = decoded;
+        }
+        if let Some(&anc_byte) = payload.get(35) {
+            if let Some(mode) = anc_byte_to_mode(anc_byte) {
+                self.telemetry.anc_mode = mode.to_string();
+            }
+        }
+    }
+
+    fn refresh_macos_battery(&mut self) {
+        if let Some((pct, charging)) = read_macos_accessory_battery(&self.telemetry.device_name) {
+            self.telemetry.battery = pct;
+            self.telemetry.charging = charging;
+        }
+    }
+
+    fn send_and_trace(
+        &mut self,
+        packet: &[u8],
+        expected_group: u8,
+        expected_cmd: u8,
+        read_timeout_ms: i32,
+    ) -> Result<Option<Vec<u8>>, String> {
+        log_bt_frame("TX", packet);
+        macos_ffi::write(packet, 2000)?;
+
+        let deadline =
+            std::time::Instant::now() + std::time::Duration::from_millis(read_timeout_ms.max(200) as u64);
+
+        loop {
+            let remaining = deadline
+                .saturating_duration_since(std::time::Instant::now())
+                .as_millis() as i32;
+            if remaining <= 0 {
+                if bt_debug_enabled() {
+                    eprintln!(
+                        "[siren-rfcomm] RX timeout waiting for {expected_group:02x} {expected_cmd:02x} after {read_timeout_ms}ms"
+                    );
+                }
+                return Ok(None);
+            }
+
+            match macos_ffi::read(512, remaining)? {
+                Some(rx) => {
+                    log_bt_frame("RX", &rx);
+                    if let Some(parsed) = parse_soundcore_frame(&rx) {
+                        if parsed.group == 0x01 && parsed.cmd == 0x01 {
+                            self.apply_state_payload(&parsed.payload);
+                            // Prefer macOS HFP/CoreBluetooth battery percentage over RFCOMM's 5-bar scale.
+                            self.refresh_macos_battery();
+                        }
+                        if parsed.group == expected_group && parsed.cmd == expected_cmd {
+                            return Ok(Some(rx));
+                        }
+                        if bt_debug_enabled() {
+                            eprintln!(
+                                "[siren-rfcomm] ignoring stale frame {:02x} {:02x} (waiting for {expected_group:02x} {expected_cmd:02x})",
+                                parsed.group, parsed.cmd
+                            );
+                        }
+                        continue;
+                    }
+                    // Non-Soundcore or unparseable trailing bytes — keep waiting until deadline.
+                }
+                None => {
+                    if bt_debug_enabled() {
+                        eprintln!(
+                            "[siren-rfcomm] RX timeout waiting for {expected_group:02x} {expected_cmd:02x} after {read_timeout_ms}ms"
+                        );
+                    }
+                    return Ok(None);
+                }
+            }
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl Drop for MacOsSoundcoreTransport {
+    fn drop(&mut self) {
+        macos_ffi::close();
     }
 }
 
 #[cfg(target_os = "macos")]
 impl HeadsetTransport for MacOsSoundcoreTransport {
     fn list_paired_audio_devices(&self) -> Result<Vec<PairedAudioDevice>, String> {
-        // TODO: replace catalog with live `IOBluetoothDevice::pairedDevices()` scan.
-        Ok(self.devices.clone())
+        let json = macos_ffi::list_paired_json()?;
+        let raw: Vec<RawPairedDevice> = serde_json::from_str(&json)
+            .map_err(|err| format!("Failed to parse IOBluetooth paired devices: {err}"))?;
+
+        Ok(raw
+            .into_iter()
+            .map(|d| PairedAudioDevice {
+                model: infer_soundcore_model(&d.name),
+                address: d.address,
+                name: d.name,
+                rssi: d.rssi,
+                is_paired: d.is_paired,
+                is_connected: d.is_connected,
+                is_soundcore: d.is_soundcore,
+            })
+            .collect())
     }
 
     fn connect_headset(&mut self, address: &str) -> Result<HeadsetTelemetry, String> {
-        let resolved = self.resolve_address(address);
-        let (name, model, firmware, battery) = model_defaults(&resolved);
-
-        // TODO: open IOBluetoothRFCOMMChannel synchronously on a dedicated worker thread
-        // and send initial state query `build_soundcore_frame(0x01, 0x01, &[])`.
-        let _state_query = build_soundcore_frame(0x01, 0x01, &[]);
-
-        for dev in &mut self.devices {
-            dev.is_connected = dev.address == resolved;
+        let trimmed = address.trim();
+        if trimmed.is_empty() {
+            return Err("Bluetooth MAC address is required".to_string());
         }
-        self.active_address = Some(resolved);
-        self.telemetry.device_name = name;
-        self.telemetry.device_model = model;
-        self.telemetry.firmware = firmware;
-        self.telemetry.battery = battery;
+
+        let requested_norm = normalize_mac_address(trimmed);
+
+        // Idempotent connect: if already holding an open RFCOMM channel to this
+        // exact device, reuse it and refresh telemetry instead of colliding.
+        if self.telemetry.link_state == "connected" && self.opened_channel.is_some() {
+            if let Some(active) = self.active_address.as_deref() {
+                if normalize_mac_address(active) == requested_norm {
+                    if bt_debug_enabled() {
+                        eprintln!(
+                            "[siren-rfcomm] already connected to {active} — refreshing telemetry"
+                        );
+                    }
+                    let query = build_soundcore_frame(0x01, 0x01, &[]);
+                    let _ = self.send_and_trace(&query, 0x01, 0x01, 1800);
+                    return Ok(self.telemetry.clone());
+                }
+            }
+        }
+
+        // Cleanly release any previous/stale RFCOMM handle before reopening.
+        if self.opened_channel.is_some() || self.active_address.is_some() {
+            macos_ffi::close();
+            self.active_address = None;
+            self.opened_channel = None;
+            std::thread::sleep(std::time::Duration::from_millis(200));
+        }
+
+        // Perform full SDP query prioritizing Soundcore vendor UUID128 (e.g. ch.10 on Q20i).
+        let channel = macos_ffi::open_rfcomm(trimmed, 0, 6000)?;
+        self.active_address = Some(trimmed.to_string());
+        self.opened_channel = Some(channel);
         self.telemetry.link_state = "connected".to_string();
+        self.telemetry.codec = format!("AAC · RFCOMM ch.{channel}");
+
+        if let Ok(devices) = self.list_paired_audio_devices() {
+            if let Some(found) = devices
+                .into_iter()
+                .find(|d| normalize_mac_address(&d.address) == requested_norm)
+            {
+                self.telemetry.device_name = found.name;
+                self.telemetry.device_model = found.model;
+            }
+        }
+
+        // Send initial Soundcore state query (group 0x01, cmd 0x01) and trace response.
+        let query = build_soundcore_frame(0x01, 0x01, &[]);
+        let _ = self.send_and_trace(&query, 0x01, 0x01, 1800);
+        self.refresh_macos_battery();
 
         Ok(self.telemetry.clone())
     }
 
     fn disconnect_headset(&mut self) -> Result<(), String> {
-        // TODO: close active IOBluetoothRFCOMMChannel handle and release delegate.
-        for dev in &mut self.devices {
-            dev.is_connected = false;
-        }
+        macos_ffi::close();
         self.active_address = None;
+        self.opened_channel = None;
         self.telemetry.link_state = "disconnected".to_string();
+        self.telemetry.codec = "RFCOMM / SPP (idle)".to_string();
         Ok(())
     }
 
     fn get_headset_telemetry(&self) -> Result<HeadsetTelemetry, String> {
-        Ok(self.telemetry.clone())
+        let mut snapshot = self.telemetry.clone();
+        if let Some((pct, charging)) = read_macos_accessory_battery(&snapshot.device_name) {
+            snapshot.battery = pct;
+            snapshot.charging = charging;
+        }
+        Ok(snapshot)
     }
 
     fn set_anc_mode(&mut self, mode: &str) -> Result<(), String> {
-        if self.telemetry.link_state != "connected" {
-            return Err("Headset is disconnected".to_string());
+        if self.telemetry.link_state != "connected" || self.opened_channel.is_none() {
+            return Err("No active RFCOMM connection — pair and connect a Soundcore headset first".to_string());
         }
         let normalized = normalize_anc_mode(mode)?;
-
-        // TODO: transmit `build_soundcore_frame(0x06, 0x81, &[mode_byte, 0x00])` over RFCOMM.
-        let mode_byte = match normalized {
-            "noiseCanceling" => 0x00,
-            "normal" => 0x01,
-            _ => 0x02,
-        };
-        let _packet = build_soundcore_frame(0x06, 0x81, &[mode_byte, 0x00]);
-
+        let mode_byte = anc_mode_to_byte(normalized)?;
+        let packet = build_soundcore_frame(0x06, 0x81, &[mode_byte, 0x00]);
+        self.send_and_trace(&packet, 0x06, 0x81, 1200)?;
         self.telemetry.anc_mode = normalized.to_string();
         Ok(())
     }
 
     fn set_eq_bands(&mut self, bands: [i8; EQ_BAND_COUNT]) -> Result<(), String> {
-        if self.telemetry.link_state != "connected" {
-            return Err("Headset is disconnected".to_string());
+        if self.telemetry.link_state != "connected" || self.opened_channel.is_none() {
+            return Err("No active RFCOMM connection — pair and connect a Soundcore headset first".to_string());
         }
         validate_eq_bands(bands)?;
 
-        // Encode gains using SoundcoreManager's offset-120 convention (0 dB -> 120).
+        // SoundcoreManager offset-120 gain encoding (0 dB -> 120, ±12 dB -> 0..=240).
         let mut payload = Vec::with_capacity(2 + EQ_BAND_COUNT);
-        payload.extend_from_slice(&[0xfe, 0xfe]); // Custom EQ preset marker
+        payload.extend_from_slice(&[0xfe, 0xfe]);
         for gain in bands {
             let encoded = (i16::from(gain) * 10 + 120).clamp(0, 240) as u8;
             payload.push(encoded);
         }
-        // TODO: transmit `_packet` over active IOBluetoothRFCOMMChannel.
-        let _packet = build_soundcore_frame(0x02, 0x81, &payload);
-
+        let packet = build_soundcore_frame(0x02, 0x81, &payload);
+        self.send_and_trace(&packet, 0x02, 0x81, 1200)?;
         self.telemetry.eq_bands = bands;
+        Ok(())
+    }
+
+    fn set_dual_connections(&mut self, enabled: bool) -> Result<(), String> {
+        if self.telemetry.link_state != "connected" || self.opened_channel.is_none() {
+            return Err(
+                "No active RFCOMM connection — pair and connect a Soundcore headset first"
+                    .to_string(),
+            );
+        }
+        // SoundcoreManager multipoint command candidate (group 0x01, cmd 0x89).
+        // Raw TX/RX hex is logged under SIREN_BT_DEBUG=1 to verify Q20i (A3004) ACK.
+        let packet = build_soundcore_frame(0x01, 0x89, &[u8::from(enabled)]);
+        self.send_and_trace(&packet, 0x01, 0x89, 1200)?;
+        self.telemetry.dual_connections = enabled;
         Ok(())
     }
 }
@@ -325,11 +798,12 @@ impl FallbackHeadsetTransport {
                 charging: false,
                 anc_mode: "normal".to_string(),
                 eq_bands: [0; EQ_BAND_COUNT],
-                codec: "Simulated".to_string(),
+                codec: "Simulated (non-macOS)".to_string(),
                 link_state: "disconnected".to_string(),
-                device_name: "Soundcore Space Q45".to_string(),
-                device_model: "A3040".to_string(),
-                firmware: "04.06".to_string(),
+                device_name: "Soundcore Q20i".to_string(),
+                device_model: "A3004".to_string(),
+                firmware: "01.58".to_string(),
+                dual_connections: true,
             },
         }
     }
@@ -341,14 +815,8 @@ impl HeadsetTransport for FallbackHeadsetTransport {
         Ok(default_paired_catalog())
     }
 
-    fn connect_headset(&mut self, address: &str) -> Result<HeadsetTelemetry, String> {
-        let (name, model, firmware, battery) = model_defaults(address);
-        self.telemetry.device_name = name;
-        self.telemetry.device_model = model;
-        self.telemetry.firmware = firmware;
-        self.telemetry.battery = battery;
-        self.telemetry.link_state = "connected".to_string();
-        Ok(self.telemetry.clone())
+    fn connect_headset(&mut self, _address: &str) -> Result<HeadsetTelemetry, String> {
+        Err("IOBluetooth RFCOMM is only supported on macOS".to_string())
     }
 
     fn disconnect_headset(&mut self) -> Result<(), String> {
@@ -357,18 +825,24 @@ impl HeadsetTransport for FallbackHeadsetTransport {
     }
 
     fn get_headset_telemetry(&self) -> Result<HeadsetTelemetry, String> {
-        Ok(self.telemetry.clone())
+        let mut snapshot = self.telemetry.clone();
+        if let Some((pct, charging)) = read_macos_accessory_battery(&snapshot.device_name) {
+            snapshot.battery = pct;
+            snapshot.charging = charging;
+        }
+        Ok(snapshot)
     }
 
-    fn set_anc_mode(&mut self, mode: &str) -> Result<(), String> {
-        let normalized = normalize_anc_mode(mode)?;
-        self.telemetry.anc_mode = normalized.to_string();
-        Ok(())
+    fn set_anc_mode(&mut self, _mode: &str) -> Result<(), String> {
+        Err("IOBluetooth RFCOMM is only supported on macOS".to_string())
     }
 
-    fn set_eq_bands(&mut self, bands: [i8; EQ_BAND_COUNT]) -> Result<(), String> {
-        validate_eq_bands(bands)?;
-        self.telemetry.eq_bands = bands;
+    fn set_eq_bands(&mut self, _bands: [i8; EQ_BAND_COUNT]) -> Result<(), String> {
+        Err("IOBluetooth RFCOMM is only supported on macOS".to_string())
+    }
+
+    fn set_dual_connections(&mut self, enabled: bool) -> Result<(), String> {
+        self.telemetry.dual_connections = enabled;
         Ok(())
     }
 }
@@ -399,7 +873,125 @@ mod tests {
     }
 
     #[test]
-    fn normalizes_anc_and_validates_eq() {
+    fn parses_inbound_frame_and_rejects_bad_checksum() {
+        let mut raw = vec![0x09, 0xff, 0x00, 0x00, 0x00, 0x01, 0x01, 0x0c, 0x00, 0x4c, 0x00];
+        let sum = raw.iter().fold(0u8, |acc, &b| acc.wrapping_add(b));
+        raw.push(sum);
+
+        let parsed = parse_soundcore_frame(&raw).expect("valid frame should parse");
+        assert_eq!(parsed.group, 0x01);
+        assert_eq!(parsed.cmd, 0x01);
+        assert_eq!(parsed.payload, vec![0x4c, 0x00]);
+
+        raw[11] ^= 0xff;
+        assert!(parse_soundcore_frame(&raw).is_none());
+    }
+
+    #[test]
+    fn encodes_soundcore_signature_eq_frame_with_valid_checksum() {
+        let bands: [i8; EQ_BAND_COUNT] = [4, 2, 0, -1, 0, 1, 3, 4];
+        let mut payload = Vec::with_capacity(2 + EQ_BAND_COUNT);
+        payload.extend_from_slice(&[0xfe, 0xfe]);
+        for gain in bands {
+            payload.push((i16::from(gain) * 10 + 120).clamp(0, 240) as u8);
+        }
+        let frame = build_soundcore_frame(0x02, 0x81, &payload);
+        assert_eq!(
+            frame,
+            vec![
+                0x08, 0xee, 0x00, 0x00, 0x00, 0x02, 0x81, 0x14, 0x00, 0xfe, 0xfe, 0xa0, 0x8c,
+                0x78, 0x6e, 0x78, 0x82, 0x96, 0xa0, 0xcb
+            ]
+        );
+    }
+
+    #[test]
+    fn parses_pmset_accps_battery_output() {
+        let sample = "\
+Now drawing from 'Battery Power'
+ -InternalBattery-0 (id=37814371)\t53%; discharging; 2:39 remaining present: true
+ -soundcore Q20i (id=41227144)\t70%; discharging present: true
+";
+        assert_eq!(parse_pmset_accps_battery(sample, "soundcore Q20i"), Some((70, false)));
+        assert_eq!(parse_pmset_accps_battery(sample, "AirPods"), None);
+
+        let charging = " -soundcore Q20i (id=41227144)\t85%; charging present: true\n";
+        assert_eq!(parse_pmset_accps_battery(charging, "soundcore q20i"), Some((85, true)));
+    }
+
+    #[test]
+    fn decodes_captured_soundcore_q20i_state_frame() {
+        // Exact 71-byte packet captured from live soundcore Q20i (b0-38-e2-6d-b5-c3) on RFCOMM ch.10
+        let hex = "09 ff 00 00 01 01 01 47 00 04 00 30 30 2e 32 36 33 30 30 34 63 33 62 35 36 64 65 32 33 38 62 30 00 00 78 78 78 78 78 78 78 78 00 00 02 ff ff 01 01 ff 01 31 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff 4f";
+        let raw: Vec<u8> = hex
+            .split_whitespace()
+            .map(|h| u8::from_str_radix(h, 16).unwrap())
+            .collect();
+
+        let parsed = parse_soundcore_frame(&raw).expect("captured Q20i packet should pass checksum");
+        assert_eq!(parsed.group, 0x01);
+        assert_eq!(parsed.cmd, 0x01);
+        assert_eq!(parsed.payload.len(), 61);
+
+        #[cfg(target_os = "macos")]
+        {
+            let mut transport = MacOsSoundcoreTransport::new();
+            transport.apply_state_payload(&parsed.payload);
+            assert_eq!(transport.telemetry.battery, 80);
+            assert!(!transport.telemetry.charging);
+            assert_eq!(transport.telemetry.firmware, "00.26");
+            assert_eq!(transport.telemetry.device_model, "A3004");
+            assert_eq!(transport.telemetry.eq_bands, [0; 8]);
+            assert_eq!(transport.telemetry.anc_mode, "normal");
+        }
+    }
+
+    #[test]
+    fn estimates_battery_time_for_a3004_and_anc_modes() {
+        // A3004 (Q20i): 60h Normal, 40h ANC, 45h Transparency
+        assert_eq!(estimate_listening_minutes("A3004", 70, "normal", false), 42 * 60);
+        assert_eq!(estimate_listening_minutes("A3004", 70, "noiseCanceling", false), 28 * 60);
+        assert_eq!(estimate_listening_minutes("A3004", 70, "transparency", false), 1890);
+
+        assert_eq!(estimate_listening_minutes("A3004", 80, "normal", false), 48 * 60);
+        assert_eq!(estimate_listening_minutes("A3004", 80, "noiseCanceling", false), 32 * 60);
+        assert_eq!(estimate_listening_minutes("A3004", 80, "transparency", false), 36 * 60);
+
+        assert_eq!(estimate_listening_minutes("A3004", 100, "normal", false), 60 * 60);
+        assert_eq!(estimate_listening_minutes("A3004", 100, "noiseCanceling", false), 40 * 60);
+        assert_eq!(estimate_listening_minutes("A3004", 100, "transparency", false), 45 * 60);
+
+        // Dual Connections applies ~0.92x multiplier
+        assert_eq!(
+            estimate_listening_minutes("A3004", 70, "normal", true),
+            ((0.70_f64 * 60.0 * 0.92 * 60.0).round() as u32)
+        );
+        // Space Q45 (A3040): 65h Normal / 50h ANC
+        assert_eq!(estimate_listening_minutes("A3040", 100, "normal", false), 65 * 60);
+        assert_eq!(estimate_listening_minutes("A3040", 100, "noiseCanceling", false), 50 * 60);
+    }
+
+    #[test]
+    fn maps_anc_mode_bytes_symmetrically_for_q20i() {
+        assert_eq!(anc_mode_to_byte("noiseCanceling").unwrap(), 0x00);
+        assert_eq!(anc_mode_to_byte("transparency").unwrap(), 0x01);
+        assert_eq!(anc_mode_to_byte("normal").unwrap(), 0x02);
+
+        assert_eq!(anc_byte_to_mode(0x00), Some("noiseCanceling"));
+        assert_eq!(anc_byte_to_mode(0x01), Some("transparency"));
+        assert_eq!(anc_byte_to_mode(0x02), Some("normal"));
+        assert_eq!(anc_byte_to_mode(0x09), None);
+    }
+
+    #[test]
+    fn formats_hex_and_validates_params() {
+        assert_eq!(normalize_mac_address("B0:38:E2:6D:B5:C3"), "b038e26db5c3");
+        assert_eq!(
+            normalize_mac_address("B0:38:E2:6D:B5:C3"),
+            normalize_mac_address("b0-38-e2-6d-b5-c3")
+        );
+        assert_eq!(format_hex(&[0x08, 0xee, 0x0a]), "08 ee 0a");
+        assert_eq!(infer_soundcore_model("soundcore Q20i"), "A3004");
         assert_eq!(normalize_anc_mode("anc").unwrap(), "noiseCanceling");
         assert_eq!(normalize_anc_mode("normal").unwrap(), "normal");
         assert!(normalize_anc_mode("invalid").is_err());
@@ -407,5 +999,6 @@ mod tests {
         assert!(validate_eq_bands([0; 8]).is_ok());
         assert!(validate_eq_bands([-12, 0, 12, 0, 0, 0, 0, 0]).is_ok());
         assert!(validate_eq_bands([13, 0, 0, 0, 0, 0, 0, 0]).is_err());
+        assert!(!default_paired_catalog().is_empty());
     }
 }

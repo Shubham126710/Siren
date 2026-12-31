@@ -150,7 +150,7 @@ export function HubPage() {
           />
           <span className="truncate">
             {isConnected
-              ? `LDAC 96kHz · ${device?.model ?? "—"} · FW ${device?.firmware ?? "—"}${
+              ? `AAC · ${device?.model ?? "—"} · FW ${device?.firmware ?? "—"}${
                   isEqBypassed ? " · BYPASSED" : ""
                 }`
               : `OFFLINE · ${device?.model ?? "—"} · FW ${device?.firmware ?? "—"}`}

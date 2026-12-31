@@ -138,7 +138,7 @@ export function AuthPage() {
             {/* Minimal 3-column hairline spec strip */}
             <div className="grid grid-cols-3 divide-x divide-[#1c1c1f] border-t border-[#1c1c1f] font-mono shrink-0">
               <SpecCell label="EQ" value="8-BAND" />
-              <SpecCell label="CODEC" value="96 kHz" />
+              <SpecCell label="CODEC" value="AAC" />
               <SpecCell label="LINK" value="RFCOMM" />
             </div>
           </div>

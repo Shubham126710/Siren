@@ -491,10 +491,10 @@ export function OnboardingOrchestrator({
                     </p>
                     <div className="border-t border-b border-[#1c1c1f] divide-y divide-[#1c1c1f] font-mono text-[11.5px]">
                       <Row label="DEVICE" value={pairedMeta.name} />
-                      <Row label="CODEC" value="LDAC / AAC (Simulated)" />
-                      <Row label="SAMPLE RATE" value="96.0 kHz / 24-bit" />
-                      <Row label="BITRATE" value="990 kbps" />
-                      <Row label="TRANSPORT" value="BT Classic RFCOMM (Stubbed)" />
+                      <Row label="CODEC" value="AAC (macOS Bluetooth)" />
+                      <Row label="SAMPLE RATE" value="44.1 / 48 kHz (CoreAudio)" />
+                      <Row label="BITRATE" value="~256 kbps (AAC VBR)" />
+                      <Row label="TRANSPORT" value="IOBluetooth RFCOMM" />
                     </div>
                   </div>
                 )}

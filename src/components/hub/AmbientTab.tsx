@@ -1,5 +1,7 @@
 import { MacActionButton } from "../MacActionButton";
 import { useApp } from "../../context/AppContext";
+import { formatListeningEstimate } from "../../lib/battery";
+import { ancModeToCapability, getDeviceCapabilities } from "../../lib/deviceCapabilities";
 import type { AncMode } from "../../types/audio";
 
 const MODES: readonly {
@@ -39,10 +41,18 @@ const STRENGTH_LABELS = [
   "Max",
 ] as const;
 
+const ACTIVE_MODE_LABELS: Record<AncMode, string> = {
+  noiseCanceling: "Noise Canceling",
+  transparency: "Transparency",
+  normal: "Normal · Passive",
+};
+
 export function AmbientTab() {
   const {
     device,
     ancMode,
+    charging,
+    dualConnections,
     isAncUpdating,
     changeAncMode,
     cycleAncMode,
@@ -52,7 +62,29 @@ export function AmbientTab() {
   } = useApp();
 
   const isConnected = device?.isConnected ?? false;
-  const strengthActive = ancMode === "noiseCanceling" && isConnected;
+  const capabilities = getDeviceCapabilities(device?.model);
+  const visibleModes = MODES.filter((m) =>
+    capabilities.ancModes.includes(ancModeToCapability(m.id)),
+  );
+  const strengthActive =
+    capabilities.supportsAncStrength && ancMode === "noiseCanceling" && isConnected;
+  const windActive = capabilities.supportsWindNoiseReduction && isConnected;
+  const showTuningRows =
+    capabilities.supportsAncStrength || capabilities.supportsWindNoiseReduction;
+  const batteryPercent = device
+    ? Math.round((device.batteryLeft + device.batteryRight) / 2)
+    : 0;
+  const estBatteryLeft = formatListeningEstimate({
+    model: device?.model,
+    batteryPercent,
+    ancMode,
+    isConnected,
+    charging,
+    dualConnections: capabilities.supportsDualConnections && dualConnections,
+  });
+  const ncControl = capabilities.controls.find(
+    (ctrl) => ctrl.category === "Noise Control",
+  );
 
   return (
     <div className="h-full flex flex-col bg-black">
@@ -76,9 +108,19 @@ export function AmbientTab() {
         />
       </div>
 
-      {/* 3-column hairline-ruled mode matrix */}
-      <div className="grid grid-cols-1 md:grid-cols-3 border-b border-[#1c1c1f] divide-y md:divide-y-0 md:divide-x divide-[#1c1c1f]">
-        {MODES.map(({ id, code, title, detail }) => {
+      {/* Hairline-ruled mode matrix filtered by device capabilities */}
+      <div
+        className={`grid grid-cols-1 border-b border-[#1c1c1f] divide-y md:divide-y-0 md:divide-x divide-[#1c1c1f] ${
+          !showTuningRows ? "flex-1 min-h-[250px]" : ""
+        } ${
+          visibleModes.length === 1
+            ? "md:grid-cols-1"
+            : visibleModes.length === 2
+              ? "md:grid-cols-2"
+              : "md:grid-cols-3"
+        }`}
+      >
+        {visibleModes.map(({ id, code, title, detail }) => {
           const active = ancMode === id;
           return (
             <button
@@ -88,9 +130,9 @@ export function AmbientTab() {
               onClick={() => {
                 if (!active) void changeAncMode(id);
               }}
-              className={`relative p-6 min-h-[210px] flex flex-col justify-between text-left transition-colors cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${
-                active ? "bg-[#0a0a0c]" : "hover:bg-[#050506]"
-              }`}
+              className={`relative p-6 flex flex-col justify-between text-left transition-colors cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${
+                !showTuningRows ? "min-h-[250px]" : "min-h-[210px]"
+              } ${active ? "bg-[#0a0a0c]" : "hover:bg-[#050506]"}`}
             >
               {active && (
                 <span
@@ -127,81 +169,145 @@ export function AmbientTab() {
         })}
       </div>
 
-      {/* Hairline tuning rows */}
-      <div className="divide-y divide-[#1c1c1f]">
-        <div className={`px-6 py-6 ${strengthActive ? "opacity-100" : "opacity-40"}`}>
-          <div className="flex items-baseline justify-between mb-4">
-            <div>
-              <h3 className="text-[13px] font-medium text-[#f4f4f5]">
-                Attenuation Strength
-              </h3>
-              <p className="font-mono text-[10.5px] text-[#52525b] mt-0.5">
-                {ancMode === "noiseCanceling"
-                  ? "Local mock parameter staged for Soundcore ANC depth packets"
-                  : "Enable Noise Canceling to adjust strength"}
-              </p>
+      {/* Capability-gated tuning rows — unsupported hardware toggles are omitted completely */}
+      {showTuningRows ? (
+        <div className="divide-y divide-[#1c1c1f]">
+          {capabilities.supportsAncStrength && (
+            <div className={`px-6 py-6 ${strengthActive ? "opacity-100" : "opacity-40"}`}>
+              <div className="flex items-baseline justify-between mb-4 gap-4">
+                <div>
+                  <h3 className="text-[13px] font-medium text-[#f4f4f5]">
+                    Attenuation Strength
+                  </h3>
+                  <p className="font-mono text-[10.5px] text-[#52525b] mt-0.5">
+                    {ancMode === "noiseCanceling"
+                      ? "Adjust active noise cancellation depth"
+                      : "Enable Noise Canceling to adjust strength"}
+                  </p>
+                </div>
+                <span className="font-mono text-[12px] tabular-nums text-[#f4f4f5]">
+                  {ambientPrefs.ancStrength} / 5 · {STRENGTH_LABELS[ambientPrefs.ancStrength - 1]}
+                </span>
+              </div>
+
+              <input
+                type="range"
+                min={1}
+                max={5}
+                step={1}
+                disabled={!strengthActive}
+                value={ambientPrefs.ancStrength}
+                onChange={(e) =>
+                  updateAmbientPrefs({ ancStrength: Number(e.target.value) })
+                }
+                aria-label="Noise Cancellation Strength"
+                className="hairline-range w-full"
+              />
+
+              <div className="flex justify-between mt-3 font-mono text-[10px] text-[#52525b] tabular-nums">
+                {STRENGTH_LABELS.map((label, idx) => (
+                  <span
+                    key={label}
+                    className={
+                      ambientPrefs.ancStrength === idx + 1 ? "text-[#f4f4f5]" : undefined
+                    }
+                  >
+                    0{idx + 1} {label}
+                  </span>
+                ))}
+              </div>
             </div>
-            <span className="font-mono text-[12px] tabular-nums text-[#f4f4f5]">
-              {ambientPrefs.ancStrength} / 5 · {STRENGTH_LABELS[ambientPrefs.ancStrength - 1]}
+          )}
+
+          {capabilities.supportsWindNoiseReduction && (
+            <div className="px-6 py-5 flex items-center justify-between gap-4">
+              <div>
+                <h3 className="text-[13px] font-medium text-[#f4f4f5]">
+                  Wind Noise Reduction
+                </h3>
+                <p className="font-mono text-[10.5px] text-[#52525b] mt-0.5">
+                  High-pass feedforward microphone attenuation
+                </p>
+              </div>
+
+              <button
+                type="button"
+                role="switch"
+                aria-checked={ambientPrefs.windReduction}
+                disabled={!windActive}
+                onClick={() =>
+                  updateAmbientPrefs({ windReduction: !ambientPrefs.windReduction })
+                }
+                className={`h-8 px-3.5 border font-mono text-[10.5px] uppercase tracking-[0.08em] transition-colors cursor-pointer disabled:opacity-35 ${
+                  ambientPrefs.windReduction
+                    ? "bg-[#f4f4f5] text-black border-[#f4f4f5]"
+                    : "bg-black text-[#71717a] border-[#1c1c1f] hover:border-[#3f3f46]"
+                }`}
+              >
+                {ambientPrefs.windReduction ? "On" : "Off"}
+              </button>
+            </div>
+          )}
+        </div>
+      ) : (
+        <section className="shrink-0 bg-black">
+          <div className="px-6 py-3 border-b border-[#1c1c1f] flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.12em]">
+            <span className="text-[#71717a]">Hardware Acoustic Profile</span>
+            <span className="text-[#52525b] tabular-nums">
+              {capabilities.modelId} · FIXED HARDWARE MODES
             </span>
           </div>
 
-          <input
-            type="range"
-            min={1}
-            max={5}
-            step={1}
-            disabled={!strengthActive}
-            value={ambientPrefs.ancStrength}
-            onChange={(e) =>
-              updateAmbientPrefs({ ancStrength: Number(e.target.value) })
-            }
-            aria-label="Noise Cancellation Strength"
-            className="hairline-range w-full"
-          />
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-px bg-[#1c1c1f]">
+            <div className="bg-black px-6 py-5 min-w-0">
+              <div className="font-mono text-[9.5px] uppercase tracking-[0.12em] text-[#52525b]">
+                Active Mode
+              </div>
+              <div className="mt-1.5 text-[15px] font-medium tracking-[-0.015em] text-[#f4f4f5] truncate">
+                {isConnected ? ACTIVE_MODE_LABELS[ancMode] : "—"}
+              </div>
+              <div className="mt-1 font-mono text-[10px] text-[#52525b] tabular-nums">
+                {isConnected ? `${device?.name ?? capabilities.displayName}` : "Headset offline"}
+              </div>
+            </div>
 
-          <div className="flex justify-between mt-3 font-mono text-[10px] text-[#52525b] tabular-nums">
-            {STRENGTH_LABELS.map((label, idx) => (
-              <span
-                key={label}
-                className={
-                  ambientPrefs.ancStrength === idx + 1 ? "text-[#f4f4f5]" : undefined
-                }
-              >
-                0{idx + 1} {label}
-              </span>
-            ))}
+            <div className="bg-black px-6 py-5 min-w-0">
+              <div className="font-mono text-[9.5px] uppercase tracking-[0.12em] text-[#52525b]">
+                Estimated Battery Left
+              </div>
+              <div className="mt-1.5 text-[15px] font-medium tracking-[-0.015em] text-[#f4f4f5] tabular-nums">
+                {estBatteryLeft}
+              </div>
+              <div className="mt-1 font-mono text-[10px] text-[#52525b] tabular-nums">
+                {isConnected
+                  ? `${batteryPercent}%${
+                      capabilities.supportsDualConnections && dualConnections
+                        ? " · Dual ON"
+                        : ""
+                    } · ${capabilities.batteryHours[ancModeToCapability(ancMode)]}h rated`
+                  : "Reconnect to estimate"}
+              </div>
+            </div>
+
+            <div className="bg-black px-6 py-5 min-w-0">
+              <div className="font-mono text-[9.5px] uppercase tracking-[0.12em] text-[#52525b]">
+                Physical Control
+              </div>
+              <div className="mt-1.5 flex items-center gap-2 min-w-0">
+                <span className="text-[13px] text-[#a1a1aa] whitespace-nowrap">
+                  Cycle modes on headset:
+                </span>
+                <kbd className="font-mono text-[10px] px-1.5 py-0.5 border border-[#27272a] bg-[#0a0a0c] text-[#f4f4f5] whitespace-nowrap shrink-0">
+                  {ncControl?.gesture ?? "Press NC ×1"}
+                </kbd>
+              </div>
+              <div className="mt-1 font-mono text-[10px] text-[#52525b]">
+                Direct hardware toggle
+              </div>
+            </div>
           </div>
-        </div>
-
-        <div className="px-6 py-5 flex items-center justify-between gap-4">
-          <div>
-            <h3 className="text-[13px] font-medium text-[#f4f4f5]">
-              Wind Noise Reduction
-            </h3>
-            <p className="font-mono text-[10.5px] text-[#52525b] mt-0.5">
-              High-pass feedforward microphone attenuation (saved locally)
-            </p>
-          </div>
-
-          <button
-            type="button"
-            role="switch"
-            aria-checked={ambientPrefs.windReduction}
-            disabled={!isConnected}
-            onClick={() =>
-              updateAmbientPrefs({ windReduction: !ambientPrefs.windReduction })
-            }
-            className={`h-8 px-3.5 border font-mono text-[10.5px] uppercase tracking-[0.08em] transition-colors cursor-pointer disabled:opacity-35 ${
-              ambientPrefs.windReduction
-                ? "bg-[#f4f4f5] text-black border-[#f4f4f5]"
-                : "bg-black text-[#71717a] border-[#1c1c1f] hover:border-[#3f3f46]"
-            }`}
-          >
-            {ambientPrefs.windReduction ? "On" : "Off"}
-          </button>
-        </div>
-      </div>
+        </section>
+      )}
     </div>
   );
 }

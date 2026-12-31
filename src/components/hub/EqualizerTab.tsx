@@ -74,7 +74,7 @@ export function EqualizerTab() {
             keyActive={pressedKey === "⌘0"}
             disabled={!isConnected}
             className="h-8 px-3 text-[11px]"
-            onClick={() => void commitEq([...DEFAULT_EQ])}
+            onClick={() => void commitEq([...DEFAULT_EQ], "flat")}
           />
           <MacActionButton
             label={savedNotice ? "Saved" : "Save Preset"}
@@ -126,7 +126,7 @@ export function EqualizerTab() {
               key={preset.id}
               type="button"
               disabled={!isConnected || isEqUpdating}
-              onClick={() => void commitEq([...preset.bands])}
+              onClick={() => void commitEq([...preset.bands], preset.id)}
               className={`relative h-10 px-3 font-mono text-[10.5px] whitespace-nowrap transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
                 isSelected ? "text-[#f4f4f5]" : "text-[#52525b] hover:text-[#a1a1aa]"
               }`}
@@ -188,7 +188,7 @@ export function EqualizerTab() {
                   className={
                     line === 2
                       ? "h-px w-full bg-[#2e2e33]"
-                      : "h-px w-full bg-[#141417]"
+                      : "h-px w-full bg-[#1c1c1f]"
                   }
                 />
               ))}

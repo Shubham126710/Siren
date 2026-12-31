@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>NSBluetoothAlwaysUsageDescription</key>
+  <string>Siren uses Bluetooth Classic RFCOMM to read battery telemetry and control ANC and EQ settings on your paired Soundcore headphones.</string>
+  <key>NSBluetoothPeripheralUsageDescription</key>
+  <string>Siren uses Bluetooth to communicate with paired Soundcore headphones.</string>
+</dict>
+</plist>

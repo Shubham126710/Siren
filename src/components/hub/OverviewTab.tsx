@@ -3,6 +3,9 @@ import { HardwareRender } from "../HardwareRender";
 import { Keycap } from "../MacActionButton";
 import { TickBatteryMeter } from "../TickBatteryMeter";
 import { useApp } from "../../context/AppContext";
+import { isTauriRuntime } from "../../lib/audioBridge";
+import { formatListeningEstimate } from "../../lib/battery";
+import { getDeviceCapabilities } from "../../lib/deviceCapabilities";
 import { findMatchingPreset, MOCK_DEVICES } from "../../lib/presets";
 
 function formatHours(percent: number, fullHours: number): string {
@@ -21,10 +24,14 @@ function formatHours(percent: number, fullHours: number): string {
 export function OverviewTab() {
   const {
     device,
+    telemetryCodec,
+    pairedRssi,
     selectedDeviceId,
     ancMode,
     eqBands,
     allPresets,
+    charging,
+    dualConnections,
     isLoading,
     isEqBypassed,
     isAncUpdating,
@@ -50,30 +57,54 @@ export function OverviewTab() {
   const headlineBattery = device
     ? Math.round((device.batteryLeft + device.batteryRight) / 2)
     : 0;
-  const listeningEstimate = isEarbuds
-    ? formatHours(headlineBattery, 7.5)
-    : formatHours(headlineBattery, 33.8);
+  const listeningEstimate = formatListeningEstimate({
+    model: device?.model,
+    batteryPercent: headlineBattery,
+    ancMode,
+    isConnected,
+    charging,
+    dualConnections,
+  });
 
   const meterKey = `${selectedDeviceId}-${isConnected}`;
   const activePreset = findMatchingPreset(eqBands, allPresets);
+  const capabilities = getDeviceCapabilities(device?.model);
   const ancLabel =
     ancMode === "noiseCanceling"
-      ? `Cancelling · Lvl ${ambientPrefs.ancStrength}/5`
+      ? capabilities.supportsAncStrength
+        ? `Cancelling · Lvl ${ambientPrefs.ancStrength}/5`
+        : "Noise Canceling"
       : ancMode === "transparency"
         ? "Transparency"
         : "Normal · Passive";
 
+  const isTauri = isTauriRuntime();
   const deviceMeta = MOCK_DEVICES.find((item) => item.id === selectedDeviceId);
-  const rssiPercent =
-    selectedDeviceId === "space-q45"
-      ? 88
-      : selectedDeviceId === "liberty-4-nc"
-        ? 82
-        : selectedDeviceId === "q20i"
-          ? 74
-          : 68;
-  const rssiLabel =
-    deviceMeta?.signalLabel.split("·")[1]?.trim() ?? "-54 dBm";
+  const channelMatch = telemetryCodec.match(/ch\.(\d+)/i);
+  const hasRealRssi = pairedRssi !== null && pairedRssi < 0;
+  const secondMeterLabel = isTauri && !hasRealRssi ? "Link" : "Signal";
+  const secondMeterPercent = !isConnected
+    ? 0
+    : isTauri
+      ? hasRealRssi
+        ? Math.max(0, Math.min(100, Math.round((pairedRssi + 100) * 2)))
+        : 100
+      : selectedDeviceId === "space-q45"
+        ? 88
+        : selectedDeviceId === "liberty-4-nc"
+          ? 82
+          : selectedDeviceId === "q20i"
+            ? 74
+            : 68;
+  const secondMeterEstimate = !isConnected
+    ? "Offline"
+    : isTauri
+      ? hasRealRssi
+        ? `${pairedRssi} dBm`
+        : channelMatch
+          ? `RFCOMM ch.${channelMatch[1]}`
+          : "Connected"
+      : deviceMeta?.signalLabel.split("·")[1]?.trim() ?? "—";
 
   return (
     <div className="min-h-full flex flex-col bg-black">
@@ -99,7 +130,7 @@ export function OverviewTab() {
 
           <p className="mt-4 text-[13.5px] text-[#a1a1aa] tracking-[-0.01em]">
             {isEarbuds ? "Earbuds" : "Headphones"} ·{" "}
-            {isConnected ? "Connected via LDAC" : "Disconnected"}
+            {isConnected ? "Connected via AAC" : "Disconnected"}
           </p>
         </div>
 
@@ -149,9 +180,9 @@ export function OverviewTab() {
               sequenceKey={meterKey}
             />
             <TickBatteryMeter
-              label="Signal"
-              percent={isConnected ? rssiPercent : 0}
-              estimate={isConnected ? rssiLabel : "Offline"}
+              label={secondMeterLabel}
+              percent={secondMeterPercent}
+              estimate={secondMeterEstimate}
               muted={!isConnected}
               sequenceKey={meterKey}
             />
@@ -175,7 +206,17 @@ export function OverviewTab() {
               {isConnected ? listeningEstimate : "—"}
             </div>
             <p className="mt-2 font-mono text-[10px] text-[#52525b]">
-              {isConnected ? "Estimated at current ANC & codec" : "Device offline"}
+              {!isConnected
+                ? "Device offline"
+                : charging
+                  ? "Connected to power"
+                  : `Based on ${device?.model ?? "model"} · ${
+                      ancMode === "noiseCanceling"
+                        ? "ANC"
+                        : ancMode === "transparency"
+                          ? "Transparency"
+                          : "Normal"
+                    }${dualConnections ? " · Dual" : ""}`}
             </p>
           </div>
         </div>

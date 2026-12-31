@@ -23,6 +23,7 @@ export interface HeadsetTelemetry {
   deviceName: string;
   deviceModel: string;
   firmware: string;
+  dualConnections?: boolean;
 }
 
 export interface OfflinePreset {
@@ -35,8 +36,11 @@ export interface OfflinePreset {
 
 export interface OfflineProfileStore {
   activeProfile: string;
+  activePresetId?: string | null;
+  activeEqBands?: EqBands8 | null;
   selectedDeviceAddress: string;
   presets: OfflinePreset[];
+  dualConnections?: boolean;
 }
 
 const PROFILE_STORAGE_KEY = "siren:offline-profiles:v1";
@@ -44,6 +48,10 @@ const PROFILE_STORAGE_KEY = "siren:offline-profiles:v1";
 /** Detect whether we are running inside the Tauri desktop shell. */
 export function isTauriRuntime(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+}
+
+export function normalizeEqBands8(bands: readonly number[]): EqBands8 {
+  return toEqBands8(bands);
 }
 
 function toEqBands8(bands: readonly number[]): EqBands8 {
@@ -108,6 +116,7 @@ let fallbackTelemetry: HeadsetTelemetry = {
   deviceName: "Soundcore Space Q45",
   deviceModel: "A3040",
   firmware: "04.06",
+  dualConnections: true,
 };
 
 const ADDRESS_BY_PROFILE: Record<DeviceProfileId, string> = {
@@ -179,6 +188,17 @@ export async function setEqBandsBridge(bands: readonly number[]): Promise<void> 
     throw new Error("Headset is disconnected");
   }
   fallbackTelemetry = { ...fallbackTelemetry, eqBands: fixed };
+}
+
+export async function setDualConnectionsBridge(enabled: boolean): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke<void>("set_dual_connections", { enabled });
+    return;
+  }
+  if (fallbackTelemetry.linkState !== "connected") {
+    throw new Error("Headset is disconnected");
+  }
+  fallbackTelemetry = { ...fallbackTelemetry, dualConnections: enabled };
 }
 
 export async function loadOfflineProfiles(): Promise<OfflineProfileStore> {

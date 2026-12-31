@@ -1,0 +1,506 @@
+#import <Foundation/Foundation.h>
+#import <IOBluetooth/IOBluetooth.h>
+#import <pthread.h>
+#import <stdint.h>
+#import <stdio.h>
+#import <stdlib.h>
+#import <string.h>
+
+// Standard Bluetooth Classic SPP UUID (fallback only).
+static const uint8_t kSppUuidBytes[16] = {
+    0x00, 0x00, 0x11, 0x01,
+    0x00, 0x00, 0x10, 0x00,
+    0x80, 0x00, 0x00, 0x80,
+    0x5f, 0x9b, 0x34, 0xfb
+};
+
+// Anker / Soundcore proprietary RFCOMM service UUID prefix.
+// Last 2 bytes encode the model ID (e.g. Q20i A3004 = 0x30 0x04, Space Q45 A3040 = 0x30 0x40).
+static const uint8_t kSoundcoreUuidPrefix[14] = {
+    0x0c, 0xf1, 0x2d, 0x31,
+    0xfa, 0xc3, 0x45, 0x53,
+    0xbd, 0x80, 0xd6, 0x83,
+    0x2e, 0x7b
+};
+
+static BOOL bt_debug_on(void) {
+    const char *env = getenv("SIREN_BT_DEBUG");
+    if (!env) return NO;
+    return strcmp(env, "1") == 0 || strcasecmp(env, "true") == 0 || strcasecmp(env, "yes") == 0;
+}
+
+static void write_err(char *buf, size_t len, NSString *msg) {
+    if (!buf || len == 0) return;
+    const char *utf8 = (msg ?: @"Unknown IOBluetooth error").UTF8String;
+    if (!utf8) {
+        buf[0] = '\0';
+        return;
+    }
+    strncpy(buf, utf8, len - 1);
+    buf[len - 1] = '\0';
+}
+
+static BOOL name_looks_soundcore(NSString *name) {
+    if (!name) return NO;
+    NSString *lower = [name lowercaseString];
+    NSArray<NSString *> *markers = @[
+        @"soundcore", @"q20i", @"q30", @"q45", @"liberty", @"space q", @"life q", @"anker"
+    ];
+    for (NSString *marker in markers) {
+        if ([lower containsString:marker]) return YES;
+    }
+    return NO;
+}
+
+static NSString *uuid_hex(IOBluetoothSDPUUID *uuid) {
+    if (!uuid || uuid.length == 0) return @"";
+    const uint8_t *b = (const uint8_t *)uuid.bytes;
+    NSMutableString *s = [NSMutableString stringWithCapacity:uuid.length * 2];
+    for (NSUInteger i = 0; i < uuid.length; i++) {
+        [s appendFormat:@"%02x", b[i]];
+    }
+    return s;
+}
+
+static BOOL uuid_is_soundcore_vendor(IOBluetoothSDPUUID *uuid) {
+    if (!uuid || uuid.length != 16) return NO;
+    return memcmp(uuid.bytes, kSoundcoreUuidPrefix, sizeof(kSoundcoreUuidPrefix)) == 0;
+}
+
+static NSArray<IOBluetoothSDPUUID *> *service_uuids(IOBluetoothSDPServiceRecord *rec) {
+    NSMutableArray<IOBluetoothSDPUUID *> *list = [NSMutableArray array];
+    IOBluetoothSDPDataElement *el = [rec getAttributeDataElement:kBluetoothSDPAttributeIdentifierServiceClassIDList];
+    if (!el) return list;
+
+    if (el.getUUIDValue) {
+        [list addObject:el.getUUIDValue];
+    } else if (el.getArrayValue) {
+        for (IOBluetoothSDPDataElement *item in el.getArrayValue) {
+            if (item.getUUIDValue) {
+                [list addObject:item.getUUIDValue];
+            }
+        }
+    }
+    return list;
+}
+
+static void run_on_main(dispatch_block_t block) {
+    if ([NSThread isMainThread]) {
+        block();
+    } else {
+        dispatch_sync(dispatch_get_main_queue(), block);
+    }
+}
+
+@interface SirenRfcommDelegate : NSObject <IOBluetoothRFCOMMChannelDelegate>
+@property (nonatomic, strong) NSMutableData *rxBuffer;
+@property (nonatomic, strong) NSCondition *rxCond;
+@property (nonatomic, assign) BOOL closed;
+@end
+
+@implementation SirenRfcommDelegate
+
+- (instancetype)init {
+    self = [super init];
+    if (self) {
+        _rxBuffer = [[NSMutableData alloc] init];
+        _rxCond = [[NSCondition alloc] init];
+        _closed = NO;
+    }
+    return self;
+}
+
+- (void)rfcommChannelData:(IOBluetoothRFCOMMChannel *)rfcommChannel
+                     data:(void *)dataPointer
+                   length:(size_t)dataLength {
+    (void)rfcommChannel;
+    if (dataPointer && dataLength > 0) {
+        [self.rxCond lock];
+        [self.rxBuffer appendBytes:dataPointer length:dataLength];
+        [self.rxCond broadcast];
+        [self.rxCond unlock];
+    }
+}
+
+- (void)rfcommChannelClosed:(IOBluetoothRFCOMMChannel *)rfcommChannel {
+    (void)rfcommChannel;
+    [self.rxCond lock];
+    self.closed = YES;
+    [self.rxCond broadcast];
+    [self.rxCond unlock];
+}
+
+@end
+
+static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
+static IOBluetoothDevice *g_device = nil;
+static IOBluetoothRFCOMMChannel *g_channel = nil;
+static SirenRfcommDelegate *g_delegate = nil;
+
+static void close_locked(void) {
+    if (g_channel) {
+        [g_channel setDelegate:nil];
+        if ([g_channel isOpen]) {
+            [g_channel closeChannel];
+        }
+        g_channel = nil;
+    }
+    g_delegate = nil;
+    g_device = nil;
+}
+
+// Returns 0 on success, -1 on error (UTF-8 message written into err_buf).
+int32_t siren_bt_list_paired(char *out_json, size_t out_len, char *err_buf, size_t err_len) {
+    @autoreleasepool {
+        if (!out_json || out_len == 0) {
+            write_err(err_buf, err_len, @"Output buffer is null");
+            return -1;
+        }
+
+        NSArray *paired = [IOBluetoothDevice pairedDevices];
+        if (!paired) {
+            paired = @[];
+        }
+
+        NSMutableArray<NSDictionary *> *items = [NSMutableArray arrayWithCapacity:paired.count];
+        for (id obj in paired) {
+            if (![obj isKindOfClass:[IOBluetoothDevice class]]) continue;
+            IOBluetoothDevice *dev = (IOBluetoothDevice *)obj;
+            NSString *address = [dev addressString] ?: @"";
+            NSString *name = [dev name] ?: @"Unknown Bluetooth Device";
+            int rssi = [dev isConnected] ? (int)[dev rawRSSI] : -99;
+
+            [items addObject:@{
+                @"address": address,
+                @"name": name,
+                @"rssi": @(rssi),
+                @"isPaired": @YES,
+                @"isConnected": @([dev isConnected]),
+                @"isSoundcore": @(name_looks_soundcore(name))
+            }];
+        }
+
+        NSError *jsonErr = nil;
+        NSData *jsonData = [NSJSONSerialization dataWithJSONObject:items options:0 error:&jsonErr];
+        if (!jsonData || jsonErr) {
+            write_err(err_buf, err_len, jsonErr.localizedDescription ?: @"JSON serialization failed");
+            return -1;
+        }
+
+        if (jsonData.length + 1 > out_len) {
+            write_err(err_buf, err_len, @"Paired device list exceeded output buffer size");
+            return -1;
+        }
+
+        if (bt_debug_on()) {
+            NSString *preview = [[NSString alloc] initWithData:jsonData encoding:NSUTF8StringEncoding];
+            fprintf(stderr, "[siren-rfcomm] paired devices: %s\n", (preview ?: @"[]").UTF8String);
+        }
+
+        memcpy(out_json, jsonData.bytes, jsonData.length);
+        out_json[jsonData.length] = '\0';
+        return 0;
+    }
+}
+
+// Performs a full SDP query and opens the best matching RFCOMM channel:
+//   1. Soundcore proprietary UUID128 (0cf12d31-fac3-4553-bd80-d6832e7bXXXX)
+//   2. Service named "Self" with an RFCOMM channel ID
+//   3. Standard SPP UUID (00001101-0000-1000-8000-00805f9b34fb)
+//   4. Explicit preferred_channel (> 0) if provided
+static int32_t open_rfcomm_on_main(
+    const char *address,
+    uint8_t preferred_channel,
+    int32_t timeout_ms,
+    uint8_t *opened_channel,
+    char *err_buf,
+    size_t err_len
+) {
+    pthread_mutex_lock(&g_lock);
+    close_locked();
+
+    NSString *addrStr = [NSString stringWithUTF8String:address];
+    IOBluetoothDevice *device = [IOBluetoothDevice deviceWithAddressString:addrStr];
+    if (!device) {
+        pthread_mutex_unlock(&g_lock);
+        write_err(err_buf, err_len, [NSString stringWithFormat:@"Device not found for address %@", addrStr]);
+        return -1;
+    }
+
+    BOOL debug = bt_debug_on();
+    BluetoothRFCOMMChannelID vendorChannel = 0;
+    BluetoothRFCOMMChannelID selfChannel = 0;
+    BluetoothRFCOMMChannelID sppChannel = 0;
+    IOBluetoothSDPUUID *sppUuid = [IOBluetoothSDPUUID uuidWithBytes:kSppUuidBytes length:sizeof(kSppUuidBytes)];
+
+    for (int sdpPass = 0; sdpPass < 2; sdpPass++) {
+        if (sdpPass == 1) {
+            IOReturn sdpStart = [device performSDPQuery:nil];
+            if (debug) {
+                fprintf(stderr, "[siren-rfcomm] performSDPQuery(%s, nil) -> 0x%08x\n", addrStr.UTF8String, (unsigned)sdpStart);
+            }
+            if (sdpStart == kIOReturnSuccess) {
+                double waitSec = fmin(2.5, (timeout_ms > 0 ? timeout_ms : 2500) / 1000.0);
+                NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:waitSec];
+                while ([deadline timeIntervalSinceNow] > 0) {
+                    CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, true);
+                }
+            }
+        }
+
+        vendorChannel = 0;
+        selfChannel = 0;
+        sppChannel = 0;
+        for (IOBluetoothSDPServiceRecord *rec in device.services) {
+            BluetoothRFCOMMChannelID ch = 0;
+            if ([rec getRFCOMMChannelID:&ch] != kIOReturnSuccess || ch == 0) {
+                continue;
+            }
+            NSString *svcName = [rec getServiceName] ?: @"(unnamed)";
+            NSArray<IOBluetoothSDPUUID *> *uuids = service_uuids(rec);
+            if (debug && sdpPass == 0) {
+                NSMutableArray<NSString *> *hexList = [NSMutableArray array];
+                for (IOBluetoothSDPUUID *u in uuids) [hexList addObject:uuid_hex(u)];
+                fprintf(
+                    stderr,
+                    "[siren-rfcomm] SDP ch=%u name='%s' uuids=[%s]\n",
+                    (unsigned)ch,
+                    svcName.UTF8String,
+                    [hexList componentsJoinedByString:@","].UTF8String
+                );
+            }
+            for (IOBluetoothSDPUUID *u in uuids) {
+                if (vendorChannel == 0 && uuid_is_soundcore_vendor(u)) {
+                    vendorChannel = ch;
+                }
+                if (sppChannel == 0 && [u isEqualToUUID:sppUuid]) {
+                    sppChannel = ch;
+                }
+            }
+            if (selfChannel == 0 && [[svcName lowercaseString] isEqualToString:@"self"]) {
+                selfChannel = ch;
+            }
+        }
+
+        if (vendorChannel > 0 || selfChannel > 0) break;
+    }
+
+    SirenRfcommDelegate *delegate = [[SirenRfcommDelegate alloc] init];
+
+    BluetoothRFCOMMChannelID channelId = 0;
+    const char *selectedReason = "none";
+    if (vendorChannel > 0) {
+        channelId = vendorChannel;
+        selectedReason = "soundcore-vendor-uuid128";
+    } else if (selfChannel > 0) {
+        channelId = selfChannel;
+        selectedReason = "sdp-name-Self";
+    } else if (preferred_channel > 0) {
+        channelId = preferred_channel;
+        selectedReason = "preferred-channel";
+    } else if (sppChannel > 0) {
+        channelId = sppChannel;
+        selectedReason = "standard-spp-00001101";
+    }
+
+    if (channelId == 0) {
+        pthread_mutex_unlock(&g_lock);
+        write_err(
+            err_buf,
+            err_len,
+            [NSString stringWithFormat:@"No Soundcore/SPP RFCOMM service found on %@ (%lu records)",
+                addrStr,
+                (unsigned long)device.services.count]
+        );
+        return -1;
+    }
+
+    if (debug) {
+        fprintf(
+            stderr,
+            "[siren-rfcomm] opening %s ch=%u (%s) onMain=%d\n",
+            addrStr.UTF8String,
+            (unsigned)channelId,
+            selectedReason,
+            [NSThread isMainThread]
+        );
+    }
+
+    IOBluetoothRFCOMMChannel *channel = nil;
+    IOReturn openRes = kIOReturnError;
+    for (int attempt = 0; attempt < 3; attempt++) {
+        openRes = [device openRFCOMMChannelSync:&channel withChannelID:channelId delegate:delegate];
+        if (openRes == kIOReturnSuccess && channel) break;
+        if (debug) {
+            fprintf(
+                stderr,
+                "[siren-rfcomm] openRFCOMMChannelSync attempt %d failed on ch=%u (IOReturn 0x%08x)\n",
+                attempt + 1,
+                (unsigned)channelId,
+                (unsigned)openRes
+            );
+        }
+        if (attempt < 2) {
+            CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.35, true);
+        }
+    }
+
+    if (openRes != kIOReturnSuccess || !channel) {
+        pthread_mutex_unlock(&g_lock);
+        write_err(
+            err_buf,
+            err_len,
+            [NSString stringWithFormat:@"openRFCOMMChannelSync failed on %@ (channel %u [%s], IOReturn 0x%08x)",
+                addrStr,
+                (unsigned)channelId,
+                selectedReason,
+                (unsigned)openRes]
+        );
+        return -1;
+    }
+
+    g_device = device;
+    g_channel = channel;
+    g_delegate = delegate;
+    if (opened_channel) *opened_channel = channelId;
+
+    pthread_mutex_unlock(&g_lock);
+    return 0;
+}
+
+int32_t siren_bt_open_rfcomm(
+    const char *address,
+    uint8_t preferred_channel,
+    int32_t timeout_ms,
+    uint8_t *opened_channel,
+    char *err_buf,
+    size_t err_len
+) {
+    if (!address || address[0] == '\0') {
+        write_err(err_buf, err_len, @"Bluetooth address is empty");
+        return -1;
+    }
+    __block int32_t rc = -1;
+    run_on_main(^{
+        @autoreleasepool {
+            rc = open_rfcomm_on_main(address, preferred_channel, timeout_ms, opened_channel, err_buf, err_len);
+        }
+    });
+    return rc;
+}
+
+// Writes data synchronously on the main run loop respecting RFCOMM MTU.
+int32_t siren_bt_write(const uint8_t *data, size_t len, int32_t timeout_ms, char *err_buf, size_t err_len) {
+    (void)timeout_ms;
+    if (!data || len == 0) return 0;
+
+    __block int32_t rc = -1;
+    run_on_main(^{
+        @autoreleasepool {
+            pthread_mutex_lock(&g_lock);
+            if (!g_channel || ![g_channel isOpen]) {
+                pthread_mutex_unlock(&g_lock);
+                write_err(err_buf, err_len, @"RFCOMM channel is not open");
+                return;
+            }
+
+            BluetoothRFCOMMMTU mtu = [g_channel getMTU];
+            if (mtu == 0) mtu = 128;
+
+            size_t offset = 0;
+            while (offset < len) {
+                size_t remaining = len - offset;
+                UInt16 chunk = (UInt16)(remaining > mtu ? mtu : remaining);
+                IOReturn res = [g_channel writeSync:(void *)(data + offset) length:chunk];
+                if (res != kIOReturnSuccess) {
+                    pthread_mutex_unlock(&g_lock);
+                    write_err(err_buf, err_len, [NSString stringWithFormat:@"RFCOMM writeSync failed (IOReturn 0x%08x)", (unsigned)res]);
+                    return;
+                }
+                offset += chunk;
+            }
+
+            pthread_mutex_unlock(&g_lock);
+            rc = 0;
+        }
+    });
+    return rc;
+}
+
+// Reads buffered RFCOMM data. Uses NSCondition when called off the main thread
+// so delegate callbacks arriving on the AppKit main run loop wake us immediately.
+int32_t siren_bt_read(uint8_t *out_buf, size_t max_len, int32_t timeout_ms, size_t *out_read, char *err_buf, size_t err_len) {
+    @autoreleasepool {
+        if (out_read) *out_read = 0;
+        if (!out_buf || max_len == 0) {
+            write_err(err_buf, err_len, @"Read buffer is null");
+            return -1;
+        }
+
+        pthread_mutex_lock(&g_lock);
+        SirenRfcommDelegate *delegate = g_delegate;
+        IOBluetoothRFCOMMChannel *channel = g_channel;
+        pthread_mutex_unlock(&g_lock);
+
+        if (!delegate || !channel) {
+            write_err(err_buf, err_len, @"RFCOMM channel is closed");
+            return -1;
+        }
+
+        NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:(timeout_ms > 0 ? timeout_ms : 0) / 1000.0];
+        BOOL onMain = [NSThread isMainThread];
+
+        while (YES) {
+            [delegate.rxCond lock];
+            size_t available = delegate.rxBuffer.length;
+            if (available > 0) {
+                size_t take = available > max_len ? max_len : available;
+                [delegate.rxBuffer getBytes:out_buf length:take];
+                [delegate.rxBuffer replaceBytesInRange:NSMakeRange(0, take) withBytes:NULL length:0];
+                [delegate.rxCond unlock];
+                if (out_read) *out_read = take;
+                return 0;
+            }
+            if (delegate.closed) {
+                [delegate.rxCond unlock];
+                write_err(err_buf, err_len, @"RFCOMM channel closed by remote device");
+                return -1;
+            }
+            if ([deadline timeIntervalSinceNow] <= 0) {
+                [delegate.rxCond unlock];
+                return 1; // Timeout
+            }
+            if (onMain) {
+                [delegate.rxCond unlock];
+                CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.02, true);
+            } else {
+                [delegate.rxCond waitUntilDate:deadline];
+                [delegate.rxCond unlock];
+            }
+        }
+    }
+}
+
+void siren_bt_close(void) {
+    pthread_mutex_lock(&g_lock);
+    BOOL hasHandle = (g_channel != nil || g_device != nil || g_delegate != nil);
+    pthread_mutex_unlock(&g_lock);
+    if (!hasHandle) {
+        return;
+    }
+    if ([NSThread isMainThread]) {
+        @autoreleasepool {
+            pthread_mutex_lock(&g_lock);
+            close_locked();
+            pthread_mutex_unlock(&g_lock);
+        }
+    } else {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            @autoreleasepool {
+                pthread_mutex_lock(&g_lock);
+                close_locked();
+                pthread_mutex_unlock(&g_lock);
+            }
+        });
+    }
+}

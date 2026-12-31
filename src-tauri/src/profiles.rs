@@ -18,20 +18,33 @@ pub struct OfflinePreset {
     pub is_custom: bool,
 }
 
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct OfflineProfileStore {
     pub active_profile: String,
+    #[serde(default)]
+    pub active_preset_id: Option<String>,
+    #[serde(default)]
+    pub active_eq_bands: Option<[i8; EQ_BAND_COUNT]>,
     pub selected_device_address: String,
     pub presets: Vec<OfflinePreset>,
+    #[serde(default = "default_true")]
+    pub dual_connections: bool,
 }
 
 impl Default for OfflineProfileStore {
     fn default() -> Self {
         Self {
             active_profile: "Studio Reference".to_string(),
+            active_preset_id: None,
+            active_eq_bands: None,
             selected_device_address: "E8:EE:CC:30:40:02".to_string(),
             presets: Vec::new(),
+            dual_connections: true,
         }
     }
 }

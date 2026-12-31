@@ -1,5 +1,6 @@
 import { SirenLogo } from "../SirenLogo";
 import { useApp } from "../../context/AppContext";
+import { isTauriRuntime } from "../../lib/audioBridge";
 import { MOCK_DEVICES } from "../../lib/presets";
 
 export function SettingsTab() {
@@ -20,6 +21,12 @@ export function SettingsTab() {
   } = useApp();
 
   const isConnected = device?.isConnected ?? false;
+  const isTauri = isTauriRuntime();
+  const adapterDescription = isTauri
+    ? isConnected
+      ? "IOBluetooth RFCOMM · Native macOS transport"
+      : "IOBluetooth RFCOMM · Disconnected"
+    : "MockSoundcoreAdapter · 100 ms simulated latency";
 
   return (
     <div className="min-h-full bg-black divide-y divide-[#1c1c1f]">
@@ -40,7 +47,7 @@ export function SettingsTab() {
               Hardware Adapter
             </h3>
             <p className="font-mono text-[10.5px] text-[#52525b] mt-0.5">
-              MockSoundcoreAdapter · 100 ms simulated latency
+              {adapterDescription}
             </p>
           </div>
 
@@ -60,16 +67,24 @@ export function SettingsTab() {
           </button>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-px bg-[#1c1c1f] border border-[#1c1c1f]">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-px bg-[#1c1c1f] border border-[#1c1c1f]">
           {MOCK_DEVICES.map((meta) => {
             const active = meta.id === selectedDeviceId;
+            const isLiveDevice =
+              device &&
+              device.model.toUpperCase() === meta.model.toUpperCase();
+            const metaLine = isTauri
+              ? isLiveDevice && device.firmware && device.firmware !== "—"
+                ? `${meta.model} · FW ${device.firmware} · ${meta.formFactor}`
+                : `${meta.model} · ${isConnected && isLiveDevice ? "Connected" : "Not paired"} · ${meta.formFactor}`
+              : `${meta.model} · FW ${meta.firmware} · ${meta.formFactor}`;
             return (
               <button
                 key={meta.id}
                 type="button"
-                disabled={isSwitchingDevice}
+                disabled={isSwitchingDevice || (isTauri && !isLiveDevice)}
                 onClick={() => void switchDevice(meta.id)}
-                className={`p-3.5 text-left transition-colors cursor-pointer disabled:opacity-45 ${
+                className={`p-3.5 text-left transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
                   active ? "bg-[#0a0a0c]" : "bg-black hover:bg-[#050506]"
                 }`}
               >
@@ -85,7 +100,7 @@ export function SettingsTab() {
                   />
                 </div>
                 <div className="font-mono text-[10px] text-[#52525b] tabular-nums">
-                  {meta.model} · FW {meta.firmware} · {meta.formFactor}
+                  {metaLine}
                 </div>
               </button>
             );
