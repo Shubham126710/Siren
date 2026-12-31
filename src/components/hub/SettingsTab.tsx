@@ -1,7 +1,12 @@
+import { HardwareRender } from "../HardwareRender";
 import { SirenLogo } from "../SirenLogo";
 import { useApp } from "../../context/AppContext";
 import { isTauriRuntime } from "../../lib/audioBridge";
-import { formatSupportBadge, getDeviceCapabilities } from "../../lib/deviceCapabilities";
+import {
+  formatSupportBadge,
+  getDeviceCapabilities,
+  supportsMutatingControls,
+} from "../../lib/deviceCapabilities";
 import { MOCK_DEVICES } from "../../lib/presets";
 import { APP_VERSION } from "../../lib/version";
 
@@ -24,11 +29,14 @@ export function SettingsTab() {
 
   const isConnected = device?.isConnected ?? false;
   const isTauri = isTauriRuntime();
+  const activeCaps = getDeviceCapabilities(device?.model);
   const adapterDescription = isTauri
     ? isConnected
-      ? "IOBluetooth RFCOMM · Native macOS transport"
-      : "IOBluetooth RFCOMM · Disconnected"
-    : "MockSoundcoreAdapter · 100 ms simulated latency";
+      ? supportsMutatingControls(activeCaps.supportStatus)
+        ? "IOBluetooth RFCOMM · Native macOS transport"
+        : "macOS pmset · Read-only probe (no RFCOMM writes)"
+      : "Multi-vendor Bluetooth · Disconnected"
+    : "Browser Preview · simulated latency";
 
   return (
     <div className="min-h-full bg-black divide-y divide-[#1c1c1f]">
@@ -91,28 +99,38 @@ export function SettingsTab() {
                 type="button"
                 disabled={isSwitchingDevice || (isTauri && !isLiveDevice)}
                 onClick={() => void switchDevice(meta.id)}
-                className={`p-3.5 text-left transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${spanLastOdd} ${
+                className={`p-3.5 text-left flex items-center gap-3 transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${spanLastOdd} ${
                   active ? "bg-[#0a0a0c]" : "bg-black hover:bg-[#050506]"
                 }`}
               >
-                <div className="flex items-center justify-between gap-2 mb-1">
-                  <span className="text-[12.5px] font-medium text-[#f4f4f5] truncate">
-                    {meta.name.replace("Soundcore ", "")}
-                  </span>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <span className="px-1.5 py-0.5 border border-[#27272a] bg-[#070708] font-mono text-[8.5px] uppercase tracking-[0.1em] text-[#a1a1aa]">
-                      {formatSupportBadge(caps.supportStatus)}
-                    </span>
-                    <span
-                      className="w-1.5 h-1.5"
-                      style={{
-                        backgroundColor: active ? "#f4f4f5" : "#27272a",
-                      }}
-                    />
-                  </div>
+                <div className="w-11 h-11 shrink-0 border border-[#1c1c1f] bg-black p-1 overflow-hidden">
+                  <HardwareRender
+                    deviceId={meta.id}
+                    name={meta.name}
+                    formFactor={meta.formFactor}
+                    className="w-full h-full"
+                  />
                 </div>
-                <div className="font-mono text-[10px] text-[#52525b] tabular-nums">
-                  {metaLine}
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <span className="text-[12.5px] font-medium text-[#f4f4f5] truncate">
+                      {meta.name.replace(/^soundcore\s+/i, "")}
+                    </span>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="px-1.5 py-0.5 border border-[#27272a] bg-[#070708] font-mono text-[8.5px] uppercase tracking-[0.1em] text-[#a1a1aa]">
+                        {formatSupportBadge(caps.supportStatus)}
+                      </span>
+                      <span
+                        className="w-1.5 h-1.5"
+                        style={{
+                          backgroundColor: active ? "#f4f4f5" : "#27272a",
+                        }}
+                      />
+                    </div>
+                  </div>
+                  <div className="font-mono text-[10px] text-[#52525b] tabular-nums">
+                    {metaLine}
+                  </div>
                 </div>
               </button>
             );

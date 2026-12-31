@@ -154,7 +154,136 @@ pub struct SoundcoreState {
 impl SoundcoreState {
     pub fn new() -> Self {
         Self {
-            transport: Arc::new(Mutex::new(create_default_transport())),
+            transport: Arc::new(Mutex::new(Box::new(MultiVendorTransport::new()))),
+        }
+    }
+}
+
+/// Routes `HeadsetTransport` calls to the vendor driver matching the target
+/// Bluetooth address so read-only devices (e.g. `realme Buds T310`) never open
+/// a Soundcore RFCOMM `ch.10` session.
+pub struct MultiVendorTransport {
+    soundcore: Box<dyn HeadsetTransport>,
+    realme: realme::RealmeDriver,
+    generic: generic_bt::GenericBtDriver,
+    active_vendor: VendorKind,
+}
+
+impl MultiVendorTransport {
+    pub fn new() -> Self {
+        Self {
+            soundcore: create_default_transport(),
+            realme: realme::RealmeDriver::new(),
+            generic: generic_bt::GenericBtDriver::new(),
+            active_vendor: VendorKind::Soundcore,
+        }
+    }
+
+    fn disconnect_active(&mut self) {
+        let _ = match self.active_vendor {
+            VendorKind::Soundcore => self.soundcore.disconnect_headset(),
+            VendorKind::Realme => self.realme.disconnect_headset(),
+            VendorKind::GenericBt => self.generic.disconnect_headset(),
+        };
+    }
+}
+
+impl HeadsetTransport for MultiVendorTransport {
+    fn list_paired_audio_devices(&self) -> Result<Vec<PairedAudioDevice>, String> {
+        self.soundcore.list_paired_audio_devices()
+    }
+
+    fn connect_headset(&mut self, address: &str) -> Result<HeadsetTelemetry, String> {
+        let trimmed = address.trim();
+        if trimmed.is_empty() {
+            return Err("Bluetooth MAC address is required".to_string());
+        }
+        let target_norm = normalize_mac_address(trimmed);
+        let matched = self
+            .soundcore
+            .list_paired_audio_devices()
+            .ok()
+            .and_then(|list| {
+                list.into_iter()
+                    .find(|d| normalize_mac_address(&d.address) == target_norm)
+            });
+
+        let (name, model, vendor) = match matched {
+            Some(dev) => (dev.name, dev.model, dev.vendor),
+            None => {
+                let v = detect_vendor("", trimmed, &[]);
+                let inferred = match v {
+                    VendorKind::Realme => "T310".to_string(),
+                    VendorKind::Soundcore => "BT".to_string(),
+                    VendorKind::GenericBt => "BT".to_string(),
+                };
+                (String::new(), inferred, v)
+            }
+        };
+
+        if self.active_vendor != vendor {
+            self.disconnect_active();
+            self.active_vendor = vendor;
+        }
+
+        match vendor {
+            VendorKind::Soundcore => self.soundcore.connect_headset(trimmed),
+            VendorKind::Realme => {
+                self.realme.configure(&name, trimmed, &model);
+                self.realme.connect_headset(trimmed)
+            }
+            VendorKind::GenericBt => {
+                self.generic.configure(&name, trimmed, &model);
+                self.generic.connect_headset(trimmed)
+            }
+        }
+    }
+
+    fn disconnect_headset(&mut self) -> Result<(), String> {
+        match self.active_vendor {
+            VendorKind::Soundcore => self.soundcore.disconnect_headset(),
+            VendorKind::Realme => self.realme.disconnect_headset(),
+            VendorKind::GenericBt => self.generic.disconnect_headset(),
+        }
+    }
+
+    fn get_headset_telemetry(&self) -> Result<HeadsetTelemetry, String> {
+        match self.active_vendor {
+            VendorKind::Soundcore => self.soundcore.get_headset_telemetry(),
+            VendorKind::Realme => self.realme.get_headset_telemetry(),
+            VendorKind::GenericBt => self.generic.get_headset_telemetry(),
+        }
+    }
+
+    fn set_anc_mode(&mut self, mode: &str) -> Result<(), String> {
+        match self.active_vendor {
+            VendorKind::Soundcore => self.soundcore.set_anc_mode(mode),
+            VendorKind::Realme => self.realme.set_anc_mode(mode),
+            VendorKind::GenericBt => self.generic.set_anc_mode(mode),
+        }
+    }
+
+    fn set_eq_bands(&mut self, bands: [i8; EQ_BAND_COUNT]) -> Result<(), String> {
+        match self.active_vendor {
+            VendorKind::Soundcore => self.soundcore.set_eq_bands(bands),
+            VendorKind::Realme => self.realme.set_eq_bands(bands),
+            VendorKind::GenericBt => self.generic.set_eq_bands(bands),
+        }
+    }
+
+    fn set_dual_connections(&mut self, enabled: bool) -> Result<(), String> {
+        match self.active_vendor {
+            VendorKind::Soundcore => self.soundcore.set_dual_connections(enabled),
+            VendorKind::Realme => self.realme.set_dual_connections(enabled),
+            VendorKind::GenericBt => self.generic.set_dual_connections(enabled),
+        }
+    }
+
+    fn refresh_multipoint(&mut self) -> Result<SecondaryDeviceStatus, String> {
+        match self.active_vendor {
+            VendorKind::Soundcore => self.soundcore.refresh_multipoint(),
+            VendorKind::Realme => self.realme.refresh_multipoint(),
+            VendorKind::GenericBt => self.generic.refresh_multipoint(),
         }
     }
 }
@@ -551,7 +680,9 @@ fn read_local_mac_address() -> Option<[u8; 6]> {
 #[allow(dead_code)]
 fn infer_soundcore_model(name: &str) -> String {
     let lower = name.to_lowercase();
-    if lower.contains("q20i") {
+    if lower.contains("t310") {
+        "T310".to_string()
+    } else if lower.contains("q20i") {
         "A3004".to_string()
     } else if lower.contains("q45") {
         "A3040".to_string()

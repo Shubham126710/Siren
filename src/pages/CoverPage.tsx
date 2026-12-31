@@ -8,12 +8,15 @@ import { SirenLogo } from "../components/SirenLogo";
 import { useApp } from "../context/AppContext";
 import { getStageById, SIREN_STAGES } from "../data/sirenStages";
 import { ambientAudio } from "../lib/ambientAudio";
+import { getDeviceCapabilities } from "../lib/deviceCapabilities";
 import { APP_VERSION } from "../lib/version";
 
 export function CoverPage() {
   const {
     navigate,
     continueAsGuest,
+    device,
+    selectedDeviceId,
     activeStageId,
     setActiveStageId,
     showParticleStage,
@@ -25,6 +28,22 @@ export function CoverPage() {
     pressedKey,
     flashKey,
   } = useApp();
+
+  const activeCaps = getDeviceCapabilities(
+    device?.model ?? (selectedDeviceId === "realme-t310" ? "T310" : undefined),
+  );
+  const vendorLabel =
+    activeCaps.vendorLabel !== "MULTI-VENDOR AUDIO"
+      ? activeCaps.vendorLabel
+      : selectedDeviceId === "realme-t310"
+        ? "REALME"
+        : device === null
+          ? "MULTI-VENDOR AUDIO"
+          : "MULTI-VENDOR AUDIO";
+  const heroSubtitle =
+    vendorLabel === "SOUNDCORE"
+      ? "Precision acoustic control for desktop."
+      : "Multi-vendor audio hub for desktop.";
 
   const stage = getStageById(activeStageId);
   const stageIndex = SIREN_STAGES.findIndex((item) => item.id === stage.id);
@@ -214,10 +233,10 @@ export function CoverPage() {
 
         <div className="relative z-20 w-full max-w-[680px] shrink-0 px-6 pb-8 pt-3 flex flex-col items-center text-center">
           <p className="text-[14.5px] font-normal text-[#d4d4d8] tracking-[-0.01em] leading-snug">
-            Precision acoustic control for desktop.
+            {heroSubtitle}
           </p>
           <p className="mt-2 font-mono text-[10.5px] uppercase tracking-[0.16em] text-[#8f8f96] tabular-nums">
-            MACOS · SOUNDCORE · V{APP_VERSION.toUpperCase()}
+            MACOS · {vendorLabel} · V{APP_VERSION.toUpperCase()}
           </p>
 
           <div className="mt-6 flex flex-wrap items-center justify-center gap-3">

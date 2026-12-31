@@ -12,6 +12,7 @@ import { Sidebar } from "../components/Sidebar";
 import { SirenLogo } from "../components/SirenLogo";
 import { useApp } from "../context/AppContext";
 import { formatListeningEstimate } from "../lib/battery";
+import { getDeviceCapabilities, supportsMutatingControls } from "../lib/deviceCapabilities";
 import type { HubTab } from "../types/audio";
 
 const TAB_META: Record<HubTab, { index: string; label: string }> = {
@@ -46,6 +47,14 @@ export function HubPage() {
   const meta = TAB_META[activeTab];
   const collapsed = preferences.sidebarCollapsed;
   const isConnected = device?.isConnected ?? false;
+  const activeCaps = getDeviceCapabilities(device?.model);
+  const canMutate = supportsMutatingControls(activeCaps.supportStatus);
+  const fwDisplay =
+    device?.firmware && device.firmware !== "—" ? device.firmware : "—";
+  const codecDisplay =
+    telemetryCodec && !telemetryCodec.toLowerCase().includes("idle")
+      ? telemetryCodec.split("·")[0]?.trim() || "Not reported"
+      : "Not reported";
   const batteryPercent = device
     ? Math.round((device.batteryLeft + device.batteryRight) / 2)
     : null;
@@ -250,21 +259,28 @@ export function HubPage() {
           />
           <span className="truncate">
             {isConnected
-              ? `${
-                  telemetryCodec.split("·")[0]?.trim() || "BT"
-                } · ${device?.model ?? "—"} · FW ${device?.firmware ?? "—"}${
-                  isEqBypassed ? " · BYPASSED" : ""
+              ? `${codecDisplay} · ${device?.model ?? "—"} · FW ${fwDisplay}${
+                  canMutate && isEqBypassed ? " · BYPASSED" : ""
                 }`
-              : `OFFLINE · ${device?.model ?? "—"} · FW ${device?.firmware ?? "—"}`}
+              : `OFFLINE · ${device?.model ?? "—"} · FW ${fwDisplay}`}
           </span>
         </div>
 
         <div className="hidden sm:flex items-center gap-3 text-[#52525b] shrink-0">
           <span>⌘K Commands</span>
-          <span className="text-[#27272a]">·</span>
-          <span>⌘⇧A ANC</span>
-          <span className="text-[#27272a]">·</span>
-          <span>⌘B Bypass</span>
+          {canMutate ? (
+            <>
+              <span className="text-[#27272a]">·</span>
+              <span>⌘⇧A ANC</span>
+              <span className="text-[#27272a]">·</span>
+              <span>⌘B Bypass</span>
+            </>
+          ) : (
+            <>
+              <span className="text-[#27272a]">·</span>
+              <span>Read-only</span>
+            </>
+          )}
         </div>
       </footer>
 

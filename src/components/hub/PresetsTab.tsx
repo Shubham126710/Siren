@@ -17,9 +17,10 @@ export function PresetsTab() {
   } = useApp();
 
   const isConnected = device?.isConnected ?? false;
-  const canWriteEq =
-    isConnected && supportsMutatingControls(getDeviceCapabilities(device?.model).supportStatus);
-  const activePreset = findMatchingPreset(eqBands, allPresets);
+  const caps = getDeviceCapabilities(device?.model);
+  const canMutate = supportsMutatingControls(caps.supportStatus);
+  const canWriteEq = isConnected && canMutate;
+  const activePreset = canMutate ? findMatchingPreset(eqBands, allPresets) : null;
 
   const [showCreator, setShowCreator] = useState(false);
   const [name, setName] = useState("");
@@ -170,7 +171,7 @@ export function PresetsTab() {
                       : "border-[#1c1c1f] text-[#a1a1aa] hover:border-[#f4f4f5] hover:text-[#f4f4f5] disabled:opacity-40"
                   }`}
                 >
-                  {isActive ? "Applied" : "Apply"}
+                  {isActive ? "Applied" : canMutate ? "Apply" : "Read-only"}
                 </button>
 
                 <button

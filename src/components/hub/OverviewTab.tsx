@@ -5,7 +5,11 @@ import { TickBatteryMeter } from "../TickBatteryMeter";
 import { useApp } from "../../context/AppContext";
 import { isTauriRuntime } from "../../lib/audioBridge";
 import { formatListeningEstimate } from "../../lib/battery";
-import { getDeviceCapabilities } from "../../lib/deviceCapabilities";
+import {
+  formatSupportBadge,
+  getDeviceCapabilities,
+  supportsMutatingControls,
+} from "../../lib/deviceCapabilities";
 import { findMatchingPreset, MOCK_DEVICES } from "../../lib/presets";
 
 function formatHours(percent: number, fullHours: number): string {
@@ -52,8 +56,10 @@ export function OverviewTab() {
   }
 
   const isConnected = device?.isConnected ?? false;
-  const isEarbuds = device?.batteryCase !== null && device?.batteryCase !== undefined;
-  const formFactor = isEarbuds ? "Earbuds" : "Over-Ear";
+  const hasPerBudBattery =
+    device?.batteryCase !== null && device?.batteryCase !== undefined;
+  const deviceMeta = MOCK_DEVICES.find((item) => item.id === selectedDeviceId);
+  const formFactor = deviceMeta?.formFactor ?? (hasPerBudBattery ? "Earbuds" : "Over-Ear");
   const headlineBattery = device
     ? Math.round((device.batteryLeft + device.batteryRight) / 2)
     : 0;
@@ -71,6 +77,11 @@ export function OverviewTab() {
   const meterKey = `${selectedDeviceId}-${isConnected}`;
   const activePreset = findMatchingPreset(eqBands, allPresets);
   const capabilities = getDeviceCapabilities(device?.model);
+  const canMutate = supportsMutatingControls(capabilities.supportStatus);
+  const supportBadge =
+    capabilities.supportStatus !== "verified"
+      ? formatSupportBadge(capabilities.supportStatus)
+      : null;
   const ancLabel =
     ancMode === "noiseCanceling"
       ? capabilities.supportsAncStrength
@@ -81,7 +92,6 @@ export function OverviewTab() {
         : "Normal · Passive";
 
   const isTauri = isTauriRuntime();
-  const deviceMeta = MOCK_DEVICES.find((item) => item.id === selectedDeviceId);
   const channelMatch = telemetryCodec.match(/ch\.(\d+)/i);
   const liveCodecPrefix = telemetryCodec.split("·")[0]?.trim() || "";
   const connectionLine = !isConnected
@@ -89,7 +99,7 @@ export function OverviewTab() {
     : isTauri
       ? liveCodecPrefix && !liveCodecPrefix.toLowerCase().includes("idle")
         ? `Connected via ${liveCodecPrefix}`
-        : "Connected"
+        : "Connected · Codec not reported"
       : "Browser Preview";
   const hasRealRssi = pairedRssi !== null && pairedRssi < 0;
   const secondMeterLabel = isTauri && !hasRealRssi ? "Link" : "Signal";
@@ -121,12 +131,17 @@ export function OverviewTab() {
       {/* Monumental Typography Hero + Studio Hardware Render */}
       <section className="grid grid-cols-12 items-center border-b border-[#1c1c1f] px-8 py-7 min-h-[290px] min-w-0">
         <div className="col-span-6 min-w-0 flex flex-col justify-center">
-          <div className="font-mono text-[10.5px] uppercase tracking-[0.12em] text-[#71717a] mb-3 inline-flex items-center gap-2">
+          <div className="font-mono text-[10.5px] uppercase tracking-[0.12em] text-[#71717a] mb-3 inline-flex items-center gap-2 flex-wrap">
             <span
               className="w-1.5 h-1.5"
               style={{ backgroundColor: isConnected ? "#f4f4f5" : "#3f3f46" }}
             />
             <span>{device?.name ?? "No Device"}</span>
+            {supportBadge && (
+              <span className="px-1.5 py-0.5 border border-[#27272a] bg-[#0a0a0c] text-[9px] tracking-[0.1em] text-[#a1a1aa]">
+                {supportBadge}
+              </span>
+            )}
           </div>
 
           <div className="flex items-end gap-3 flex-wrap">
@@ -135,8 +150,14 @@ export function OverviewTab() {
                 isConnected ? "text-[#f4f4f5]" : "text-[#52525b]"
               }`}
             >
-              {headlineBattery}
-              <span className="text-[44px] text-[#71717a] ml-1 font-light">%</span>
+              {isConnected ? (
+                <>
+                  {headlineBattery}
+                  <span className="text-[44px] text-[#71717a] ml-1 font-light">%</span>
+                </>
+              ) : (
+                "—"
+              )}
             </div>
 
             {isLowBattery && (
@@ -147,7 +168,7 @@ export function OverviewTab() {
           </div>
 
           <p className="mt-4 text-[13.5px] text-[#a1a1aa] tracking-[-0.01em]">
-            {isEarbuds ? "Earbuds" : "Headphones"} · {connectionLine}
+            {formFactor === "Earbuds" ? "Earbuds" : "Headphones"} · {connectionLine}
           </p>
         </div>
 
@@ -163,7 +184,7 @@ export function OverviewTab() {
 
       {/* Segmented Precision Battery Meter (sharp 2px vertical ticks) */}
       <section className="px-8 py-3 border-b border-[#1c1c1f] divide-y divide-[#141417]">
-        {isEarbuds ? (
+        {hasPerBudBattery ? (
           <>
             <TickBatteryMeter
               label="Left Bud"
@@ -244,7 +265,7 @@ export function OverviewTab() {
         {/* Cell 2: Noise Mode + [⌘⇧A] */}
         <button
           type="button"
-          disabled={!isConnected || isAncUpdating}
+          disabled={!isConnected || !canMutate || isAncUpdating}
           onClick={() => void cycleAncMode()}
           className="px-8 py-6 flex flex-col justify-between text-left bg-black hover:bg-[#050506] transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
         >
@@ -252,14 +273,24 @@ export function OverviewTab() {
             <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#71717a]">
               Noise Mode
             </span>
-            <Keycap active={pressedKey === "⌘⇧A"}>⌘⇧A</Keycap>
+            {canMutate ? (
+              <Keycap active={pressedKey === "⌘⇧A"}>⌘⇧A</Keycap>
+            ) : (
+              <span className="font-mono text-[9px] uppercase tracking-[0.1em] text-[#52525b]">
+                Read-only
+              </span>
+            )}
           </div>
           <div className="mt-4">
             <div className="text-[20px] font-normal tracking-[-0.02em] text-[#f4f4f5]">
-              {ancLabel}
+              {!isConnected ? "—" : canMutate ? ancLabel : "Not reported"}
             </div>
             <p className="mt-2 font-mono text-[10px] text-[#52525b]">
-              {isAncUpdating ? "Updating…" : "Click or press ⌘⇧A to cycle"}
+              {!canMutate
+                ? "Probe only · writes disabled"
+                : isAncUpdating
+                  ? "Updating…"
+                  : "Click or press ⌘⇧A to cycle"}
             </p>
           </div>
         </button>
@@ -275,27 +306,29 @@ export function OverviewTab() {
               Active EQ Profile
             </span>
             <span className="font-mono text-[10px] text-[#52525b]">
-              {isEqBypassed ? "BYPASSED" : "EDIT →"}
+              {!canMutate ? "READ-ONLY" : isEqBypassed ? "BYPASSED" : "EDIT →"}
             </span>
           </div>
 
           <div className="mt-3 w-full">
             <div className="text-[16px] font-normal tracking-[-0.015em] text-[#f4f4f5] mb-2">
-              {isEqBypassed
-                ? "Bypassed (Flat)"
-                : activePreset
-                  ? activePreset.label
-                  : "Custom"}
+              {!canMutate
+                ? "Not reported"
+                : isEqBypassed
+                  ? "Bypassed (Flat)"
+                  : activePreset
+                    ? activePreset.label
+                    : "Custom"}
             </div>
             <div className="h-10 w-full border-t border-b border-[#1c1c1f]">
               <EqCurveSvg
-                bands={eqBands}
+                bands={canMutate ? eqBands : [0, 0, 0, 0, 0, 0, 0, 0]}
                 width={260}
                 height={38}
                 paddingX={6}
                 paddingY={6}
                 showNodes={false}
-                muted={!isConnected || isEqBypassed}
+                muted={!isConnected || isEqBypassed || !canMutate}
                 strokeWidth={1.35}
               />
             </div>

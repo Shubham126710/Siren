@@ -10,6 +10,7 @@ import {
   Waves,
 } from "lucide-react";
 import { useApp } from "../context/AppContext";
+import { getDeviceCapabilities } from "../lib/deviceCapabilities";
 import type { HubTab } from "../types/audio";
 
 const NAV_ITEMS: readonly {
@@ -29,10 +30,12 @@ const NAV_ITEMS: readonly {
 
 function shortCode(name?: string): string {
   if (!name) return "—";
-  if (name.includes("Q45")) return "Q45";
-  if (name.includes("Q30")) return "Q30";
-  if (name.includes("Q20")) return "Q20";
-  if (name.includes("Liberty")) return "L4N";
+  const lower = name.toLowerCase();
+  if (lower.includes("t310")) return "T310";
+  if (lower.includes("q45")) return "Q45";
+  if (lower.includes("q30")) return "Q30";
+  if (lower.includes("q20")) return "Q20";
+  if (lower.includes("liberty")) return "L4N";
   return name.slice(0, 3).toUpperCase();
 }
 
@@ -49,9 +52,12 @@ export function Sidebar() {
 
   const collapsed = preferences.sidebarCollapsed;
   const isConnected = device?.isConnected ?? false;
-  const batteryAvg = device
-    ? Math.round((device.batteryLeft + device.batteryRight) / 2)
-    : null;
+  const caps = getDeviceCapabilities(device?.model);
+  const isProbeOnly = caps.supportStatus === "probe_only";
+  const batteryAvg =
+    device && isConnected
+      ? Math.round((device.batteryLeft + device.batteryRight) / 2)
+      : null;
 
   return (
     <aside
@@ -93,10 +99,14 @@ export function Sidebar() {
             />
             <div className="min-w-0 flex-1">
               <div className="text-[12.5px] font-medium text-[#f4f4f5] truncate leading-tight">
-                {device?.name.replace("Soundcore ", "") ?? "No Device"}
+                {device?.name.replace(/^soundcore\s+/i, "") ?? "No Device"}
               </div>
-              <div className="font-mono text-[9.5px] uppercase tracking-[0.08em] text-[#52525b] mt-0.5">
-                {isConnected ? "Connected" : "Offline"}
+              <div className="font-mono text-[9.5px] uppercase tracking-[0.08em] text-[#52525b] mt-0.5 truncate">
+                {isConnected
+                  ? isProbeOnly
+                    ? "Connected · Probe"
+                    : "Connected"
+                  : "Offline"}
               </div>
             </div>
           </>

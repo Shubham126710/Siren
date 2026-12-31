@@ -26,6 +26,10 @@ import {
   type HeadsetTelemetry,
   type SecondaryDeviceStatus,
 } from "../lib/audioBridge";
+import {
+  getDeviceCapabilities,
+  supportsMutatingControls,
+} from "../lib/deviceCapabilities";
 import { BUILTIN_PRESETS, findMatchingPreset } from "../lib/presets";
 import { APP_VERSION } from "../lib/version";
 import {
@@ -215,6 +219,86 @@ function inferProfileId(name: string, model: string): DeviceProfileId {
   return "space-q45";
 }
 
+function isRealmePaired(d: { name: string; model: string; vendor?: string }): boolean {
+  const hay = `${d.name} ${d.model}`.toLowerCase();
+  return d.vendor === "realme" || hay.includes("realme") || hay.includes("t310");
+}
+
+function isLikelyAudioName(name: string): boolean {
+  const lower = name.toLowerCase();
+  return [
+    "buds",
+    "pods",
+    "headphone",
+    "headset",
+    "earbud",
+    "earphone",
+    "soundcore",
+    "realme",
+    "anker",
+    "sony",
+    "wh-",
+    "wf-",
+    "bose",
+    "jbl",
+    "beats",
+    "sennheiser",
+    "marshall",
+    "oneplus",
+    "oppo",
+    "nothing",
+    "audio",
+  ].some((marker) => lower.includes(marker));
+}
+
+function normalizeAddr(addr: string | null | undefined): string {
+  return (addr ?? "").replace(/[^a-fA-F0-9]/g, "").toLowerCase();
+}
+
+/**
+ * Pick the best paired headset on launch or reconnect:
+ * always prefer an actively connected OS headset (including `realme Buds T310`)
+ * over a previously persisted offline `soundcore Q20i`.
+ */
+function pickPreferredPairedDevice<
+  T extends {
+    address: string;
+    name: string;
+    model: string;
+    isConnected: boolean;
+    isSoundcore: boolean;
+    vendor?: string;
+  },
+>(paired: readonly T[], preferredAddress?: string | null): T | undefined {
+  const connectedSoundcore = paired.find(
+    (d) => d.isConnected && (d.isSoundcore || d.vendor === "soundcore"),
+  );
+  if (connectedSoundcore) return connectedSoundcore;
+
+  const connectedRealme = paired.find((d) => d.isConnected && isRealmePaired(d));
+  if (connectedRealme) return connectedRealme;
+
+  const connectedAudio = paired.find(
+    (d) => d.isConnected && isLikelyAudioName(d.name),
+  );
+  if (connectedAudio) return connectedAudio;
+
+  if (preferredAddress) {
+    const norm = normalizeAddr(preferredAddress);
+    const matchingConnected = paired.find(
+      (d) => d.isConnected && normalizeAddr(d.address) === norm,
+    );
+    if (matchingConnected) return matchingConnected;
+  }
+
+  const offlineSoundcore = paired.find(
+    (d) => d.isSoundcore || d.vendor === "soundcore",
+  );
+  if (offlineSoundcore) return offlineSoundcore;
+
+  return paired.find((d) => isRealmePaired(d));
+}
+
 function telemetryToDeviceInfo(t: HeadsetTelemetry): DeviceInfo {
   return {
     name: t.deviceName,
@@ -293,7 +377,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [isEqUpdating, setIsEqUpdating] = useState(false);
   const [isConnUpdating, setIsConnUpdating] = useState(false);
   const [isSwitchingDevice, setIsSwitchingDevice] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setErrorState] = useState<string | null>(null);
+  const [errorDeviceAddress, setErrorDeviceAddress] = useState<string | null>(null);
   const [runLog, setRunLog] = useState<TraceEntry[]>([]);
 
   const [showParticleStage, setShowParticleStage] = useState(true);
@@ -313,6 +398,25 @@ export function AppProvider({ children }: { children: ReactNode }) {
         ? [...initial.lastEqBands]
         : [...DEFAULT_EQ],
   });
+
+  const setError = useCallback((message: string | null, deviceAddr?: string | null) => {
+    setErrorState(message);
+    if (message === null) {
+      setErrorDeviceAddress(null);
+    } else if (deviceAddr !== undefined) {
+      setErrorDeviceAddress(deviceAddr);
+    } else {
+      setErrorDeviceAddress(activeAddressRef.current);
+    }
+  }, []);
+
+  const visibleError = useMemo(() => {
+    if (!error) return null;
+    if (!errorDeviceAddress || !activeAddressRef.current) return error;
+    return normalizeAddr(errorDeviceAddress) === normalizeAddr(activeAddressRef.current)
+      ? error
+      : null;
+  }, [error, errorDeviceAddress, device?.model, selectedDeviceId]);
 
   const flashKey = useCallback((key: string) => {
     setPressedKey(key);
@@ -419,11 +523,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (isTauriRuntime()) {
         try {
           const paired = await listPairedAudioDevices();
-          const match = paired.find(
-            (d) =>
-              d.isSoundcore &&
-              (d.address === activeAddressRef.current || d.isConnected),
-          );
+          const activeNorm = normalizeAddr(activeAddressRef.current);
+          const match =
+            (activeNorm
+              ? paired.find((d) => normalizeAddr(d.address) === activeNorm)
+              : undefined) ??
+            pickPreferredPairedDevice(paired, activeAddressRef.current);
           setPairedRssi(match && isValidRssi(match.rssi) ? match.rssi : null);
         } catch {
           // Non-fatal
@@ -490,14 +595,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
         }
 
         if (isTauriRuntime()) {
-          // Discover real paired Soundcore hardware via macOS IOBluetooth first —
-          // never silently overwrite a real headset with hardcoded mock Space Q45 data.
+          // Prefer any actively connected OS headset (e.g. realme Buds T310) before
+          // falling back to an offline persisted Soundcore Q20i.
           const paired = await listPairedAudioDevices();
-          const preferred =
-            paired.find((d) => d.isSoundcore && d.isConnected) ??
-            paired.find((d) => d.isSoundcore);
+          const preferred = pickPreferredPairedDevice(paired);
 
           if (preferred) {
+            setError(null);
             activeAddressRef.current = preferred.address;
             setPairedRssi(isValidRssi(preferred.rssi) ? preferred.rssi : null);
             const inferredId = inferProfileId(preferred.name, preferred.model);
@@ -513,6 +617,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
             });
             try {
               const telemetry = await connectHeadset(preferred.address);
+              setError(null);
               setDevice(telemetryToDeviceInfo(telemetry));
               setTelemetryCodec(telemetry.codec);
               setAncMode(telemetry.ancMode);
@@ -530,13 +635,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
                 telemetry.eqBands,
                 knownPresets,
               );
+              const caps = getDeviceCapabilities(telemetry.deviceModel);
               pushTrace(
                 "connect_headset",
                 `${telemetry.deviceName} (${telemetry.codec})`,
                 0,
                 "ok",
               );
-              if (eqResolution.usedSaved && telemetry.linkState === "connected") {
+              if (
+                eqResolution.usedSaved &&
+                telemetry.linkState === "connected" &&
+                supportsMutatingControls(caps.supportStatus)
+              ) {
                 try {
                   await setEqBandsBridge(eqResolution.bands);
                   pushTrace(
@@ -553,7 +663,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
               return;
             } catch (err) {
               const message = formatError(err);
-              setError(message);
+              setError(message, preferred.address);
               pushTrace("connect_headset", message, 0, "error");
               setIsLoading(false);
               return;
@@ -803,10 +913,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         let targetAddress = activeAddressRef.current ?? addressForProfile(selectedDeviceId);
         if (isTauriRuntime()) {
           const paired = await listPairedAudioDevices();
-          const match =
-            paired.find((d) => d.isSoundcore && d.address === activeAddressRef.current) ??
-            paired.find((d) => d.isSoundcore && d.isConnected) ??
-            paired.find((d) => d.isSoundcore);
+          const match = pickPreferredPairedDevice(paired, activeAddressRef.current);
           if (match) {
             targetAddress = match.address;
             activeAddressRef.current = match.address;
@@ -815,6 +922,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           }
         }
         const telemetry = await connectHeadset(targetAddress);
+        setError(null);
         setDevice(telemetryToDeviceInfo(telemetry));
         setTelemetryCodec(telemetry.codec);
         setAncMode(telemetry.ancMode);
@@ -832,7 +940,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
           telemetry.eqBands,
           [...BUILTIN_PRESETS, ...customPresets],
         );
-        if (eqResolution.usedSaved && telemetry.linkState === "connected") {
+        const caps = getDeviceCapabilities(telemetry.deviceModel);
+        if (
+          eqResolution.usedSaved &&
+          telemetry.linkState === "connected" &&
+          supportsMutatingControls(caps.supportStatus)
+        ) {
           try {
             await setEqBandsBridge(eqResolution.bands);
           } catch {
@@ -843,24 +956,24 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }
     } catch (err) {
       const message = formatError(err);
-      setError(message);
+      setError(message, activeAddressRef.current);
       pushTrace("toggle_connection", message, performance.now() - t0, "error");
     } finally {
       setIsConnUpdating(false);
     }
-  }, [applyTelemetryEqSafely, customPresets, device?.isConnected, pushTrace, selectedDeviceId]);
+  }, [applyTelemetryEqSafely, customPresets, device?.isConnected, pushTrace, selectedDeviceId, setError]);
 
   const switchDevice = useCallback(
     async (deviceId: DeviceProfileId) => {
       setIsSwitchingDevice(true);
       setError(null);
       const t0 = performance.now();
+      let targetAddress = addressForProfile(deviceId);
       try {
-        let targetAddress = addressForProfile(deviceId);
         if (isTauriRuntime()) {
           const paired = await listPairedAudioDevices();
           const match = paired.find(
-            (d) => d.isSoundcore && inferProfileId(d.name, d.model) === deviceId,
+            (d) => inferProfileId(d.name, d.model) === deviceId,
           );
           if (match) {
             targetAddress = match.address;
@@ -869,6 +982,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           }
         }
         const telemetry = await connectHeadset(targetAddress);
+        setError(null);
         setSelectedDeviceId(deviceId);
         setDevice(telemetryToDeviceInfo(telemetry));
         setTelemetryCodec(telemetry.codec);
@@ -890,13 +1004,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
         pushTrace("connect_headset", telemetry.deviceModel, performance.now() - t0, "ok");
       } catch (err) {
         const message = formatError(err);
-        setError(message);
+        setSelectedDeviceId(deviceId);
+        activeAddressRef.current = targetAddress;
+        setDevice((prev) =>
+          prev
+            ? { ...prev, isConnected: false }
+            : prev,
+        );
+        setError(message, targetAddress);
         pushTrace("connect_headset", message, performance.now() - t0, "error");
       } finally {
         setIsSwitchingDevice(false);
       }
     },
-    [applyTelemetryEqSafely, customPresets, pushTrace],
+    [applyTelemetryEqSafely, customPresets, pushTrace, setError],
   );
 
   const exportProfile = useCallback(() => {
@@ -1043,7 +1164,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     isEqUpdating,
     isConnUpdating,
     isSwitchingDevice,
-    error,
+    error: visibleError,
     runLog,
     clearError: () => setError(null),
     clearRunLog: () => setRunLog([]),

@@ -259,7 +259,8 @@ export function AmbientTab() {
           <div className="px-6 py-3 border-b border-[#1c1c1f] flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.12em]">
             <span className="text-[#71717a]">Hardware Acoustic Profile</span>
             <span className="text-[#52525b] tabular-nums">
-              {capabilities.modelId} · FIXED HARDWARE MODES
+              {capabilities.modelId} ·{" "}
+              {canControl ? "FIXED HARDWARE MODES" : "PROBE ONLY · READ-ONLY"}
             </span>
           </div>
 
@@ -269,7 +270,11 @@ export function AmbientTab() {
                 Active Mode
               </div>
               <div className="mt-1.5 text-[15px] font-medium tracking-[-0.015em] text-[#f4f4f5] truncate">
-                {isConnected ? ACTIVE_MODE_LABELS[ancMode] : "—"}
+                {!isConnected
+                  ? "—"
+                  : canControl
+                    ? ACTIVE_MODE_LABELS[ancMode]
+                    : "Not reported"}
               </div>
               <div className="mt-1 font-mono text-[10px] text-[#52525b] tabular-nums">
                 {isConnected ? `${device?.name ?? capabilities.displayName}` : "Headset offline"}
@@ -298,16 +303,28 @@ export function AmbientTab() {
               <div className="font-mono text-[9.5px] uppercase tracking-[0.12em] text-[#52525b]">
                 Physical Control
               </div>
-              <div className="mt-1.5 flex items-center gap-2 min-w-0">
-                <span className="text-[13px] text-[#a1a1aa] whitespace-nowrap">
-                  Cycle modes on headset:
-                </span>
-                <kbd className="font-mono text-[10px] px-1.5 py-0.5 border border-[#27272a] bg-[#0a0a0c] text-[#f4f4f5] whitespace-nowrap shrink-0">
-                  {ncControl?.gesture ?? "Press NC ×1"}
-                </kbd>
+              <div className="mt-1.5 flex items-center gap-2 min-w-0 flex-wrap">
+                {ncControl ? (
+                  <>
+                    <span className="text-[13px] text-[#a1a1aa] whitespace-nowrap">
+                      {capabilities.controlsVerified === false
+                        ? "Reference gesture:"
+                        : "Cycle modes on headset:"}
+                    </span>
+                    <kbd className="font-mono text-[10px] px-1.5 py-0.5 border border-[#27272a] bg-[#0a0a0c] text-[#f4f4f5] whitespace-nowrap shrink-0">
+                      {ncControl.gesture}
+                    </kbd>
+                  </>
+                ) : (
+                  <span className="text-[13px] text-[#71717a]">
+                    Not mapped
+                  </span>
+                )}
               </div>
               <div className="mt-1 font-mono text-[10px] text-[#52525b]">
-                Direct hardware toggle
+                {capabilities.controlsVerified === false
+                  ? "Unverified · no live write sync"
+                  : "Direct hardware toggle"}
               </div>
             </div>
           </div>

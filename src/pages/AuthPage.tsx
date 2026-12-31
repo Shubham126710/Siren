@@ -4,6 +4,11 @@ import { HardwareRender } from "../components/HardwareRender";
 import { MacActionButton } from "../components/MacActionButton";
 import { SirenLogo } from "../components/SirenLogo";
 import { useApp } from "../context/AppContext";
+import {
+  formatSupportBadge,
+  getDeviceCapabilities,
+  supportsMutatingControls,
+} from "../lib/deviceCapabilities";
 
 type AuthMode = "signin" | "signup";
 
@@ -15,12 +20,18 @@ export function AuthPage() {
   const {
     navigate,
     signIn,
+    device,
     selectedDeviceId,
     commandPaletteOpen,
     activeModal,
     pressedKey,
     flashKey,
   } = useApp();
+
+  const authCaps = getDeviceCapabilities(
+    device?.model ?? (selectedDeviceId === "realme-t310" ? "T310" : undefined),
+  );
+  const authCanMutate = supportsMutatingControls(authCaps.supportStatus);
 
   const [mode, setMode] = useState<AuthMode>("signin");
   const [name, setName] = useState("");
@@ -129,7 +140,7 @@ export function AuthPage() {
             <div className="flex-1 min-h-[250px] px-6 py-4 flex items-center justify-center bg-black overflow-hidden">
               <HardwareRender
                 deviceId={selectedDeviceId}
-                name="Soundcore Hardware"
+                name={device?.name ?? authCaps.displayName}
                 formFactor={
                   selectedDeviceId === "liberty-4-nc" || selectedDeviceId === "realme-t310"
                     ? "Earbuds"
@@ -141,9 +152,24 @@ export function AuthPage() {
 
             {/* Minimal 3-column hairline spec strip */}
             <div className="grid grid-cols-3 divide-x divide-[#1c1c1f] border-t border-[#1c1c1f] font-mono shrink-0">
-              <SpecCell label="EQ" value="8-BAND" />
-              <SpecCell label="CODEC" value="AAC" />
-              <SpecCell label="LINK" value="RFCOMM" />
+              <SpecCell
+                label={authCanMutate ? "EQ" : "MODE"}
+                value={authCanMutate ? "8-BAND" : formatSupportBadge(authCaps.supportStatus)}
+              />
+              <SpecCell
+                label={authCanMutate ? "CODEC" : "BATTERY"}
+                value={
+                  authCanMutate
+                    ? "AAC"
+                    : device?.isConnected
+                      ? `${Math.round((device.batteryLeft + device.batteryRight) / 2)}%`
+                      : "—"
+                }
+              />
+              <SpecCell
+                label="LINK"
+                value={authCanMutate ? "RFCOMM" : "READ-ONLY"}
+              />
             </div>
           </div>
 

@@ -26,6 +26,7 @@ export type SupportStatus = "verified" | "experimental" | "probe_only" | "fallba
 export interface DeviceCapabilities {
   modelId: string;
   displayName: string;
+  vendorLabel: string;
   supportStatus: SupportStatus;
   ancModes: CapabilityAncMode[];
   supportsAncStrength: boolean;
@@ -33,6 +34,8 @@ export interface DeviceCapabilities {
   supportsDualConnections: boolean;
   batteryHours: DeviceBatteryHours;
   controls: HardwareControlShortcut[];
+  /** False when control gestures are unverified reference entries (e.g. PROBE ONLY hardware). */
+  controlsVerified?: boolean;
 }
 
 export function formatSupportBadge(status: SupportStatus): string {
@@ -61,12 +64,14 @@ export const DEVICE_CAPABILITIES: Readonly<Record<string, DeviceCapabilities>> =
   A3004: {
     modelId: "A3004",
     displayName: "soundcore Q20i",
+    vendorLabel: "SOUNDCORE",
     supportStatus: "verified",
     ancModes: ["anc", "transparency", "normal"],
     supportsAncStrength: false,
     supportsWindNoiseReduction: false,
     supportsDualConnections: true,
     batteryHours: { normal: 60, anc: 40, transparency: 45 },
+    controlsVerified: true,
     controls: [
       { category: "Playback", action: "Play / Pause", gesture: "Press Play ×1" },
       { category: "Playback", action: "Volume Up / Down", gesture: "Press Vol + / -" },
@@ -95,12 +100,14 @@ export const DEVICE_CAPABILITIES: Readonly<Record<string, DeviceCapabilities>> =
   A3040: {
     modelId: "A3040",
     displayName: "Soundcore Space Q45",
+    vendorLabel: "SOUNDCORE",
     supportStatus: "experimental",
     ancModes: ["anc", "transparency", "normal"],
     supportsAncStrength: true,
     supportsWindNoiseReduction: true,
     supportsDualConnections: true,
     batteryHours: { normal: 65, anc: 50, transparency: 55 },
+    controlsVerified: true,
     controls: [
       { category: "Playback", action: "Play / Pause", gesture: "Press Play ×1" },
       { category: "Playback", action: "Volume Up / Down", gesture: "Press Vol + / -" },
@@ -135,12 +142,14 @@ export const DEVICE_CAPABILITIES: Readonly<Record<string, DeviceCapabilities>> =
   A3028: {
     modelId: "A3028",
     displayName: "Soundcore Life Q30",
+    vendorLabel: "SOUNDCORE",
     supportStatus: "experimental",
     ancModes: ["anc", "transparency", "normal"],
     supportsAncStrength: true,
     supportsWindNoiseReduction: false,
     supportsDualConnections: true,
     batteryHours: { normal: 60, anc: 40, transparency: 45 },
+    controlsVerified: true,
     controls: [
       { category: "Playback", action: "Play / Pause", gesture: "Press Play ×1" },
       { category: "Playback", action: "Volume Up / Down", gesture: "Press Vol + / -" },
@@ -159,6 +168,7 @@ export const DEVICE_CAPABILITIES: Readonly<Record<string, DeviceCapabilities>> =
   A3947: {
     modelId: "A3947",
     displayName: "Soundcore Liberty 4 NC",
+    vendorLabel: "SOUNDCORE",
     supportStatus: "experimental",
     ancModes: ["anc", "transparency", "normal"],
     supportsAncStrength: true,
@@ -166,17 +176,63 @@ export const DEVICE_CAPABILITIES: Readonly<Record<string, DeviceCapabilities>> =
     supportsDualConnections: true,
     batteryHours: { normal: 10, anc: 8, transparency: 9 },
     controls: [],
+    controlsVerified: false,
   },
   T310: {
     modelId: "T310",
     displayName: "realme Buds T310",
+    vendorLabel: "REALME",
     supportStatus: "probe_only",
     ancModes: ["normal"],
     supportsAncStrength: false,
     supportsWindNoiseReduction: false,
     supportsDualConnections: false,
     batteryHours: { normal: 9, anc: 6, transparency: 7 },
-    controls: [],
+    controlsVerified: false,
+    controls: [
+      {
+        category: "Playback",
+        action: "Play / Pause",
+        gesture: "Double-tap L / R",
+        notes: "Unverified TWS reference",
+      },
+      {
+        category: "Playback",
+        action: "Next Track",
+        gesture: "Triple-tap L / R",
+        notes: "Unverified TWS reference",
+      },
+      {
+        category: "Calls",
+        action: "Answer / End Call",
+        gesture: "Double-tap L / R",
+        notes: "Unverified TWS reference",
+      },
+      {
+        category: "Calls",
+        action: "Reject Call",
+        gesture: "Hold L / R 2s",
+        notes: "Unverified TWS reference",
+      },
+      {
+        category: "Noise Control",
+        action: "Switch ANC / Transparency",
+        gesture: "Hold L / R 2s",
+        notes: "On-bud reference only — no live sync",
+      },
+      {
+        category: "Power & Pairing",
+        action: "Game Mode (Low Latency)",
+        gesture: "Hold L + R 2s",
+        notes: "Unverified TWS reference",
+      },
+      {
+        category: "Power & Pairing",
+        action: "Pairing Mode",
+        gesture: "Hold Case / Both Buds",
+        notes: "Unverified TWS reference",
+      },
+    ],
   },
 };
 
@@ -184,6 +240,7 @@ export const DEVICE_CAPABILITIES: Readonly<Record<string, DeviceCapabilities>> =
 const FALLBACK_CAPABILITIES: DeviceCapabilities = {
   modelId: "UNKNOWN",
   displayName: "Bluetooth Headset",
+  vendorLabel: "MULTI-VENDOR AUDIO",
   supportStatus: "fallback",
   ancModes: ["normal"],
   supportsAncStrength: false,
@@ -191,6 +248,7 @@ const FALLBACK_CAPABILITIES: DeviceCapabilities = {
   supportsDualConnections: false,
   batteryHours: { normal: 40, anc: 30, transparency: 35 },
   controls: [],
+  controlsVerified: false,
 };
 
 export function getDeviceCapabilities(modelId: string | undefined): DeviceCapabilities {

@@ -1,5 +1,6 @@
 import { useApp } from "../../context/AppContext";
 import { isTauriRuntime } from "../../lib/audioBridge";
+import { getDeviceCapabilities, supportsMutatingControls } from "../../lib/deviceCapabilities";
 
 /**
  * Dedicated Diagnostics tab holding adapter telemetry, codec state, and
@@ -20,15 +21,20 @@ export function DiagnosticsTab() {
 
   const isTauri = isTauriRuntime();
   const isConnected = device?.isConnected ?? false;
+  const caps = getDeviceCapabilities(device?.model);
+  const canMutate = supportsMutatingControls(caps.supportStatus);
   const channelMatch = telemetryCodec.match(/ch\.(\d+)/i);
+  const isReadOnlyProbe = telemetryCodec.toLowerCase().includes("read-only probe");
   const adapterLabel = isTauri
-    ? channelMatch && isConnected
-      ? `IOBluetooth RFCOMM (ch.${channelMatch[1]})`
-      : "IOBluetooth RFCOMM"
-    : "MockSoundcore";
+    ? isReadOnlyProbe
+      ? "macOS pmset · Read-only probe"
+      : channelMatch && isConnected
+        ? `IOBluetooth RFCOMM (ch.${channelMatch[1]})`
+        : "IOBluetooth (idle)"
+    : "Browser Preview";
   const codecLabel = isTauri
-    ? telemetryCodec || "AAC · Bluetooth Audio"
-    : "AAC · Browser Preview";
+    ? telemetryCodec || "Not reported"
+    : "Browser Preview";
 
   return (
     <div className="min-h-full flex flex-col bg-black">
@@ -71,13 +77,20 @@ export function DiagnosticsTab() {
         />
         <Cell
           label="MODEL / FW"
-          value={device ? `${device.model} · ${device.firmware}` : "—"}
+          value={
+            device
+              ? `${device.model} · ${device.firmware && device.firmware !== "—" ? device.firmware : "Not reported"}`
+              : "—"
+          }
         />
         <Cell label="CODEC / LINK" value={codecLabel} />
-        <Cell label="ANC MODE" value={ancMode} />
+        <Cell
+          label="ANC MODE"
+          value={!isConnected ? "—" : canMutate ? ancMode : "Not reported"}
+        />
         <Cell
           label="EQ VECTOR"
-          value={`[${eqBands.join(",")}]`}
+          value={!isConnected ? "—" : canMutate ? `[${eqBands.join(",")}]` : "Not reported"}
         />
         <Cell
           label="WEBGL STAGE"

@@ -79,7 +79,20 @@ export function DevicesTab() {
     let active = true;
     void listPairedAudioDevices()
       .then((list) => {
-        if (active) setPairedSoundcore(list.filter((d) => d.isSoundcore));
+        if (active) {
+          setPairedSoundcore(
+            list.filter((d) => {
+              const hay = `${d.name} ${d.model}`.toLowerCase();
+              return (
+                d.isSoundcore ||
+                d.vendor === "soundcore" ||
+                d.vendor === "realme" ||
+                hay.includes("realme") ||
+                hay.includes("t310")
+              );
+            }),
+          );
+        }
       })
       .catch(() => {
         // Keep active device visible even if enumeration fails transiently
@@ -97,10 +110,13 @@ export function DevicesTab() {
       ? "Earbuds"
       : activeMeta?.formFactor ?? "Over-Ear";
 
-  const liveBattery = device
-    ? Math.round((device.batteryLeft + device.batteryRight) / 2)
-    : null;
-  const liveFirmware = device?.firmware && device.firmware !== "—" ? device.firmware : "—";
+  const liveBattery =
+    device && isConnected
+      ? Math.round((device.batteryLeft + device.batteryRight) / 2)
+      : null;
+  const liveFirmware =
+    device?.firmware && device.firmware !== "—" ? device.firmware : "—";
+  const isUnverifiedControls = capabilities.controlsVerified === false;
 
   // Group controls strictly from registry in consistent category order
   const groupedControls = CATEGORY_ORDER.map((category) => ({
@@ -298,13 +314,23 @@ export function DevicesTab() {
           {/* Device-Specific Hardware Controls — compact 2-column grid, inner scroll only on short windows */}
           <section className="px-4 py-3.5 flex-1 min-w-0 min-h-0 flex flex-col lg:overflow-hidden">
             <div className="shrink-0 flex items-baseline justify-between gap-4 mb-2">
-              <div>
-                <p className="font-mono text-[9.5px] uppercase tracking-[0.12em] text-[#71717a]">
-                  On-Device Mappings · {activeModel}
+              <div className="min-w-0">
+                <p className="font-mono text-[9.5px] uppercase tracking-[0.12em] text-[#71717a] flex items-center gap-2 flex-wrap">
+                  <span>On-Device Mappings · {activeModel}</span>
+                  {isUnverifiedControls && (
+                    <span className="px-1.5 py-0.5 border border-[#27272a] bg-[#0a0a0c] text-[8.5px] tracking-[0.1em] text-[#a1a1aa]">
+                      REFERENCE ONLY · UNVERIFIED
+                    </span>
+                  )}
                 </p>
                 <h3 className="mt-0.5 text-[15px] font-medium tracking-[-0.015em] text-[#f4f4f5]">
-                  Hardware Controls
+                  {isUnverifiedControls ? "TWS Touch Controls" : "Hardware Controls"}
                 </h3>
+                {isUnverifiedControls && (
+                  <p className="font-mono text-[9.5px] text-[#52525b] mt-0.5">
+                    Read-only reference · no live write sync
+                  </p>
+                )}
               </div>
               <span className="font-mono text-[9.5px] tabular-nums text-[#52525b] shrink-0">
                 {String(capabilities.controls.length).padStart(2, "0")} BINDINGS

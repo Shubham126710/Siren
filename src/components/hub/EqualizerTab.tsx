@@ -30,8 +30,9 @@ export function EqualizerTab() {
   } = useApp();
 
   const isConnected = device?.isConnected ?? false;
+  const caps = getDeviceCapabilities(device?.model);
   const canWriteEq =
-    isConnected && supportsMutatingControls(getDeviceCapabilities(device?.model).supportStatus);
+    isConnected && supportsMutatingControls(caps.supportStatus);
   const activePreset = findMatchingPreset(eqBands, allPresets);
 
   const [isSaving, setIsSaving] = useState(false);
@@ -53,7 +54,12 @@ export function EqualizerTab() {
       <div className="px-6 py-4 border-b border-[#1c1c1f] flex flex-wrap items-center justify-between gap-4">
         <div>
           <p className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#71717a]">
-            Parametric Surface · {activePreset ? activePreset.label : "Custom"}
+            Parametric Surface ·{" "}
+            {!supportsMutatingControls(caps.supportStatus)
+              ? "READ-ONLY"
+              : activePreset
+                ? activePreset.label
+                : "Custom"}
             {isEqUpdating ? " · SYNCING" : ""}
           </p>
           <h2 className="mt-1 text-[20px] font-medium tracking-[-0.025em] text-[#f4f4f5]">
@@ -121,6 +127,11 @@ export function EqualizerTab() {
       )}
 
       {/* Flat underline preset strip */}
+      {isConnected && !supportsMutatingControls(caps.supportStatus) && (
+        <div className="px-6 py-2 border-b border-[#1c1c1f] bg-[#050506] font-mono text-[10px] uppercase tracking-[0.08em] text-[#a1a1aa]">
+          Probe only · Hardware EQ writes are disabled for {device?.name ?? caps.displayName}.
+        </div>
+      )}
       <div className="px-6 min-w-0 border-b border-[#1c1c1f] flex items-center gap-1 overflow-x-auto siren-scroll">
         {allPresets.map((preset) => {
           const isSelected = activePreset?.id === preset.id;

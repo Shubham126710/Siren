@@ -3,6 +3,8 @@ import type { AncMode, DeviceProfileId } from "../types/audio";
 
 export type EqBands8 = [number, number, number, number, number, number, number, number];
 
+export type VendorKind = "soundcore" | "realme" | "genericBt";
+
 export interface PairedAudioDevice {
   address: string;
   name: string;
@@ -11,6 +13,7 @@ export interface PairedAudioDevice {
   isPaired: boolean;
   isConnected: boolean;
   isSoundcore: boolean;
+  vendor?: VendorKind;
 }
 
 export interface SecondaryDeviceStatus {
