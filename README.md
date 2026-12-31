@@ -156,7 +156,7 @@ Siren/
     lib/                  audioBridge.ts, deviceCapabilities.ts, battery.ts, presets.ts
   src-tauri/
     native/               macos_rfcomm.m (Objective-C IOBluetooth RFCOMM bridge)
-    src/transport.rs      HeadsetTransport trait, Q20i packet decoder, pmset battery parser
+    src/transport/        HeadsetTransport trait, Q20i decoder, macOS IOBluetooth & Windows WinRT RFCOMM adapters
     src/profiles.rs       Atomic offline profiles.json persistence
     src/adapters/         Legacy mock/adapter traits kept for reference
     src/lib.rs            Tauri IPC commands & native macOS menu bar
@@ -185,6 +185,11 @@ Siren/
 - [x] Custom `#000000` unsigned macOS `.dmg` installer (`Siren_0.2.0-alpha_aarch64.dmg`)
 - [ ] Apple Developer signing & notarization
 - [ ] Extended live verification for Space Q45 (`A3040`), Life Q30 (`A3028`), and Liberty 4 NC (`A3947`)
+
+### Phase 4 — Windows Support (In Progress · CI-Built)
+- [x] Native WinRT RFCOMM adapter (`src-tauri/src/transport/windows_rfcomm.rs`) targeting Soundcore UUID128 `0cf12d31-fac3-4553-bd80-d6832e7b3004` via `RfcommDeviceService` & `StreamSocket`
+- [x] GitHub Actions `windows-latest` CI & release workflow (`.github/workflows/windows-build.yml`) building NSIS (`.exe`) and MSI (`.msi`) installers
+- [ ] Live Windows 10/11 hardware verification on `soundcore Q20i` (`A3004`) — RFCOMM socket connect, EQ/ANC writes, `0x0b 0x01` multipoint host MAC filtering, and fine-grained Windows HFP/GATT battery API
 
 ---
 

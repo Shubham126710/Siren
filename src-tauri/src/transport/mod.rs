@@ -517,7 +517,59 @@ fn infer_soundcore_model(name: &str) -> String {
     }
 }
 
-#[cfg(any(not(target_os = "macos"), test))]
+/// Shared decoder for Soundcore `A3004` (`0x01 0x01`) 61-byte state payloads,
+/// reused by both macOS `IOBluetooth` and Windows WinRT `StreamSocket` transports.
+#[allow(dead_code)]
+pub fn apply_soundcore_state_payload(telemetry: &mut HeadsetTelemetry, payload: &[u8]) {
+    // Verified against live soundcore Q20i (A3004) 61-byte state payload:
+    //   [0]      battery level (0..=5 discrete bar, or 6..=100 direct percent)
+    //   [1]      charging flag (0 or 1)
+    //   [2..7]   ASCII firmware version (e.g. "00.26")
+    //   [7..11]  ASCII numeric model suffix (e.g. "3004" -> "A3004")
+    //   [25..33] 8-band EQ gains encoded as offset-120 in 0.1 dB steps (0x78 = 0 dB)
+    //   [35]     ANC mode byte (0x00=ANC, 0x01=Transparency, 0x02=Normal)
+    if let Some(&batt_raw) = payload.first() {
+        telemetry.battery = match batt_raw {
+            0..=5 => batt_raw * 20,
+            6..=100 => batt_raw,
+            _ => telemetry.battery,
+        };
+    }
+    if let Some(&charging_raw) = payload.get(1) {
+        telemetry.charging = charging_raw != 0;
+    }
+    if payload.len() >= 7 {
+        if let Ok(fw) = std::str::from_utf8(&payload[2..7]) {
+            let trimmed = fw.trim_matches(|c: char| !c.is_ascii_graphic());
+            if !trimmed.is_empty() {
+                telemetry.firmware = trimmed.to_string();
+            }
+        }
+    }
+    if payload.len() >= 11 {
+        if let Ok(model_suffix) = std::str::from_utf8(&payload[7..11]) {
+            let digits = model_suffix.trim_matches(|c: char| !c.is_ascii_alphanumeric());
+            if !digits.is_empty() {
+                telemetry.device_model = format!("A{digits}");
+            }
+        }
+    }
+    if payload.len() >= 33 {
+        let mut decoded = [0i8; EQ_BAND_COUNT];
+        for (i, &b) in payload[25..33].iter().enumerate() {
+            decoded[i] = ((i16::from(b) - 120) / 10)
+                .clamp(i16::from(EQ_MIN_DB), i16::from(EQ_MAX_DB)) as i8;
+        }
+        telemetry.eq_bands = decoded;
+    }
+    if let Some(&anc_byte) = payload.get(35) {
+        if let Some(mode) = anc_byte_to_mode(anc_byte) {
+            telemetry.anc_mode = mode.to_string();
+        }
+    }
+}
+
+#[cfg(any(not(any(target_os = "macos", target_os = "windows")), test))]
 fn default_paired_catalog() -> Vec<PairedAudioDevice> {
     vec![
         PairedAudioDevice {
@@ -745,51 +797,7 @@ impl MacOsSoundcoreTransport {
     }
 
     fn apply_state_payload(&mut self, payload: &[u8]) {
-        // Verified against live soundcore Q20i (A3004) 61-byte state payload:
-        //   [0]      battery level (0..=5 discrete bar, or 6..=100 direct percent)
-        //   [1]      charging flag (0 or 1)
-        //   [2..7]   ASCII firmware version (e.g. "00.26")
-        //   [7..11]  ASCII numeric model suffix (e.g. "3004" -> "A3004")
-        //   [25..33] 8-band EQ gains encoded as offset-120 in 0.1 dB steps (0x78 = 0 dB)
-        //   [35]     ANC mode byte (0x00=ANC, 0x01=Transparency, 0x02=Normal)
-        if let Some(&batt_raw) = payload.first() {
-            self.telemetry.battery = match batt_raw {
-                0..=5 => batt_raw * 20,
-                6..=100 => batt_raw,
-                _ => self.telemetry.battery,
-            };
-        }
-        if let Some(&charging_raw) = payload.get(1) {
-            self.telemetry.charging = charging_raw != 0;
-        }
-        if payload.len() >= 7 {
-            if let Ok(fw) = std::str::from_utf8(&payload[2..7]) {
-                let trimmed = fw.trim_matches(|c: char| !c.is_ascii_graphic());
-                if !trimmed.is_empty() {
-                    self.telemetry.firmware = trimmed.to_string();
-                }
-            }
-        }
-        if payload.len() >= 11 {
-            if let Ok(model_suffix) = std::str::from_utf8(&payload[7..11]) {
-                let digits = model_suffix.trim_matches(|c: char| !c.is_ascii_alphanumeric());
-                if !digits.is_empty() {
-                    self.telemetry.device_model = format!("A{digits}");
-                }
-            }
-        }
-        if payload.len() >= 33 {
-            let mut decoded = [0i8; EQ_BAND_COUNT];
-            for (i, &b) in payload[25..33].iter().enumerate() {
-                decoded[i] = ((i16::from(b) - 120) / 10).clamp(i16::from(EQ_MIN_DB), i16::from(EQ_MAX_DB)) as i8;
-            }
-            self.telemetry.eq_bands = decoded;
-        }
-        if let Some(&anc_byte) = payload.get(35) {
-            if let Some(mode) = anc_byte_to_mode(anc_byte) {
-                self.telemetry.anc_mode = mode.to_string();
-            }
-        }
+        apply_soundcore_state_payload(&mut self.telemetry, payload);
     }
 
     fn refresh_macos_battery(&mut self) {
@@ -1149,27 +1157,30 @@ impl HeadsetTransport for MacOsSoundcoreTransport {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "windows")]
+mod windows_rfcomm;
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
 pub struct FallbackHeadsetTransport {
     telemetry: HeadsetTelemetry,
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
 impl FallbackHeadsetTransport {
-    /// Non-macOS offline stub kept for cross-platform compilation and UI work.
+    /// Non-macOS / non-Windows offline stub kept for cross-platform compilation.
     pub fn new() -> Self {
         Self {
             telemetry: HeadsetTelemetry {
-                battery: 85,
+                battery: 0,
                 charging: false,
                 anc_mode: "normal".to_string(),
                 eq_bands: [0; EQ_BAND_COUNT],
-                codec: "Simulated (non-macOS)".to_string(),
+                codec: "Unsupported platform".to_string(),
                 link_state: "disconnected".to_string(),
-                device_name: "Soundcore Q20i".to_string(),
-                device_model: "A3004".to_string(),
-                firmware: "01.58".to_string(),
-                dual_connections: true,
+                device_name: String::new(),
+                device_model: "—".to_string(),
+                firmware: "—".to_string(),
+                dual_connections: false,
                 secondary_device: SecondaryDeviceStatus::default(),
                 primary_host_name: None,
             },
@@ -1177,14 +1188,14 @@ impl FallbackHeadsetTransport {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
 impl HeadsetTransport for FallbackHeadsetTransport {
     fn list_paired_audio_devices(&self) -> Result<Vec<PairedAudioDevice>, String> {
         Ok(default_paired_catalog())
     }
 
     fn connect_headset(&mut self, _address: &str) -> Result<HeadsetTelemetry, String> {
-        Err("IOBluetooth RFCOMM is only supported on macOS".to_string())
+        Err("Bluetooth Classic RFCOMM is currently supported on macOS and Windows".to_string())
     }
 
     fn disconnect_headset(&mut self) -> Result<(), String> {
@@ -1193,20 +1204,15 @@ impl HeadsetTransport for FallbackHeadsetTransport {
     }
 
     fn get_headset_telemetry(&self) -> Result<HeadsetTelemetry, String> {
-        let mut snapshot = self.telemetry.clone();
-        if let Some((pct, charging)) = read_macos_accessory_battery(&snapshot.device_name) {
-            snapshot.battery = pct;
-            snapshot.charging = charging;
-        }
-        Ok(snapshot)
+        Ok(self.telemetry.clone())
     }
 
     fn set_anc_mode(&mut self, _mode: &str) -> Result<(), String> {
-        Err("IOBluetooth RFCOMM is only supported on macOS".to_string())
+        Err("Bluetooth Classic RFCOMM is currently supported on macOS and Windows".to_string())
     }
 
     fn set_eq_bands(&mut self, _bands: [i8; EQ_BAND_COUNT]) -> Result<(), String> {
-        Err("IOBluetooth RFCOMM is only supported on macOS".to_string())
+        Err("Bluetooth Classic RFCOMM is currently supported on macOS and Windows".to_string())
     }
 
     fn set_dual_connections(&mut self, enabled: bool) -> Result<(), String> {
@@ -1225,7 +1231,12 @@ fn create_default_transport() -> Box<dyn HeadsetTransport> {
     Box::new(MacOsSoundcoreTransport::new())
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "windows")]
+fn create_default_transport() -> Box<dyn HeadsetTransport> {
+    Box::new(windows_rfcomm::WindowsSoundcoreTransport::new())
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
 fn create_default_transport() -> Box<dyn HeadsetTransport> {
     Box::new(FallbackHeadsetTransport::new())
 }
