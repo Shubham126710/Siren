@@ -10,7 +10,7 @@ import {
   Waves,
 } from "lucide-react";
 import { useApp } from "../context/AppContext";
-import { getDeviceCapabilities } from "../lib/deviceCapabilities";
+import { getDeviceCapabilities, isOpov1LiveCodec } from "../lib/deviceCapabilities";
 import type { HubTab } from "../types/audio";
 
 const NAV_ITEMS: readonly {
@@ -44,6 +44,7 @@ export function Sidebar() {
     activeTab,
     setActiveTab,
     device,
+    telemetryCodec,
     preferences,
     isConnUpdating,
     toggleConnection,
@@ -54,6 +55,7 @@ export function Sidebar() {
   const isConnected = device?.isConnected ?? false;
   const caps = getDeviceCapabilities(device?.model);
   const isProbeOnly = caps.supportStatus === "probe_only";
+  const isOpov1Live = isConnected && isOpov1LiveCodec(telemetryCodec);
   const batteryAvg =
     device && isConnected && device.batteryReported !== false
       ? Math.round((device.batteryLeft + device.batteryRight) / 2)
@@ -103,9 +105,11 @@ export function Sidebar() {
               </div>
               <div className="font-mono text-[9.5px] uppercase tracking-[0.08em] text-[#52525b] mt-0.5 truncate">
                 {isConnected
-                  ? isProbeOnly
-                    ? "Connected · Probe"
-                    : "Connected"
+                  ? isOpov1Live
+                    ? "Connected · Live"
+                    : isProbeOnly
+                      ? "Connected · Probe"
+                      : "Connected"
                   : "Offline"}
               </div>
             </div>

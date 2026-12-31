@@ -13,6 +13,7 @@ import {
   formatFeatureLevel,
   formatSupportBadge,
   getDeviceCapabilities,
+  isOpov1LiveCodec,
   type HardwareControlCategory,
 } from "../../lib/deviceCapabilities";
 import { MOCK_DEVICES } from "../../lib/presets";
@@ -49,11 +50,13 @@ const TOUCH_ACTION_OPTIONS: readonly { code: number; label: string }[] = [
 export function DevicesTab() {
   const {
     device,
+    telemetryCodec,
     primaryHost,
     selectedDeviceId,
     dualConnections,
     secondaryDevice,
     pairedHosts,
+    touchBindings,
     experimentalWrites,
     toggleExperimentalWrites,
     isDualUpdating,
@@ -143,6 +146,13 @@ export function DevicesTab() {
     device?.firmware && device.firmware !== "—" ? device.firmware : "—";
   const isUnverifiedControls = capabilities.controlsVerified === false;
   const isRealme = capabilities.vendorLabel === "REALME";
+  const isOpov1Live = isConnected && isOpov1LiveCodec(telemetryCodec);
+  const effectiveBindings =
+    liveBindings && liveBindings.length > 0
+      ? liveBindings
+      : touchBindings.length > 0
+        ? touchBindings
+        : null;
 
   useEffect(() => {
     setLiveBindings(null);
@@ -330,10 +340,12 @@ export function DevicesTab() {
 
           <div className="h-7 px-3 border border-[#1c1c1f] bg-[#070708] flex items-center justify-between font-mono text-[9.5px] uppercase tracking-[0.1em]">
             <span className="text-[#f4f4f5]">
-              {formatSupportBadge(capabilities.supportStatus)}
+              {isOpov1Live
+                ? "VERIFIED · OPOv1"
+                : formatSupportBadge(capabilities.supportStatus)}
             </span>
             <span className="text-[#52525b] tabular-nums">
-              {isConnected ? "LIVE" : "STANDBY"}
+              {isConnected ? (isOpov1Live ? "LIVE CH.6" : "STANDBY") : "OFFLINE"}
             </span>
           </div>
         </section>
@@ -493,12 +505,12 @@ export function DevicesTab() {
               <div className="min-w-0">
                 <p className="font-mono text-[9px] uppercase tracking-[0.12em] text-[#71717a] flex items-center gap-2 flex-wrap">
                   <span>On-Device Mappings · {activeModel}</span>
-                  {isUnverifiedControls && !liveBindings && (
+                  {isUnverifiedControls && !effectiveBindings && (
                     <span className="px-1.5 py-0.5 border border-[#27272a] bg-[#0a0a0c] text-[8px] tracking-[0.1em] text-[#a1a1aa]">
                       REFERENCE ONLY
                     </span>
                   )}
-                  {liveBindings && (
+                  {effectiveBindings && (
                     <span className="px-1.5 py-0.5 border border-[#3f3f46] bg-[#0a0a0c] text-[8px] tracking-[0.1em] text-[#f4f4f5]">
                       LIVE · 0x0108
                     </span>
@@ -541,7 +553,7 @@ export function DevicesTab() {
                   </>
                 )}
                 <span className="font-mono text-[9px] tabular-nums text-[#52525b] shrink-0">
-                  {String(liveBindings ? liveBindings.length : capabilities.controls.length).padStart(2, "0")} BINDINGS
+                  {String(effectiveBindings ? effectiveBindings.length : capabilities.controls.length).padStart(2, "0")} BINDINGS
                 </span>
               </div>
             </div>
@@ -611,7 +623,7 @@ export function DevicesTab() {
                 </div>
               )}
 
-              {isRealme && isConnected && (experimentalWrites || (liveBindings && liveBindings.length > 0)) ? (
+              {isRealme && isConnected && (experimentalWrites || effectiveBindings !== null) ? (
                 <div className="space-y-1.5">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-5 gap-y-1.5">
                     {(["left", "right"] as const).map((side) => {
@@ -623,7 +635,7 @@ export function DevicesTab() {
                           </div>
                           <div className="divide-y divide-[#141417]">
                             {gestures.map((gesture) => {
-                              const liveRow = liveBindings?.find(
+                              const liveRow = effectiveBindings?.find(
                                 (b) => b.side === side && b.gesture === gesture,
                               );
                               return (

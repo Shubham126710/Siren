@@ -91,6 +91,16 @@ export function supportsMutatingControls(status: SupportStatus): boolean {
   return status === "verified" || status === "experimental";
 }
 
+export function isOpov1LiveCodec(codec: string | undefined): boolean {
+  if (!codec) return false;
+  const lower = codec.toLowerCase();
+  return (
+    lower.includes("opov1") &&
+    !lower.includes("idle") &&
+    !lower.includes("fallback")
+  );
+}
+
 /**
  * Single source of truth for per-model hardware capabilities, battery ratings,
  * and physical button mappings. UI controls, Ambient Sound options, Devices

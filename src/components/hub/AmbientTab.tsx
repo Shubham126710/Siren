@@ -5,6 +5,7 @@ import {
   ancModeToCapability,
   canControlAnc,
   getDeviceCapabilities,
+  isOpov1LiveCodec,
   supportsMutatingControls,
 } from "../../lib/deviceCapabilities";
 import type { AncMode } from "../../types/audio";
@@ -55,6 +56,7 @@ const ACTIVE_MODE_LABELS: Record<AncMode, string> = {
 export function AmbientTab() {
   const {
     device,
+    telemetryCodec,
     ancMode,
     charging,
     dualConnections,
@@ -69,6 +71,7 @@ export function AmbientTab() {
 
   const isConnected = device?.isConnected ?? false;
   const capabilities = getDeviceCapabilities(device?.model);
+  const isOpov1Live = isConnected && isOpov1LiveCodec(telemetryCodec);
   const isWritable = supportsMutatingControls(capabilities.supportStatus);
   const isVerifiedAnc = capabilities.supportsAncControl === true && !isWritable;
   const isExperimentalAnc =
@@ -305,7 +308,7 @@ export function AmbientTab() {
             <span className="text-[#71717a]">Hardware Acoustic Profile</span>
             <span className="text-[#52525b] tabular-nums">
               {capabilities.modelId} ·{" "}
-              {isVerifiedAnc
+              {isVerifiedAnc && isOpov1Live
                 ? "VERIFIED · OPOv1 ch.6"
                 : canControl
                   ? "FIXED HARDWARE MODES"

@@ -127,7 +127,11 @@ async fn disconnect_headset(soundcore: State<'_, SoundcoreState>) -> Result<(), 
 async fn get_headset_telemetry(
     soundcore: State<'_, SoundcoreState>,
 ) -> Result<HeadsetTelemetry, String> {
-    with_transport(soundcore, |t| t.get_headset_telemetry()).await
+    with_transport(soundcore, |t| {
+        t.ensure_live_session();
+        t.get_headset_telemetry()
+    })
+    .await
 }
 
 /// Accepts string mode names (`noiseCanceling`, `transparency`, `normal`, `anc`, `off`)
@@ -412,6 +416,7 @@ pub fn run() {
                     std::thread::sleep(std::time::Duration::from_secs(15));
                     let (tel_opt, trace_opt) = match transport_arc.lock() {
                         Ok(mut guard) => {
+                            guard.ensure_live_session();
                             let tel = guard.get_headset_telemetry().ok();
                             let tr = guard.get_passive_trace_status();
                             (tel, if tr.enabled { Some(tr) } else { None })

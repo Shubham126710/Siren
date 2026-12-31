@@ -92,6 +92,7 @@ export interface HeadsetTelemetry {
   primaryHostName?: string | null;
   activeEqPresetId?: number | null;
   pairedHosts?: PairedHostEntry[];
+  touchBindings?: TouchBindingEntry[];
 }
 
 export interface OfflinePreset {

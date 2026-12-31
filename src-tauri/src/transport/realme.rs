@@ -646,9 +646,28 @@ pub struct RealmeDriver {
     trace_channel_open: bool,
     vendor_channel_open: bool,
     vendor_handshake_done: bool,
+    last_opov1_attempt_ms: u64,
     opov1_seq: u8,
     experimental_writes: bool,
     trace: PassiveTraceSnapshot,
+}
+
+const OPOV1_RETRY_COOLDOWN_MS: u64 = 10_000;
+
+fn should_retry_opov1(
+    linked: bool,
+    vendor_open: bool,
+    needs_hydration: bool,
+    last_attempt_ms: u64,
+    now_ms: u64,
+) -> bool {
+    if !linked {
+        return false;
+    }
+    if vendor_open && !needs_hydration {
+        return false;
+    }
+    last_attempt_ms == 0 || now_ms.saturating_sub(last_attempt_ms) >= OPOV1_RETRY_COOLDOWN_MS
 }
 
 #[allow(dead_code)]
@@ -682,10 +701,12 @@ impl RealmeDriver {
                 primary_host_name: super::read_host_name_cross_platform(),
                 active_eq_preset_id: None,
                 paired_hosts: Vec::new(),
+                touch_bindings: Vec::new(),
             },
             trace_channel_open: false,
             vendor_channel_open: false,
             vendor_handshake_done: false,
+            last_opov1_attempt_ms: 0,
             opov1_seq: 0,
             experimental_writes: false,
             trace,
@@ -1017,9 +1038,54 @@ impl RealmeDriver {
     }
 
     /// Connect over live verified OPOv1 RFCOMM `ch.6` (`0000079a-...`) to pull
-    /// real per-bud battery (L/R/Case), firmware (`1.1.0.45`), and paired device list.
-    /// Zero `CMD_SET_*` writes are sent during handshake.
-    fn sync_opov1_readonly_telemetry(&mut self, address: &str) {
+    /// real per-bud battery (L/R/Case), firmware (`1.1.0.45`), active EQ preset (`0x010F`),
+    /// paired device list (`0x0112`), and touch bindings (`0x0108`).
+    /// Zero `CMD_SET_*` writes are sent during handshake or hydration.
+    pub fn ensure_opov1_live(&mut self) {
+        let addr = match self.address.clone() {
+            Some(a) if !a.is_empty() => a,
+            _ => return,
+        };
+        let needs_hydration = self.telemetry.firmware == "—"
+            || self.telemetry.paired_hosts.is_empty()
+            || self.telemetry.active_eq_preset_id.is_none()
+            || self.telemetry.battery_left.is_none();
+        let now_ms = now_epoch_ms();
+        if !should_retry_opov1(
+            self.telemetry.link_state == "connected",
+            self.vendor_channel_open && self.vendor_handshake_done,
+            needs_hydration,
+            self.last_opov1_attempt_ms,
+            now_ms,
+        ) {
+            return;
+        }
+        self.sync_opov1_readonly_telemetry(&addr, false);
+    }
+
+    fn log_opov1_error(&mut self, summary: String) {
+        eprintln!("[siren-opov1] {summary}");
+        self.trace.vendor_status = summary.clone();
+        self.push_trace_event(PassiveTraceEvent {
+            timestamp_ms: now_epoch_ms(),
+            channel: VENDOR_RFCOMM_CHANNEL,
+            uuid: VENDOR_SPP_UUID.to_string(),
+            direction: "ERR".to_string(),
+            summary,
+            hex: String::new(),
+        });
+    }
+
+    fn sync_opov1_readonly_telemetry(&mut self, address: &str, force: bool) {
+        let now_ms = now_epoch_ms();
+        if !force
+            && self.last_opov1_attempt_ms != 0
+            && now_ms.saturating_sub(self.last_opov1_attempt_ms) < OPOV1_RETRY_COOLDOWN_MS
+        {
+            return;
+        }
+        self.last_opov1_attempt_ms = now_ms;
+
         #[cfg(target_os = "macos")]
         {
             if self.trace_channel_open {
@@ -1027,130 +1093,239 @@ impl RealmeDriver {
                 self.trace_channel_open = false;
             }
             if !self.vendor_channel_open {
-                match super::macos_ffi::open_rfcomm_exact(address, VENDOR_RFCOMM_CHANNEL, 3500) {
+                let mut open_res =
+                    super::macos_ffi::open_rfcomm_exact(address, VENDOR_RFCOMM_CHANNEL, 3500);
+                if open_res.is_err() {
+                    // Brief backoff handles IOBluetooth releasing a prior SPP handle on restart.
+                    std::thread::sleep(std::time::Duration::from_millis(500));
+                    open_res =
+                        super::macos_ffi::open_rfcomm_exact(address, VENDOR_RFCOMM_CHANNEL, 3500);
+                }
+                match open_res {
                     Ok(()) => {
                         self.vendor_channel_open = true;
                         self.vendor_handshake_done = false;
                         self.telemetry.codec = "OPOv1 · RFCOMM ch.6".to_string();
                         self.trace.vendor_status =
-                            "Live OPOv1 ch.6 connected (read-only telemetry)".to_string();
+                            "Live OPOv1 ch.6 connected (hydrating telemetry)".to_string();
                     }
                     Err(err) => {
                         self.vendor_channel_open = false;
-                        self.telemetry.codec = "Bluetooth Audio · pmset fallback".to_string();
-                        self.trace.vendor_status = format!("ch.6 unavailable ({err})");
+                        self.vendor_handshake_done = false;
+                        // Preserve any already-hydrated telemetry; fall back to pmset only when missing.
+                        if self.telemetry.firmware == "—" && self.telemetry.paired_hosts.is_empty() {
+                            self.telemetry.codec = "Bluetooth Audio · pmset fallback".to_string();
+                        }
+                        self.log_opov1_error(format!("ch.6 open failed ({err})"));
                         return;
                     }
                 }
             }
             if !self.vendor_handshake_done {
-                std::thread::sleep(std::time::Duration::from_millis(250));
+                std::thread::sleep(std::time::Duration::from_millis(200));
                 let hello = build_opov1_frame(self.next_seq(), OPOV1_CMD_HELLO, &[]);
-                let _ = super::macos_ffi::write(&hello, 2000);
-                if let Ok(Some(rx)) = super::macos_ffi::read(256, 800) {
-                    self.push_trace_event(format_trace_rx_event(
-                        VENDOR_RFCOMM_CHANNEL,
-                        VENDOR_SPP_UUID,
-                        &rx,
-                    ));
-                    for f in parse_opov1_frames(&rx) {
-                        if f.cmd == OPOV1_RSP_HELLO && f.payload.first() == Some(&0x00) {
-                            self.vendor_handshake_done = true;
-                        }
-                    }
-                }
-                std::thread::sleep(std::time::Duration::from_millis(200));
-                let auth = build_opov1_frame(self.next_seq(), OPOV1_CMD_AUTH, OPOV1_AUTH_TOKEN);
-                let _ = super::macos_ffi::write(&auth, 2000);
-                std::thread::sleep(std::time::Duration::from_millis(200));
-            }
-
-            let queries: &[(u16, &[u8])] = &[
-                (OPOV1_CMD_QUERY_BATTERY, &[]),
-                (OPOV1_CMD_QUERY_FIRMWARE, &[]),
-                (OPOV1_CMD_QUERY_EQ, &[]),
-                (OPOV1_CMD_QUERY_DUAL_DEVICES, &[]),
-            ];
-            for (cmd, payload) in queries {
-                let frame = build_opov1_frame(self.next_seq(), *cmd, payload);
-                if super::macos_ffi::write(&frame, 1800).is_err() {
+                self.push_trace_event(PassiveTraceEvent {
+                    timestamp_ms: now_epoch_ms(),
+                    channel: VENDOR_RFCOMM_CHANNEL,
+                    uuid: VENDOR_SPP_UUID.to_string(),
+                    direction: "TX".to_string(),
+                    summary: "OPOv1 HELLO (0x0100)".to_string(),
+                    hex: format_hex(&hello),
+                });
+                if let Err(err) = super::macos_ffi::write(&hello, 2000) {
                     self.close_vendor_channel();
+                    self.log_opov1_error(format!("ch.6 HELLO write failed ({err})"));
                     return;
                 }
-                if let Ok(Some(rx)) = super::macos_ffi::read(512, 900) {
-                    for f in parse_opov1_frames(&rx) {
-                        match f.cmd {
-                            OPOV1_RSP_QUERY_BATTERY => {
-                                if let Some(b) = decode_opov1_battery(&f.payload) {
-                                    self.telemetry.battery_left = b.left;
-                                    self.telemetry.battery_right = b.right;
-                                    self.telemetry.battery_case = b.case;
-                                    let avg = match (b.left, b.right) {
-                                        (Some(l), Some(r)) => Some(l.min(r)),
-                                        (Some(l), None) => Some(l),
-                                        (None, Some(r)) => Some(r),
-                                        (None, None) => None,
-                                    };
-                                    if let Some(pct) = avg {
-                                        self.telemetry.battery = pct;
-                                        self.telemetry.charging = b.charging_any;
-                                        self.telemetry.battery_reported = true;
+                let mut hello_ok = false;
+                for _ in 0..4 {
+                    match super::macos_ffi::read(256, 700) {
+                        Ok(Some(rx)) if !rx.is_empty() => {
+                            self.push_trace_event(format_trace_rx_event(
+                                VENDOR_RFCOMM_CHANNEL,
+                                VENDOR_SPP_UUID,
+                                &rx,
+                            ));
+                            for f in parse_opov1_frames(&rx) {
+                                if f.cmd == OPOV1_RSP_HELLO && f.payload.first() == Some(&0x00) {
+                                    hello_ok = true;
+                                }
+                            }
+                            if hello_ok {
+                                break;
+                            }
+                        }
+                        Ok(Some(_)) | Ok(None) => break,
+                        Err(err) => {
+                            self.close_vendor_channel();
+                            self.log_opov1_error(format!("ch.6 HELLO read failed ({err})"));
+                            return;
+                        }
+                    }
+                }
+                if hello_ok {
+                    self.vendor_handshake_done = true;
+                    self.telemetry.codec = "OPOv1 · RFCOMM ch.6".to_string();
+                }
+                std::thread::sleep(std::time::Duration::from_millis(160));
+                let auth = build_opov1_frame(self.next_seq(), OPOV1_CMD_AUTH, OPOV1_AUTH_TOKEN);
+                self.push_trace_event(PassiveTraceEvent {
+                    timestamp_ms: now_epoch_ms(),
+                    channel: VENDOR_RFCOMM_CHANNEL,
+                    uuid: VENDOR_SPP_UUID.to_string(),
+                    direction: "TX".to_string(),
+                    summary: "OPOv1 AUTH (0x8500)".to_string(),
+                    hex: format_hex(&auth),
+                });
+                let _ = super::macos_ffi::write(&auth, 2000);
+                std::thread::sleep(std::time::Duration::from_millis(160));
+            }
+
+            let gesture_payload = {
+                let mut p = Vec::with_capacity(1 + OPOV1_GESTURE_ACTIONS.len());
+                p.push(OPOV1_GESTURE_ACTIONS.len() as u8);
+                p.extend_from_slice(OPOV1_GESTURE_ACTIONS);
+                p
+            };
+            let queries: Vec<(u16, u16, Vec<u8>)> = vec![
+                (OPOV1_CMD_QUERY_BATTERY, OPOV1_RSP_QUERY_BATTERY, Vec::new()),
+                (OPOV1_CMD_QUERY_FIRMWARE, OPOV1_RSP_QUERY_FIRMWARE, Vec::new()),
+                (OPOV1_CMD_QUERY_EQ, OPOV1_RSP_QUERY_EQ, Vec::new()),
+                (OPOV1_CMD_QUERY_DUAL_DEVICES, OPOV1_RSP_QUERY_DUAL_DEVICES, Vec::new()),
+                (OPOV1_CMD_QUERY_GESTURES, OPOV1_RSP_QUERY_GESTURES, gesture_payload),
+            ];
+            let mut got_any_reply = false;
+            for (cmd, expected_rsp, payload) in queries {
+                let frame = build_opov1_frame(self.next_seq(), cmd, &payload);
+                if let Err(err) = super::macos_ffi::write(&frame, 1800) {
+                    self.close_vendor_channel();
+                    self.log_opov1_error(format!("ch.6 query 0x{cmd:04x} write failed ({err})"));
+                    return;
+                }
+                for _ in 0..4 {
+                    match super::macos_ffi::read(512, 750) {
+                        Ok(Some(rx)) if !rx.is_empty() => {
+                            let mut matched = false;
+                            for f in parse_opov1_frames(&rx) {
+                                if f.cmd == expected_rsp {
+                                    matched = true;
+                                    got_any_reply = true;
+                                    self.telemetry.codec = "OPOv1 · RFCOMM ch.6".to_string();
+                                }
+                                match f.cmd {
+                                    OPOV1_RSP_QUERY_BATTERY => {
+                                        if let Some(b) = decode_opov1_battery(&f.payload) {
+                                            self.telemetry.battery_left = b.left;
+                                            self.telemetry.battery_right = b.right;
+                                            self.telemetry.battery_case = b.case;
+                                            let avg = match (b.left, b.right) {
+                                                (Some(l), Some(r)) => Some(l.min(r)),
+                                                (Some(l), None) => Some(l),
+                                                (None, Some(r)) => Some(r),
+                                                (None, None) => None,
+                                            };
+                                            if let Some(pct) = avg {
+                                                self.telemetry.battery = pct;
+                                                self.telemetry.charging = b.charging_any;
+                                                self.telemetry.battery_reported = true;
+                                            }
+                                        }
                                     }
+                                    OPOV1_RSP_QUERY_FIRMWARE => {
+                                        if let Some(fw_raw) =
+                                            decode_opov1_firmware_summary(&f.payload)
+                                        {
+                                            let cleaned = fw_raw
+                                                .split_whitespace()
+                                                .next()
+                                                .and_then(|tok| tok.split(':').nth(1))
+                                                .unwrap_or(&fw_raw);
+                                            self.telemetry.firmware = cleaned.to_string();
+                                        }
+                                    }
+                                    OPOV1_RSP_QUERY_EQ => {
+                                        if f.payload.len() >= 2 && f.payload[0] == 0x00 {
+                                            self.telemetry.active_eq_preset_id =
+                                                Some(f.payload[1]);
+                                        }
+                                    }
+                                    OPOV1_RSP_QUERY_DUAL_DEVICES => {
+                                        let list = decode_opov1_dual_devices(&f.payload);
+                                        if !list.is_empty() {
+                                            self.telemetry.paired_hosts = list
+                                                .iter()
+                                                .map(|(name, connected, is_this)| PairedHostEntry {
+                                                    name: name.clone(),
+                                                    connected: *connected,
+                                                    is_this_device: *is_this,
+                                                })
+                                                .collect();
+                                            let secondary = list
+                                                .iter()
+                                                .find(|(_, conn, is_this)| *conn && !*is_this);
+                                            self.telemetry.secondary_device = match secondary {
+                                                Some((name, _, _)) => SecondaryDeviceStatus {
+                                                    connected: true,
+                                                    name: Some(name.clone()),
+                                                    known: true,
+                                                },
+                                                None => SecondaryDeviceStatus {
+                                                    connected: false,
+                                                    name: None,
+                                                    known: true,
+                                                },
+                                            };
+                                        }
+                                    }
+                                    OPOV1_RSP_QUERY_GESTURES => {
+                                        let bindings = decode_opov1_gestures(&f.payload);
+                                        if !bindings.is_empty() {
+                                            self.telemetry.touch_bindings = bindings;
+                                        }
+                                    }
+                                    _ => {}
                                 }
                             }
-                            OPOV1_RSP_QUERY_FIRMWARE => {
-                                if let Some(fw_raw) = decode_opov1_firmware_summary(&f.payload) {
-                                    // Prefer compact `1.1.0.45` when L and R match.
-                                    let cleaned = fw_raw
-                                        .split_whitespace()
-                                        .next()
-                                        .and_then(|tok| tok.split(':').nth(1))
-                                        .unwrap_or(&fw_raw);
-                                    self.telemetry.firmware = cleaned.to_string();
-                                }
+                            if matched {
+                                break;
                             }
-                            OPOV1_RSP_QUERY_EQ => {
-                                if f.payload.len() >= 2 && f.payload[0] == 0x00 {
-                                    self.telemetry.active_eq_preset_id = Some(f.payload[1]);
-                                }
-                            }
-                            OPOV1_RSP_QUERY_DUAL_DEVICES => {
-                                let list = decode_opov1_dual_devices(&f.payload);
-                                self.telemetry.paired_hosts = list
-                                    .iter()
-                                    .map(|(name, connected, is_this)| PairedHostEntry {
-                                        name: name.clone(),
-                                        connected: *connected,
-                                        is_this_device: *is_this,
-                                    })
-                                    .collect();
-                                let secondary = list
-                                    .iter()
-                                    .find(|(_, conn, is_this)| *conn && !*is_this);
-                                self.telemetry.secondary_device = match secondary {
-                                    Some((name, _, _)) => SecondaryDeviceStatus {
-                                        connected: true,
-                                        name: Some(name.clone()),
-                                        known: true,
-                                    },
-                                    None => SecondaryDeviceStatus {
-                                        connected: false,
-                                        name: None,
-                                        known: true,
-                                    },
-                                };
-                            }
-                            _ => {}
+                        }
+                        Ok(Some(_)) | Ok(None) => break,
+                        Err(err) => {
+                            self.close_vendor_channel();
+                            self.log_opov1_error(format!(
+                                "ch.6 query 0x{cmd:04x} read failed ({err})"
+                            ));
+                            return;
                         }
                     }
                 }
             }
-            self.trace.vendor_status = format!(
-                "Live OPOv1 ch.6 · FW {} · L:{} R:{}",
-                self.telemetry.firmware,
-                self.telemetry.battery_left.map(|v| format!("{v}%")).unwrap_or_else(|| "—".into()),
-                self.telemetry.battery_right.map(|v| format!("{v}%")).unwrap_or_else(|| "—".into()),
-            );
+            if got_any_reply {
+                self.vendor_handshake_done = true;
+                self.telemetry.codec = "OPOv1 · RFCOMM ch.6".to_string();
+                self.trace.vendor_status = format!(
+                    "Live OPOv1 ch.6 · FW {} · L:{} R:{} · eq=#{} · hosts={}",
+                    self.telemetry.firmware,
+                    self.telemetry
+                        .battery_left
+                        .map(|v| format!("{v}%"))
+                        .unwrap_or_else(|| "—".into()),
+                    self.telemetry
+                        .battery_right
+                        .map(|v| format!("{v}%"))
+                        .unwrap_or_else(|| "—".into()),
+                    self.telemetry
+                        .active_eq_preset_id
+                        .map(|v| v.to_string())
+                        .unwrap_or_else(|| "—".into()),
+                    self.telemetry.paired_hosts.len(),
+                );
+            } else {
+                self.log_opov1_error(
+                    "ch.6 opened but no OPOv1 query replies received".to_string(),
+                );
+            }
         }
         #[cfg(not(target_os = "macos"))]
         {
@@ -1177,8 +1352,8 @@ impl HeadsetTransport for RealmeDriver {
         self.telemetry.primary_host_name = super::read_host_name_cross_platform();
         self.refresh_os_battery();
         if let Some(addr) = self.address.clone() {
-            // Pull live verified OPOv1 per-bud battery, firmware, and paired devices over ch.6!
-            self.sync_opov1_readonly_telemetry(&addr);
+            // Force live verified OPOv1 ch.6 hydration on every connect/reconnect.
+            self.sync_opov1_readonly_telemetry(&addr, true);
         }
         Ok(self.telemetry.clone())
     }
@@ -1187,13 +1362,20 @@ impl HeadsetTransport for RealmeDriver {
         self.close_passive_trace();
         self.close_vendor_channel();
         self.address = None;
+        self.last_opov1_attempt_ms = 0;
         self.telemetry.battery = 0;
         self.telemetry.battery_reported = false;
+        self.telemetry.battery_left = None;
+        self.telemetry.battery_right = None;
+        self.telemetry.battery_case = None;
         self.telemetry.charging = false;
+        self.telemetry.firmware = "—".to_string();
+        self.telemetry.codec = "OPOv1 · RFCOMM ch.6 (idle)".to_string();
         self.telemetry.link_state = "disconnected".to_string();
         self.telemetry.secondary_device = SecondaryDeviceStatus::default();
         self.telemetry.active_eq_preset_id = None;
         self.telemetry.paired_hosts.clear();
+        self.telemetry.touch_bindings.clear();
         Ok(())
     }
 
@@ -1737,5 +1919,10 @@ mod tests {
         driver.configure("realme Buds T310", "98-47-44-e9-22-a2", "T310");
         assert!(driver.query_touch_bindings().is_err());
         assert!(driver.set_touch_binding("left", "hold", 0x08).is_err());
+        assert!(!should_retry_opov1(false, false, true, 0, 1000));
+        assert!(should_retry_opov1(true, false, true, 0, 1000));
+        assert!(!should_retry_opov1(true, true, false, 1000, 20_000));
+        assert!(!should_retry_opov1(true, false, true, 10_000, 15_000));
+        assert!(should_retry_opov1(true, false, true, 10_000, 20_000));
     }
 }

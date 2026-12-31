@@ -110,6 +110,8 @@ pub struct HeadsetTelemetry {
     pub active_eq_preset_id: Option<u8>,
     #[serde(default)]
     pub paired_hosts: Vec<PairedHostEntry>,
+    #[serde(default)]
+    pub touch_bindings: Vec<TouchBindingEntry>,
 }
 
 fn default_true() -> bool {
@@ -160,6 +162,7 @@ pub trait HeadsetTransport: Send {
     fn set_eq_bands(&mut self, bands: [i8; EQ_BAND_COUNT]) -> Result<(), String>;
     fn set_dual_connections(&mut self, enabled: bool) -> Result<(), String>;
     fn refresh_multipoint(&mut self) -> Result<SecondaryDeviceStatus, String>;
+    fn ensure_live_session(&mut self) {}
     fn get_passive_trace_status(&mut self) -> PassiveTraceSnapshot {
         PassiveTraceSnapshot::default()
     }
@@ -344,6 +347,12 @@ impl HeadsetTransport for MultiVendorTransport {
             VendorKind::Soundcore => self.soundcore.refresh_multipoint(),
             VendorKind::Realme => self.realme.refresh_multipoint(),
             VendorKind::GenericBt => self.generic.refresh_multipoint(),
+        }
+    }
+
+    fn ensure_live_session(&mut self) {
+        if self.active_vendor == VendorKind::Realme {
+            self.realme.ensure_opov1_live();
         }
     }
 
@@ -1158,6 +1167,7 @@ impl MacOsSoundcoreTransport {
                 primary_host_name: read_local_computer_name(),
                 active_eq_preset_id: None,
                 paired_hosts: Vec::new(),
+                touch_bindings: Vec::new(),
             },
         }
     }
@@ -1561,6 +1571,7 @@ impl FallbackHeadsetTransport {
                 primary_host_name: None,
                 active_eq_preset_id: None,
                 paired_hosts: Vec::new(),
+                touch_bindings: Vec::new(),
             },
         }
     }

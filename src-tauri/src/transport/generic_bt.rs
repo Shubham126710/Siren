@@ -36,6 +36,7 @@ impl GenericBtDriver {
                 primary_host_name: super::read_host_name_cross_platform(),
                 active_eq_preset_id: None,
                 paired_hosts: Vec::new(),
+                touch_bindings: Vec::new(),
             },
         }
     }

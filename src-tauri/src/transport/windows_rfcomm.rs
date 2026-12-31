@@ -147,6 +147,7 @@ impl WindowsSoundcoreTransport {
                 primary_host_name: read_windows_host_name(),
                 active_eq_preset_id: None,
                 paired_hosts: Vec::new(),
+                touch_bindings: Vec::new(),
             },
         }
     }

@@ -9,6 +9,7 @@ import {
   canControlAnc,
   formatSupportBadge,
   getDeviceCapabilities,
+  isOpov1LiveCodec,
   supportsMutatingControls,
 } from "../../lib/deviceCapabilities";
 import { findMatchingPreset, MOCK_DEVICES } from "../../lib/presets";
@@ -85,9 +86,12 @@ export function OverviewTab() {
   const capabilities = getDeviceCapabilities(device?.model);
   const canMutate = supportsMutatingControls(capabilities.supportStatus);
   const canAnc = canControlAnc(capabilities);
+  const isOpov1Live = isConnected && isOpov1LiveCodec(telemetryCodec);
   const supportBadge =
     capabilities.supportStatus !== "verified"
-      ? formatSupportBadge(capabilities.supportStatus)
+      ? isOpov1Live
+        ? "OPOv1 LIVE"
+        : formatSupportBadge(capabilities.supportStatus)
       : null;
   const ancLabel =
     ancMode === "noiseCanceling"

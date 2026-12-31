@@ -33,6 +33,7 @@ import {
   type PairedHostEntry,
   type PassiveTraceSnapshot,
   type SecondaryDeviceStatus,
+  type TouchBindingEntry,
 } from "../lib/audioBridge";
 import {
   canControlAnc,
@@ -170,6 +171,7 @@ interface AppContextValue {
   dualConnections: boolean;
   secondaryDevice: SecondaryDeviceStatus;
   pairedHosts: PairedHostEntry[];
+  touchBindings: TouchBindingEntry[];
   activeEqPresetId: number | null;
   selectedDspPresetId: string;
   setSelectedDspPresetId: (id: string) => void;
@@ -401,6 +403,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     known: false,
   });
   const [pairedHosts, setPairedHosts] = useState<PairedHostEntry[]>([]);
+  const [touchBindings, setTouchBindings] = useState<TouchBindingEntry[]>([]);
   const [activeEqPresetId, setActiveEqPresetId] = useState<number | null>(null);
   const [selectedDspPresetId, setSelectedDspPresetId] = useState<string>(
     "realme-original-sound",
@@ -547,14 +550,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setDevice(telemetryToDeviceInfo(telemetry));
       setTelemetryCodec(telemetry.codec);
       setCharging(telemetry.charging);
-      setActiveEqPresetId(
-        typeof telemetry.activeEqPresetId === "number"
-          ? telemetry.activeEqPresetId
-          : null,
-      );
-      setPairedHosts(
-        Array.isArray(telemetry.pairedHosts) ? telemetry.pairedHosts : [],
-      );
+      if (telemetry.linkState !== "connected") {
+        setActiveEqPresetId(null);
+        setPairedHosts([]);
+        setTouchBindings([]);
+      } else {
+        if (typeof telemetry.activeEqPresetId === "number") {
+          setActiveEqPresetId(telemetry.activeEqPresetId);
+        }
+        if (Array.isArray(telemetry.pairedHosts) && telemetry.pairedHosts.length > 0) {
+          setPairedHosts(telemetry.pairedHosts);
+        }
+        if (Array.isArray(telemetry.touchBindings) && telemetry.touchBindings.length > 0) {
+          setTouchBindings(telemetry.touchBindings);
+        }
+      }
       if (canMutate) {
         setAncMode(telemetry.ancMode);
         const knownPresets = [...BUILTIN_PRESETS, ...customPresets];
@@ -689,14 +699,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
               setDevice(telemetryToDeviceInfo(telemetry));
               setTelemetryCodec(telemetry.codec);
               setCharging(telemetry.charging);
-              setActiveEqPresetId(
-                typeof telemetry.activeEqPresetId === "number"
-                  ? telemetry.activeEqPresetId
-                  : null,
-              );
-              setPairedHosts(
-                Array.isArray(telemetry.pairedHosts) ? telemetry.pairedHosts : [],
-              );
+              if (telemetry.linkState !== "connected") {
+                setActiveEqPresetId(null);
+                setPairedHosts([]);
+                setTouchBindings([]);
+              } else {
+                if (typeof telemetry.activeEqPresetId === "number") {
+                  setActiveEqPresetId(telemetry.activeEqPresetId);
+                }
+                if (Array.isArray(telemetry.pairedHosts) && telemetry.pairedHosts.length > 0) {
+                  setPairedHosts(telemetry.pairedHosts);
+                }
+                if (Array.isArray(telemetry.touchBindings) && telemetry.touchBindings.length > 0) {
+                  setTouchBindings(telemetry.touchBindings);
+                }
+              }
               if (telemetry.primaryHostName !== undefined) {
                 setPrimaryHost(telemetry.primaryHostName ?? null);
               }
@@ -1008,14 +1025,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setDevice(telemetryToDeviceInfo(telemetry));
       setTelemetryCodec(telemetry.codec);
       setCharging(telemetry.charging);
-      setActiveEqPresetId(
-        typeof telemetry.activeEqPresetId === "number"
-          ? telemetry.activeEqPresetId
-          : null,
-      );
-      setPairedHosts(
-        Array.isArray(telemetry.pairedHosts) ? telemetry.pairedHosts : [],
-      );
+      if (telemetry.linkState !== "connected") {
+        setActiveEqPresetId(null);
+        setPairedHosts([]);
+        setTouchBindings([]);
+      } else {
+        if (typeof telemetry.activeEqPresetId === "number") {
+          setActiveEqPresetId(telemetry.activeEqPresetId);
+        }
+        if (Array.isArray(telemetry.pairedHosts) && telemetry.pairedHosts.length > 0) {
+          setPairedHosts(telemetry.pairedHosts);
+        }
+        if (Array.isArray(telemetry.touchBindings) && telemetry.touchBindings.length > 0) {
+          setTouchBindings(telemetry.touchBindings);
+        }
+      }
       if (telemetry.primaryHostName !== undefined) {
         setPrimaryHost(telemetry.primaryHostName ?? null);
       }
@@ -1063,14 +1087,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setDevice(telemetryToDeviceInfo(payload));
       setTelemetryCodec(payload.codec);
       setCharging(payload.charging);
-      setActiveEqPresetId(
-        typeof payload.activeEqPresetId === "number"
-          ? payload.activeEqPresetId
-          : null,
-      );
-      setPairedHosts(
-        Array.isArray(payload.pairedHosts) ? payload.pairedHosts : [],
-      );
+      if (payload.linkState !== "connected") {
+        setActiveEqPresetId(null);
+        setPairedHosts([]);
+        setTouchBindings([]);
+      } else {
+        if (typeof payload.activeEqPresetId === "number") {
+          setActiveEqPresetId(payload.activeEqPresetId);
+        }
+        if (Array.isArray(payload.pairedHosts) && payload.pairedHosts.length > 0) {
+          setPairedHosts(payload.pairedHosts);
+        }
+        if (Array.isArray(payload.touchBindings) && payload.touchBindings.length > 0) {
+          setTouchBindings(payload.touchBindings);
+        }
+      }
       if (payload.primaryHostName !== undefined) {
         setPrimaryHost(payload.primaryHostName ?? null);
       }
@@ -1211,6 +1242,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setDevice((prev) => (prev ? { ...prev, isConnected: false } : prev));
         setSecondaryDevice({ connected: false, name: null, known: false });
         setPairedHosts([]);
+        setTouchBindings([]);
         setActiveEqPresetId(null);
         pushTrace("disconnect_headset", "disconnected", performance.now() - t0, "ok");
       } else {
@@ -1232,14 +1264,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setDevice(telemetryToDeviceInfo(telemetry));
         setTelemetryCodec(telemetry.codec);
         setCharging(telemetry.charging);
-        setActiveEqPresetId(
-          typeof telemetry.activeEqPresetId === "number"
-            ? telemetry.activeEqPresetId
-            : null,
-        );
-        setPairedHosts(
-          Array.isArray(telemetry.pairedHosts) ? telemetry.pairedHosts : [],
-        );
+        if (telemetry.linkState !== "connected") {
+          setActiveEqPresetId(null);
+          setPairedHosts([]);
+          setTouchBindings([]);
+        } else {
+          if (typeof telemetry.activeEqPresetId === "number") {
+            setActiveEqPresetId(telemetry.activeEqPresetId);
+          }
+          if (Array.isArray(telemetry.pairedHosts) && telemetry.pairedHosts.length > 0) {
+            setPairedHosts(telemetry.pairedHosts);
+          }
+          if (Array.isArray(telemetry.touchBindings) && telemetry.touchBindings.length > 0) {
+            setTouchBindings(telemetry.touchBindings);
+          }
+        }
         if (telemetry.primaryHostName !== undefined) {
           setPrimaryHost(telemetry.primaryHostName ?? null);
         }
@@ -1306,14 +1345,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setDevice(telemetryToDeviceInfo(telemetry));
         setTelemetryCodec(telemetry.codec);
         setCharging(telemetry.charging);
-        setActiveEqPresetId(
-          typeof telemetry.activeEqPresetId === "number"
-            ? telemetry.activeEqPresetId
-            : null,
-        );
-        setPairedHosts(
-          Array.isArray(telemetry.pairedHosts) ? telemetry.pairedHosts : [],
-        );
+        if (telemetry.linkState !== "connected") {
+          setActiveEqPresetId(null);
+          setPairedHosts([]);
+          setTouchBindings([]);
+        } else {
+          if (typeof telemetry.activeEqPresetId === "number") {
+            setActiveEqPresetId(telemetry.activeEqPresetId);
+          }
+          if (Array.isArray(telemetry.pairedHosts) && telemetry.pairedHosts.length > 0) {
+            setPairedHosts(telemetry.pairedHosts);
+          }
+          if (Array.isArray(telemetry.touchBindings) && telemetry.touchBindings.length > 0) {
+            setTouchBindings(telemetry.touchBindings);
+          }
+        }
         if (telemetry.primaryHostName !== undefined) {
           setPrimaryHost(telemetry.primaryHostName ?? null);
         }
@@ -1494,6 +1540,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     dualConnections,
     secondaryDevice,
     pairedHosts,
+    touchBindings,
     activeEqPresetId,
     selectedDspPresetId,
     setSelectedDspPresetId,
