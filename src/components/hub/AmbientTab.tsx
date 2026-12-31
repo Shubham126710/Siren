@@ -305,13 +305,17 @@ export function AmbientTab() {
             <span className="text-[#71717a]">Hardware Acoustic Profile</span>
             <span className="text-[#52525b] tabular-nums">
               {capabilities.modelId} ·{" "}
-              {canControl ? "FIXED HARDWARE MODES" : "PROBE ONLY · READ-ONLY"}
+              {isVerifiedAnc
+                ? "VERIFIED · OPOv1 ch.6"
+                : canControl
+                  ? "FIXED HARDWARE MODES"
+                  : "PROBE ONLY · READ-ONLY"}
             </span>
           </div>
 
           <div
             className={`grid grid-cols-1 gap-px bg-[#1c1c1f] ${
-              isWritable ? "md:grid-cols-3" : "md:grid-cols-2"
+              isWritable || isVerifiedAnc ? "md:grid-cols-3" : "md:grid-cols-2"
             }`}
           >
             <div className="bg-black px-6 py-5 min-w-0">
@@ -321,16 +325,18 @@ export function AmbientTab() {
               <div className="mt-1.5 text-[15px] font-medium tracking-[-0.015em] text-[#f4f4f5] truncate">
                 {!isConnected
                   ? "—"
-                  : isWritable
+                  : isWritable || isVerifiedAnc
                     ? ACTIVE_MODE_LABELS[ancMode]
                     : "Not reported"}
               </div>
               <div className="mt-1 font-mono text-[10px] text-[#52525b]">
                 {!isConnected
                   ? "Headset offline"
-                  : !isWritable && capabilities.vendorLabel === "REALME"
-                    ? "Unverified on T310 — use the realme Link app for ANC/Transparency changes"
-                    : `${device?.name ?? capabilities.displayName}`}
+                  : isVerifiedAnc
+                    ? "Verified via OPOv1 ch.6 (0x0404)"
+                    : !isWritable && capabilities.vendorLabel === "REALME"
+                      ? "Unverified on T310 — use the realme Link app for ANC/Transparency changes"
+                      : `${device?.name ?? capabilities.displayName}`}
               </div>
             </div>
 
@@ -354,7 +360,7 @@ export function AmbientTab() {
               </div>
             </div>
 
-            {isWritable && (
+            {(isWritable || isVerifiedAnc) && (
               <div className="bg-black px-6 py-5 min-w-0">
                 <div className="font-mono text-[9.5px] uppercase tracking-[0.12em] text-[#52525b]">
                   Physical Control

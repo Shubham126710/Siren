@@ -43,7 +43,8 @@ export function CommandPalette() {
 
   const items = useMemo<CommandItem[]>(
     () => [
-      { id: "nav-overview", group: "View", label: "Devices", hint: "⌘1", action: () => { navigate("app"); setActiveTab("overview"); } },
+      { id: "nav-overview", group: "View", label: "Overview", hint: "⌘1", action: () => { navigate("app"); setActiveTab("overview"); } },
+      { id: "nav-device", group: "View", label: "Device", action: () => { navigate("app"); setActiveTab("devices"); } },
       { id: "nav-eq", group: "View", label: "EQ", hint: "⌘2", action: () => { navigate("app"); setActiveTab("equalizer"); } },
       { id: "nav-ambient", group: "View", label: "Isolation", hint: "⌘3", action: () => { navigate("app"); setActiveTab("ambient"); } },
       { id: "nav-presets", group: "View", label: "Profiles", hint: "⌘4", action: () => { navigate("app"); setActiveTab("presets"); } },

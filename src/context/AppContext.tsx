@@ -30,6 +30,7 @@ import {
   setEqBandsBridge,
   type HeadsetTelemetry,
   type HostDspStatus,
+  type PairedHostEntry,
   type PassiveTraceSnapshot,
   type SecondaryDeviceStatus,
 } from "../lib/audioBridge";
@@ -168,6 +169,8 @@ interface AppContextValue {
   charging: boolean;
   dualConnections: boolean;
   secondaryDevice: SecondaryDeviceStatus;
+  pairedHosts: PairedHostEntry[];
+  activeEqPresetId: number | null;
   passiveTrace: PassiveTraceSnapshot | null;
   refreshPassiveTrace: () => Promise<void>;
   togglePassiveTrace: (enabled?: boolean) => Promise<void>;
@@ -395,6 +398,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     name: null,
     known: false,
   });
+  const [pairedHosts, setPairedHosts] = useState<PairedHostEntry[]>([]);
+  const [activeEqPresetId, setActiveEqPresetId] = useState<number | null>(null);
   const [passiveTrace, setPassiveTrace] = useState<PassiveTraceSnapshot | null>(null);
   const [experimentalWrites, setExperimentalWrites] = useState(false);
   const [hostDsp, setHostDsp] = useState<HostDspStatus | null>(null);
@@ -537,6 +542,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setDevice(telemetryToDeviceInfo(telemetry));
       setTelemetryCodec(telemetry.codec);
       setCharging(telemetry.charging);
+      setActiveEqPresetId(
+        typeof telemetry.activeEqPresetId === "number"
+          ? telemetry.activeEqPresetId
+          : null,
+      );
+      setPairedHosts(
+        Array.isArray(telemetry.pairedHosts) ? telemetry.pairedHosts : [],
+      );
       if (canMutate) {
         setAncMode(telemetry.ancMode);
         const knownPresets = [...BUILTIN_PRESETS, ...customPresets];
@@ -549,9 +562,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
         }
       } else {
         // Never hydrate cached Soundcore / profiles.json EQ onto a PROBE ONLY device.
+        if (caps.supportsAncControl) {
+          setAncMode(telemetry.ancMode);
+        }
         setEqBands([...DEFAULT_EQ]);
         setDualConnections(false);
-        setSecondaryDevice({ connected: false, name: null, known: false });
+        setSecondaryDevice(
+          telemetry.secondaryDevice ?? { connected: false, name: null, known: false },
+        );
       }
       if (telemetry.primaryHostName !== undefined) {
         setPrimaryHost(telemetry.primaryHostName ?? null);
@@ -666,6 +684,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
               setDevice(telemetryToDeviceInfo(telemetry));
               setTelemetryCodec(telemetry.codec);
               setCharging(telemetry.charging);
+              setActiveEqPresetId(
+                typeof telemetry.activeEqPresetId === "number"
+                  ? telemetry.activeEqPresetId
+                  : null,
+              );
+              setPairedHosts(
+                Array.isArray(telemetry.pairedHosts) ? telemetry.pairedHosts : [],
+              );
               if (telemetry.primaryHostName !== undefined) {
                 setPrimaryHost(telemetry.primaryHostName ?? null);
               }
@@ -704,7 +730,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
                 // Keep live view flat/unreported on non-writable devices while preserving saved Soundcore profile on disk.
                 setEqBands([...DEFAULT_EQ]);
                 setDualConnections(false);
-                setSecondaryDevice({ connected: false, name: null, known: false });
+                setSecondaryDevice(
+                  telemetry.secondaryDevice ?? { connected: false, name: null, known: false },
+                );
                 pushTrace(
                   "connect_headset",
                   `${telemetry.deviceName} (${telemetry.codec})`,
@@ -975,6 +1003,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setDevice(telemetryToDeviceInfo(telemetry));
       setTelemetryCodec(telemetry.codec);
       setCharging(telemetry.charging);
+      setActiveEqPresetId(
+        typeof telemetry.activeEqPresetId === "number"
+          ? telemetry.activeEqPresetId
+          : null,
+      );
+      setPairedHosts(
+        Array.isArray(telemetry.pairedHosts) ? telemetry.pairedHosts : [],
+      );
       if (telemetry.primaryHostName !== undefined) {
         setPrimaryHost(telemetry.primaryHostName ?? null);
       }
@@ -989,7 +1025,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       } else {
         setEqBands([...DEFAULT_EQ]);
         setDualConnections(false);
-        setSecondaryDevice({ connected: false, name: null, known: false });
+        setSecondaryDevice(
+          telemetry.secondaryDevice ?? { connected: false, name: null, known: false },
+        );
       }
       const paired = await listPairedAudioDevices();
       const activeNorm = normalizeAddr(activeAddressRef.current);
@@ -1020,6 +1058,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setDevice(telemetryToDeviceInfo(payload));
       setTelemetryCodec(payload.codec);
       setCharging(payload.charging);
+      setActiveEqPresetId(
+        typeof payload.activeEqPresetId === "number"
+          ? payload.activeEqPresetId
+          : null,
+      );
+      setPairedHosts(
+        Array.isArray(payload.pairedHosts) ? payload.pairedHosts : [],
+      );
       if (payload.primaryHostName !== undefined) {
         setPrimaryHost(payload.primaryHostName ?? null);
       }
@@ -1034,7 +1080,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       } else {
         setEqBands([...DEFAULT_EQ]);
         setDualConnections(false);
-        setSecondaryDevice({ connected: false, name: null, known: false });
+        setSecondaryDevice(
+          payload.secondaryDevice ?? { connected: false, name: null, known: false },
+        );
       }
     }).then((fn) => {
       unlistenTelemetry = fn;
@@ -1157,6 +1205,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         await disconnectHeadset();
         setDevice((prev) => (prev ? { ...prev, isConnected: false } : prev));
         setSecondaryDevice({ connected: false, name: null, known: false });
+        setPairedHosts([]);
+        setActiveEqPresetId(null);
         pushTrace("disconnect_headset", "disconnected", performance.now() - t0, "ok");
       } else {
         let targetAddress = activeAddressRef.current ?? addressForProfile(selectedDeviceId);
@@ -1177,6 +1227,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setDevice(telemetryToDeviceInfo(telemetry));
         setTelemetryCodec(telemetry.codec);
         setCharging(telemetry.charging);
+        setActiveEqPresetId(
+          typeof telemetry.activeEqPresetId === "number"
+            ? telemetry.activeEqPresetId
+            : null,
+        );
+        setPairedHosts(
+          Array.isArray(telemetry.pairedHosts) ? telemetry.pairedHosts : [],
+        );
         if (telemetry.primaryHostName !== undefined) {
           setPrimaryHost(telemetry.primaryHostName ?? null);
         }
@@ -1202,7 +1260,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
         } else {
           setEqBands([...DEFAULT_EQ]);
           setDualConnections(false);
-          setSecondaryDevice({ connected: false, name: null, known: false });
+          setSecondaryDevice(
+            telemetry.secondaryDevice ?? { connected: false, name: null, known: false },
+          );
         }
         pushTrace("connect_headset", `${telemetry.deviceName} (${telemetry.codec})`, performance.now() - t0, "ok");
       }
@@ -1241,6 +1301,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setDevice(telemetryToDeviceInfo(telemetry));
         setTelemetryCodec(telemetry.codec);
         setCharging(telemetry.charging);
+        setActiveEqPresetId(
+          typeof telemetry.activeEqPresetId === "number"
+            ? telemetry.activeEqPresetId
+            : null,
+        );
+        setPairedHosts(
+          Array.isArray(telemetry.pairedHosts) ? telemetry.pairedHosts : [],
+        );
         if (telemetry.primaryHostName !== undefined) {
           setPrimaryHost(telemetry.primaryHostName ?? null);
         }
@@ -1259,7 +1327,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
         } else {
           setEqBands([...DEFAULT_EQ]);
           setDualConnections(false);
-          setSecondaryDevice({ connected: false, name: null, known: false });
+          setSecondaryDevice(
+            telemetry.secondaryDevice ?? { connected: false, name: null, known: false },
+          );
         }
         pushTrace("connect_headset", telemetry.deviceModel, performance.now() - t0, "ok");
       } catch (err) {
@@ -1418,6 +1488,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     charging,
     dualConnections,
     secondaryDevice,
+    pairedHosts,
+    activeEqPresetId,
     passiveTrace,
     refreshPassiveTrace,
     togglePassiveTrace,

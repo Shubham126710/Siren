@@ -145,6 +145,8 @@ impl WindowsSoundcoreTransport {
                 dual_connections: true,
                 secondary_device: SecondaryDeviceStatus::default(),
                 primary_host_name: read_windows_host_name(),
+                active_eq_preset_id: None,
+                paired_hosts: Vec::new(),
             },
         }
     }

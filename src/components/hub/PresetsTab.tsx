@@ -8,6 +8,7 @@ export function PresetsTab() {
   const {
     device,
     eqBands,
+    activeEqPresetId,
     customPresets,
     isEqUpdating,
     commitEq,
@@ -20,6 +21,7 @@ export function PresetsTab() {
   const caps = getDeviceCapabilities(device?.model);
   const canMutate = supportsMutatingControls(caps.supportStatus);
   const canWriteEq = isConnected && canMutate;
+  const isRealme = caps.vendorLabel === "REALME";
   const displayedPresets = presetsForVendor(caps.vendorLabel, customPresets);
   const activePreset = canMutate ? findMatchingPreset(eqBands, displayedPresets) : null;
 
@@ -60,11 +62,18 @@ export function PresetsTab() {
       </div>
 
       {!canMutate && (
-        <div className="px-6 py-2 border-b border-[#1c1c1f] bg-[#050506] font-mono text-[10px] uppercase tracking-[0.08em] text-[#a1a1aa]">
-          Local profile only · hardware writes disabled
-          {caps.vendorLabel === "REALME"
-            ? " — use the realme Link app for EQ changes."
-            : "."}
+        <div className="px-6 py-2 border-b border-[#1c1c1f] bg-[#050506] font-mono text-[10px] uppercase tracking-[0.08em] text-[#a1a1aa] flex items-center justify-between gap-4 flex-wrap">
+          <span>
+            Local profile only · hardware writes disabled
+            {caps.vendorLabel === "REALME"
+              ? " — 0x0122 returned 0 custom HW slots on T310."
+              : "."}
+          </span>
+          {isRealme && activeEqPresetId !== null && (
+            <span className="text-[#f4f4f5]">
+              Live HW 0x010F: #{activeEqPresetId}
+            </span>
+          )}
         </div>
       )}
 
@@ -125,7 +134,9 @@ export function PresetsTab() {
       {/* Hairline-collapsed grid (zero rounding, zero shadows) */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-px bg-[#1c1c1f] border-b border-[#1c1c1f]">
         {displayedPresets.map((preset, idx) => {
-          const isActive = activePreset?.id === preset.id;
+          const isLiveHwSlot =
+            isRealme && activeEqPresetId !== null && idx === activeEqPresetId;
+          const isActive = activePreset?.id === preset.id || isLiveHwSlot;
           return (
             <div
               key={preset.id}
@@ -147,7 +158,13 @@ export function PresetsTab() {
                     {preset.isCustom ? " · CUSTOM" : ""}
                   </span>
                   <span className={isActive ? "text-[#f4f4f5]" : "text-[#52525b]"}>
-                    {isActive ? "ACTIVE" : !canMutate ? "REFERENCE" : ""}
+                    {isLiveHwSlot
+                      ? `LIVE HW #${activeEqPresetId}`
+                      : isActive
+                        ? "ACTIVE"
+                        : !canMutate
+                          ? "REFERENCE"
+                          : ""}
                   </span>
                 </div>
 

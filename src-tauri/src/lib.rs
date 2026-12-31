@@ -14,7 +14,7 @@ use transport::{
     all_driver_descriptors, detect_host_dsp_status, normalize_anc_mode,
     probe_bluetooth_device_readonly, HeadsetTelemetry, HostDspStatus, Opov1ProbeReport,
     PairedAudioDevice, PassiveTraceSnapshot, SecondaryDeviceStatus, SoundcoreState,
-    VendorDriverDescriptor,
+    TouchBindingEntry, VendorDriverDescriptor,
 };
 
 pub struct AppState {
@@ -197,6 +197,26 @@ async fn probe_realme_ch6(
     soundcore: State<'_, SoundcoreState>,
 ) -> Result<Opov1ProbeReport, String> {
     with_transport(soundcore, |t| t.probe_ch6_readonly()).await
+}
+
+#[tauri::command]
+async fn query_realme_touch_bindings(
+    soundcore: State<'_, SoundcoreState>,
+) -> Result<Vec<TouchBindingEntry>, String> {
+    with_transport(soundcore, |t| t.query_touch_bindings()).await
+}
+
+#[tauri::command]
+async fn set_realme_touch_binding(
+    side: String,
+    gesture: String,
+    action_code: u8,
+    soundcore: State<'_, SoundcoreState>,
+) -> Result<(), String> {
+    with_transport(soundcore, move |t| {
+        t.set_touch_binding(&side, &gesture, action_code)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -441,6 +461,8 @@ pub fn run() {
             set_passive_trace_enabled,
             set_experimental_writes,
             probe_realme_ch6,
+            query_realme_touch_bindings,
+            set_realme_touch_binding,
             get_host_dsp_status,
             list_vendor_drivers,
             probe_bluetooth_device,

@@ -22,6 +22,19 @@ export interface SecondaryDeviceStatus {
   known?: boolean;
 }
 
+export interface PairedHostEntry {
+  name: string;
+  connected: boolean;
+  isThisDevice: boolean;
+}
+
+export interface TouchBindingEntry {
+  side: string;
+  gesture: string;
+  actionCode: number;
+  actionLabel: string;
+}
+
 export interface PassiveTraceEvent {
   timestampMs: number;
   channel: number;
@@ -77,6 +90,8 @@ export interface HeadsetTelemetry {
   dualConnections?: boolean;
   secondaryDevice?: SecondaryDeviceStatus;
   primaryHostName?: string | null;
+  activeEqPresetId?: number | null;
+  pairedHosts?: PairedHostEntry[];
 }
 
 export interface OfflinePreset {
@@ -324,6 +339,29 @@ export async function probeRealmeCh6(): Promise<Opov1ProbeReport> {
     return invoke<Opov1ProbeReport>("probe_realme_ch6");
   }
   throw new Error("ch.6 OPOv1 probe is only available in the macOS desktop app");
+}
+
+export async function queryRealmeTouchBindings(): Promise<TouchBindingEntry[]> {
+  if (isTauriRuntime()) {
+    return invoke<TouchBindingEntry[]>("query_realme_touch_bindings");
+  }
+  throw new Error("Touch binding query is only available in the macOS desktop app");
+}
+
+export async function setRealmeTouchBinding(
+  side: string,
+  gesture: string,
+  actionCode: number,
+): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke<void>("set_realme_touch_binding", {
+      side,
+      gesture,
+      actionCode,
+    });
+    return;
+  }
+  throw new Error("Touch binding remap is only available in the macOS desktop app");
 }
 
 export async function getHostDspStatus(): Promise<HostDspStatus> {

@@ -19,6 +19,7 @@ export function EqualizerTab() {
   const {
     device,
     eqBands,
+    activeEqPresetId,
     customPresets,
     hostDsp,
     isEqUpdating,
@@ -36,12 +37,17 @@ export function EqualizerTab() {
   const canWriteEq = isConnected && canMutate;
   const isRealme = caps.vendorLabel === "REALME";
   const displayedPresets = presetsForVendor(caps.vendorLabel, customPresets);
+  const liveHwPreset =
+    isRealme && activeEqPresetId !== null
+      ? displayedPresets[activeEqPresetId] ?? null
+      : null;
   const [selectedDspPresetId, setSelectedDspPresetId] = useState<string>(
     "realme-original-sound",
   );
   const activePreset = canMutate
     ? findMatchingPreset(eqBands, displayedPresets)
     : displayedPresets.find((p) => p.id === selectedDspPresetId) ??
+      liveHwPreset ??
       displayedPresets[0] ??
       null;
   const displayedBands = canMutate
@@ -220,6 +226,15 @@ export function EqualizerTab() {
             <span className="uppercase tracking-[0.08em] text-[#f4f4f5]">DSP Path</span>
             {" · "}
             {hostDsp?.status ?? "Host DSP unavailable — no hardware ch.6 EQ writes sent."}
+            {isRealme && activeEqPresetId !== null && (
+              <>
+                {" · "}
+                <span className="text-[#f4f4f5]">
+                  Live HW 0x010F: #{activeEqPresetId}
+                  {liveHwPreset ? ` (${liveHwPreset.label})` : ""}
+                </span>
+              </>
+            )}
           </span>
           <span className="uppercase tracking-[0.08em] text-[#52525b]">
             No HW Write
@@ -232,8 +247,10 @@ export function EqualizerTab() {
             No vendor presets registered
           </div>
         ) : (
-          displayedPresets.map((preset) => {
+          displayedPresets.map((preset, idx) => {
             const isSelected = activePreset?.id === preset.id;
+            const isLiveHwSlot =
+              isRealme && activeEqPresetId !== null && idx === activeEqPresetId;
             return (
               <button
                 key={preset.id}
@@ -251,10 +268,16 @@ export function EqualizerTab() {
                 }`}
               >
                 {preset.label}
-                {!canMutate && (
-                  <span className="ml-1.5 text-[8.5px] uppercase tracking-[0.08em] text-[#52525b]">
-                    DSP
+                {isLiveHwSlot ? (
+                  <span className="ml-1.5 px-1 py-0.5 border border-[#3f3f46] bg-[#0a0a0c] text-[8px] uppercase tracking-[0.08em] text-[#f4f4f5]">
+                    Live HW #{activeEqPresetId}
                   </span>
+                ) : (
+                  !canMutate && (
+                    <span className="ml-1.5 text-[8.5px] uppercase tracking-[0.08em] text-[#52525b]">
+                      DSP
+                    </span>
+                  )
                 )}
                 <span
                   aria-hidden="true"

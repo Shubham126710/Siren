@@ -23,7 +23,7 @@ const NAV_ITEMS: readonly {
   { id: "equalizer", label: "Equalizer", shortcut: "⌘2", Icon: SlidersVertical },
   { id: "ambient", label: "Ambient Sound", shortcut: "⌘3", Icon: Waves },
   { id: "presets", label: "Presets", shortcut: "⌘4", Icon: Bookmark },
-  { id: "devices", label: "Devices", Icon: Headphones },
+  { id: "devices", label: "Device", Icon: Headphones },
   { id: "diagnostics", label: "Diagnostics", shortcut: "⌘5", Icon: Activity },
   { id: "settings", label: "Settings", shortcut: "⌘,", Icon: Settings },
 ];

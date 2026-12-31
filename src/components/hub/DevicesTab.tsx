@@ -4,7 +4,10 @@ import { useApp } from "../../context/AppContext";
 import {
   isTauriRuntime,
   listPairedAudioDevices,
+  queryRealmeTouchBindings,
+  setRealmeTouchBinding,
   type PairedAudioDevice,
+  type TouchBindingEntry,
 } from "../../lib/audioBridge";
 import {
   formatFeatureLevel,
@@ -31,6 +34,18 @@ function inferProfileId(name: string, model: string): DeviceProfileId {
   return "space-q45";
 }
 
+const TOUCH_ACTION_OPTIONS: readonly { code: number; label: string }[] = [
+  { code: 0x00, label: "None" },
+  { code: 0x01, label: "Play / Pause" },
+  { code: 0x04, label: "Voice Assistant" },
+  { code: 0x05, label: "Previous Track" },
+  { code: 0x06, label: "Next Track" },
+  { code: 0x08, label: "Switch Noise Control" },
+  { code: 0x0b, label: "Volume Up" },
+  { code: 0x0c, label: "Volume Down" },
+  { code: 0x11, label: "Game Mode" },
+];
+
 export function DevicesTab() {
   const {
     device,
@@ -38,6 +53,8 @@ export function DevicesTab() {
     selectedDeviceId,
     dualConnections,
     secondaryDevice,
+    pairedHosts,
+    experimentalWrites,
     isDualUpdating,
     toggleDualConnections,
     isSwitchingDevice,
@@ -47,6 +64,11 @@ export function DevicesTab() {
   } = useApp();
 
   const [showPairHint, setShowPairHint] = useState(false);
+  const [matrixOpen, setMatrixOpen] = useState(false);
+  const [liveBindings, setLiveBindings] = useState<TouchBindingEntry[] | null>(null);
+  const [gestureBusy, setGestureBusy] = useState(false);
+  const [gestureMsg, setGestureMsg] = useState<string | null>(null);
+  const [gestureErr, setGestureErr] = useState<string | null>(null);
   const [pairedSoundcore, setPairedSoundcore] = useState<PairedAudioDevice[]>([]);
   const isConnected = device?.isConnected ?? false;
   const secondaryConnected = secondaryDevice.connected;
@@ -118,6 +140,78 @@ export function DevicesTab() {
   const liveFirmware =
     device?.firmware && device.firmware !== "—" ? device.firmware : "—";
   const isUnverifiedControls = capabilities.controlsVerified === false;
+  const isRealme = capabilities.vendorLabel === "REALME";
+
+  useEffect(() => {
+    setLiveBindings(null);
+    setGestureMsg(null);
+    setGestureErr(null);
+  }, [activeModel, isConnected]);
+
+  const handleReadLiveGestures = async () => {
+    setGestureBusy(true);
+    setGestureErr(null);
+    setGestureMsg(null);
+    try {
+      const rows = await queryRealmeTouchBindings();
+      setLiveBindings(rows);
+      setGestureMsg(
+        rows.length > 0
+          ? `Read ${rows.length} binding${rows.length === 1 ? "" : "s"} via 0x0108`
+          : "T310 returned 0 bindings (0x8108)",
+      );
+    } catch (err) {
+      setGestureErr(err instanceof Error ? err.message : String(err));
+    } finally {
+      setGestureBusy(false);
+    }
+  };
+
+  const handleRemapGesture = async (
+    side: string,
+    gesture: string,
+    actionCode: number,
+  ) => {
+    setGestureBusy(true);
+    setGestureErr(null);
+    setGestureMsg(null);
+    try {
+      await setRealmeTouchBinding(side, gesture, actionCode);
+      const label =
+        TOUCH_ACTION_OPTIONS.find((o) => o.code === actionCode)?.label ??
+        `0x${actionCode.toString(16).padStart(2, "0")}`;
+      setLiveBindings((prev) =>
+        prev
+          ? prev.map((b) =>
+              b.side === side && b.gesture === gesture
+                ? { ...b, actionCode, actionLabel: label }
+                : b,
+            )
+          : prev,
+      );
+      setGestureMsg(`ACK 0x8401 OK · ${side} ${gesture} → ${label}`);
+    } catch (err) {
+      setGestureErr(err instanceof Error ? err.message : String(err));
+    } finally {
+      setGestureBusy(false);
+    }
+  };
+
+  const matrixSummary = (() => {
+    const rows = capabilities.featureMatrix ?? [];
+    const verified = rows.filter((r) => r.level === "verified").length;
+    const dsp = rows.filter((r) => r.level === "host_dsp").length;
+    const exp = rows.filter((r) => r.level === "experimental").length;
+    const unsupported = rows.filter((r) => r.level === "unsupported").length;
+    return [
+      verified > 0 ? `VERIFIED: ${verified}` : null,
+      exp > 0 ? `EXP: ${exp}` : null,
+      dsp > 0 ? `HOST DSP: ${dsp}` : null,
+      unsupported > 0 ? `UNSUPPORTED: ${unsupported}` : null,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  })();
 
   // Group controls strictly from registry in consistent category order
   const groupedControls = CATEGORY_ORDER.map((category) => ({
@@ -145,13 +239,13 @@ export function DevicesTab() {
   return (
     <div className="h-full min-h-0 w-full min-w-0 flex flex-col bg-black lg:overflow-hidden">
       {/* Header */}
-      <div className="shrink-0 px-6 py-3 border-b border-[#1c1c1f] flex items-center justify-between gap-4">
+      <div className="shrink-0 px-6 py-2.5 border-b border-[#1c1c1f] flex items-center justify-between gap-4">
         <div>
           <p className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#71717a] tabular-nums">
             Active Hardware · {device?.model ?? "—"}
           </p>
-          <h2 className="mt-0.5 text-[20px] font-medium tracking-[-0.025em] text-[#f4f4f5]">
-            Devices
+          <h2 className="mt-0.5 text-[19px] font-medium tracking-[-0.025em] text-[#f4f4f5]">
+            Device
           </h2>
         </div>
 
@@ -185,7 +279,7 @@ export function DevicesTab() {
               </span>
             </div>
 
-            <div className="h-[192px] w-full bg-black border border-[#1c1c1f] p-3 overflow-hidden flex items-center justify-center">
+            <div className="h-[164px] w-full bg-black border border-[#1c1c1f] p-2.5 overflow-hidden flex items-center justify-center">
               <HardwareRender
                 deviceId={selectedDeviceId}
                 name={device?.name ?? capabilities.displayName}
@@ -194,8 +288,8 @@ export function DevicesTab() {
               />
             </div>
 
-            <div className="mt-3.5">
-              <h3 className="text-[18px] font-medium tracking-[-0.02em] text-[#f4f4f5] truncate">
+            <div className="mt-3">
+              <h3 className="text-[17px] font-medium tracking-[-0.02em] text-[#f4f4f5] truncate">
                 {device?.name ?? capabilities.displayName}
               </h3>
               <p className="mt-1 font-mono text-[10.5px] tabular-nums text-[#71717a]">
@@ -204,7 +298,7 @@ export function DevicesTab() {
             </div>
           </div>
 
-          <div className="h-8 px-3 border border-[#1c1c1f] bg-[#070708] flex items-center justify-between font-mono text-[9.5px] uppercase tracking-[0.1em]">
+          <div className="h-7 px-3 border border-[#1c1c1f] bg-[#070708] flex items-center justify-between font-mono text-[9.5px] uppercase tracking-[0.1em]">
             <span className="text-[#f4f4f5]">
               {formatSupportBadge(capabilities.supportStatus)}
             </span>
@@ -216,6 +310,57 @@ export function DevicesTab() {
 
         {/* Right Column: Dual Connections + Hardware Controls (inner scroll only if short) */}
         <div className="flex flex-col divide-y divide-[#1c1c1f] min-w-0 min-h-0 bg-black lg:overflow-hidden">
+          {!capabilities.supportsDualConnections && (isRealme || pairedHosts.length > 0) && (
+            <section className="shrink-0 px-4 py-2.5 space-y-1.5">
+              <div className="flex items-baseline justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="font-mono text-[9px] uppercase tracking-[0.12em] text-[#71717a]">
+                    Multipoint · OPOv1 0x0112
+                  </p>
+                  <h3 className="mt-0.5 text-[14px] font-medium tracking-[-0.015em] text-[#f4f4f5]">
+                    Dual Connectivity (Multipoint)
+                  </h3>
+                </div>
+                <span className="font-mono text-[9px] uppercase tracking-[0.08em] text-[#52525b] shrink-0 tabular-nums">
+                  {pairedHosts.length > 0
+                    ? `${pairedHosts.filter((h) => h.connected).length} Active · ${pairedHosts.length} Paired`
+                    : "Not reported"}
+                </span>
+              </div>
+
+              {pairedHosts.length > 0 ? (
+                <div className="divide-y divide-[#141417] border border-[#1c1c1f] bg-black font-mono">
+                  {pairedHosts.map((host) => (
+                    <div
+                      key={`${host.name}-${host.isThisDevice ? "this" : "peer"}`}
+                      className="px-3 py-1 flex items-center justify-between gap-3 min-w-0"
+                    >
+                      <span className="inline-flex items-center gap-1.5 text-[10.5px] text-[#f4f4f5] min-w-0 truncate">
+                        <span
+                          className="w-1.5 h-1.5 shrink-0"
+                          style={{
+                            backgroundColor: host.connected ? "#f4f4f5" : "#3f3f46",
+                          }}
+                        />
+                        <span className="truncate">{host.name}</span>
+                      </span>
+                      <span className="text-[9px] uppercase tracking-[0.08em] text-[#71717a] shrink-0 whitespace-nowrap">
+                        {host.connected
+                          ? host.isThisDevice
+                            ? "Active · This Host"
+                            : "Connected"
+                          : "Paired"}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="px-3 py-1.5 border border-[#1c1c1f] bg-[#050506] font-mono text-[10px] text-[#52525b]">
+                  Waiting for OPOv1 0x0112 paired-host response…
+                </div>
+              )}
+            </section>
+          )}
           {capabilities.supportsDualConnections && (
             <section className="shrink-0 p-3.5 px-4 space-y-2">
               <div className="flex items-start justify-between gap-3">
@@ -313,79 +458,179 @@ export function DevicesTab() {
           )}
 
           {/* Device-Specific Hardware Controls — compact 2-column grid, inner scroll only on short windows */}
-          <section className="px-4 py-3.5 flex-1 min-w-0 min-h-0 flex flex-col lg:overflow-hidden">
-            <div className="shrink-0 flex items-baseline justify-between gap-4 mb-2">
+          <section className="px-4 py-2.5 flex-1 min-w-0 min-h-0 flex flex-col lg:overflow-hidden">
+            <div className="shrink-0 flex items-center justify-between gap-3 mb-2">
               <div className="min-w-0">
-                <p className="font-mono text-[9.5px] uppercase tracking-[0.12em] text-[#71717a] flex items-center gap-2 flex-wrap">
+                <p className="font-mono text-[9px] uppercase tracking-[0.12em] text-[#71717a] flex items-center gap-2 flex-wrap">
                   <span>On-Device Mappings · {activeModel}</span>
-                  {isUnverifiedControls && (
-                    <span className="px-1.5 py-0.5 border border-[#27272a] bg-[#0a0a0c] text-[8.5px] tracking-[0.1em] text-[#a1a1aa]">
-                      REFERENCE ONLY · UNVERIFIED
+                  {isUnverifiedControls && !liveBindings && (
+                    <span className="px-1.5 py-0.5 border border-[#27272a] bg-[#0a0a0c] text-[8px] tracking-[0.1em] text-[#a1a1aa]">
+                      REFERENCE ONLY
+                    </span>
+                  )}
+                  {liveBindings && (
+                    <span className="px-1.5 py-0.5 border border-[#3f3f46] bg-[#0a0a0c] text-[8px] tracking-[0.1em] text-[#f4f4f5]">
+                      LIVE · 0x0108
                     </span>
                   )}
                 </p>
-                <h3 className="mt-0.5 text-[15px] font-medium tracking-[-0.015em] text-[#f4f4f5]">
+                <h3 className="mt-0.5 text-[14px] font-medium tracking-[-0.015em] text-[#f4f4f5]">
                   {isUnverifiedControls ? "TWS Touch Controls" : "Hardware Controls"}
                 </h3>
-                {isUnverifiedControls && (
-                  <p className="font-mono text-[9.5px] text-[#52525b] mt-0.5">
-                    Read-only reference · no live write sync
-                  </p>
-                )}
               </div>
-              <span className="font-mono text-[9.5px] tabular-nums text-[#52525b] shrink-0">
-                {String(capabilities.controls.length).padStart(2, "0")} BINDINGS
-              </span>
+              <div className="flex items-center gap-2 shrink-0">
+                {isRealme && isConnected && (
+                  <button
+                    type="button"
+                    disabled={gestureBusy}
+                    onClick={() => void handleReadLiveGestures()}
+                    className="h-6 px-2 border border-[#27272a] hover:border-[#f4f4f5] font-mono text-[9px] uppercase tracking-[0.06em] text-[#d4d4d8] hover:text-[#f4f4f5] cursor-pointer disabled:opacity-40"
+                  >
+                    {gestureBusy ? "…" : "Read Live (0x0108)"}
+                  </button>
+                )}
+                <span className="font-mono text-[9px] tabular-nums text-[#52525b] shrink-0">
+                  {String(liveBindings ? liveBindings.length : capabilities.controls.length).padStart(2, "0")} BINDINGS
+                </span>
+              </div>
             </div>
 
-            <div className="flex-1 min-h-0 overflow-y-auto siren-scroll pr-1 space-y-4">
+            {(gestureMsg || gestureErr) && (
+              <div
+                className={`shrink-0 mb-2 px-2.5 py-1 border font-mono text-[9.5px] ${
+                  gestureErr
+                    ? "border-[#dc2626]/40 text-[#fca5a5] bg-black"
+                    : "border-[#27272a] text-[#d4d4d8] bg-[#070708]"
+                }`}
+              >
+                {gestureErr ?? gestureMsg}
+              </div>
+            )}
+
+            <div className="flex-1 min-h-0 overflow-y-auto siren-scroll pr-1 space-y-2.5">
               {capabilities.featureMatrix && capabilities.featureMatrix.length > 0 && (
-                <div>
-                  <div className="font-mono text-[9px] uppercase tracking-[0.12em] text-[#52525b] pb-1 border-b border-[#1c1c1f]">
-                    Feature Support Matrix
-                  </div>
-                  <div className="divide-y divide-[#141417]">
-                    {capabilities.featureMatrix.map((row) => (
-                      <div
-                        key={row.feature}
-                        className="py-1.5 grid grid-cols-12 items-center gap-2 font-mono text-[10px] min-w-0"
-                      >
-                        <span className="col-span-4 text-[#f4f4f5] truncate">
-                          {row.feature}
-                        </span>
-                        <span className="col-span-4">
-                          <span
-                            className={`px-1.5 py-0.5 border text-[8.5px] uppercase tracking-[0.08em] whitespace-nowrap ${
-                              row.level === "verified"
-                                ? "border-[#3f3f46] text-[#f4f4f5] bg-[#0a0a0c]"
-                                : row.level === "experimental"
-                                  ? "border-[#3f2a0f] text-[#fbbf24] bg-[#0a0702]"
-                                  : row.level === "host_dsp"
-                                    ? "border-[#27272a] text-[#d4d4d8] bg-[#070708]"
-                                    : "border-[#1c1c1f] text-[#52525b] bg-black"
-                            }`}
-                          >
-                            {formatFeatureLevel(row.level)}
-                          </span>
-                        </span>
-                        <span
-                          className="col-span-4 text-[#52525b] truncate text-right"
-                          title={row.note}
+                <div className="border border-[#1c1c1f] bg-[#050506]">
+                  <button
+                    type="button"
+                    onClick={() => setMatrixOpen((open) => !open)}
+                    className="w-full px-3 py-1.5 flex items-center justify-between gap-2 font-mono text-[9px] uppercase tracking-[0.1em] text-[#a1a1aa] hover:text-[#f4f4f5] cursor-pointer"
+                  >
+                    <span className="truncate">
+                      Feature Support Matrix · <span className="text-[#71717a]">{matrixSummary}</span>
+                    </span>
+                    <span className="text-[#f4f4f5] shrink-0">
+                      {matrixOpen ? "Hide" : "Show"}
+                    </span>
+                  </button>
+                  {matrixOpen && (
+                    <div className="px-3 pb-2 divide-y divide-[#141417] border-t border-[#1c1c1f]">
+                      {capabilities.featureMatrix.map((row) => (
+                        <div
+                          key={row.feature}
+                          className="py-1 grid grid-cols-12 items-center gap-2 font-mono text-[9.5px] min-w-0"
                         >
-                          {row.note}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
+                          <span className="col-span-4 text-[#f4f4f5] truncate">
+                            {row.feature}
+                          </span>
+                          <span className="col-span-4">
+                            <span
+                              className={`px-1.5 py-0.5 border text-[8px] uppercase tracking-[0.08em] whitespace-nowrap ${
+                                row.level === "verified"
+                                  ? "border-[#3f3f46] text-[#f4f4f5] bg-[#0a0a0c]"
+                                  : row.level === "experimental"
+                                    ? "border-[#3f2a0f] text-[#fbbf24] bg-[#0a0702]"
+                                    : row.level === "host_dsp"
+                                      ? "border-[#27272a] text-[#d4d4d8] bg-[#070708]"
+                                      : "border-[#1c1c1f] text-[#52525b] bg-black"
+                              }`}
+                            >
+                              {formatFeatureLevel(row.level)}
+                            </span>
+                          </span>
+                          <span
+                            className="col-span-4 text-[#52525b] truncate text-right"
+                            title={row.note}
+                          >
+                            {row.note}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               )}
 
-              {groupedControls.length === 0 ? (
-                <div className="py-8 px-4 border border-[#1c1c1f] bg-black font-mono text-[11px] text-[#52525b] text-center">
+              {liveBindings && liveBindings.length > 0 ? (
+                <div className="space-y-1.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-5 gap-y-1.5">
+                    {(["left", "right"] as const).map((side) => {
+                      const rows = liveBindings.filter((b) => b.side === side);
+                      if (rows.length === 0) return null;
+                      return (
+                        <div key={side} className="min-w-0">
+                          <div className="font-mono text-[9px] uppercase tracking-[0.12em] text-[#52525b] pb-1 border-b border-[#1c1c1f]">
+                            {side === "left" ? "Left Bud" : "Right Bud"}
+                          </div>
+                          <div className="divide-y divide-[#141417]">
+                            {rows.map((b) => (
+                              <div
+                                key={`${b.side}-${b.gesture}`}
+                                className="py-1 flex items-center justify-between gap-2 min-w-0"
+                              >
+                                <span className="font-mono text-[10px] uppercase tracking-[0.06em] text-[#a1a1aa] shrink-0">
+                                  {b.gesture}
+                                </span>
+                                {experimentalWrites ? (
+                                  <select
+                                    disabled={gestureBusy}
+                                    value={b.actionCode}
+                                    onChange={(e) =>
+                                      void handleRemapGesture(
+                                        b.side,
+                                        b.gesture,
+                                        Number(e.target.value),
+                                      )
+                                    }
+                                    aria-label={`${b.side} ${b.gesture} action`}
+                                    className="h-6 px-1.5 bg-black border border-[#3f2a0f] font-mono text-[9.5px] text-[#f4f4f5] focus:border-[#fbbf24] focus:outline-none"
+                                  >
+                                    {!TOUCH_ACTION_OPTIONS.some(
+                                      (o) => o.code === b.actionCode,
+                                    ) && (
+                                      <option value={b.actionCode}>
+                                        {b.actionLabel}
+                                      </option>
+                                    )}
+                                    {TOUCH_ACTION_OPTIONS.map((opt) => (
+                                      <option key={opt.code} value={opt.code}>
+                                        {opt.label}
+                                      </option>
+                                    ))}
+                                  </select>
+                                ) : (
+                                  <kbd className="font-mono text-[9.5px] px-1.5 py-0.5 border border-[#27272a] bg-[#0a0a0c] text-[#f4f4f5] whitespace-nowrap shrink-0">
+                                    {b.actionLabel}
+                                  </kbd>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  {!experimentalWrites && (
+                    <p className="font-mono text-[9px] text-[#52525b]">
+                      Unlock Experimental Writes (OPOv1 ch.6) in Settings / Diagnostics to test 0x0401 remapping.
+                    </p>
+                  )}
+                </div>
+              ) : groupedControls.length === 0 ? (
+                <div className="py-6 px-4 border border-[#1c1c1f] bg-black font-mono text-[11px] text-[#52525b] text-center">
                   No control map registered for this model.
                 </div>
               ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-5 gap-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-5 gap-y-2.5">
                   {groupedControls.map(({ category, items }) => (
                     <div key={category} className="min-w-0">
                       <div className="font-mono text-[9px] uppercase tracking-[0.12em] text-[#52525b] pb-1 border-b border-[#1c1c1f]">
@@ -395,15 +640,15 @@ export function DevicesTab() {
                         {items.map((ctrl) => (
                           <div
                             key={`${category}-${ctrl.action}`}
-                            className="py-1 flex items-center justify-between gap-2 min-w-0"
+                            className="py-0.5 flex items-center justify-between gap-2 min-w-0"
                           >
                             <span
-                              className="text-[11.5px] text-[#d4d4d8] truncate min-w-0"
+                              className="text-[11px] text-[#d4d4d8] truncate min-w-0"
                               title={ctrl.notes ? `${ctrl.action} · ${ctrl.notes}` : ctrl.action}
                             >
                               {ctrl.action}
                             </span>
-                            <kbd className="font-mono text-[9.5px] px-1.5 py-0.5 border border-[#27272a] bg-[#0a0a0c] text-[#f4f4f5] whitespace-nowrap shrink-0">
+                            <kbd className="font-mono text-[9px] px-1.5 py-0.5 border border-[#27272a] bg-[#0a0a0c] text-[#f4f4f5] whitespace-nowrap shrink-0">
                               {ctrl.gesture}
                             </kbd>
                           </div>

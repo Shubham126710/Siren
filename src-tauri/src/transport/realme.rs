@@ -218,23 +218,30 @@ pub const OPOV1_SYNC_BYTE: u8 = 0xaa;
 pub const OPOV1_CMD_HELLO: u16 = 0x0100;
 pub const OPOV1_CMD_QUERY_FIRMWARE: u16 = 0x0105;
 pub const OPOV1_CMD_QUERY_BATTERY: u16 = 0x0106;
+pub const OPOV1_CMD_QUERY_GESTURES: u16 = 0x0108;
 pub const OPOV1_CMD_QUERY_ANC: u16 = 0x010c;
 #[allow(dead_code)]
 pub const OPOV1_CMD_QUERY_FEATURES: u16 = 0x010d;
-#[allow(dead_code)]
 pub const OPOV1_CMD_QUERY_EQ: u16 = 0x010f;
 pub const OPOV1_CMD_QUERY_DUAL_DEVICES: u16 = 0x0112;
+pub const OPOV1_CMD_SET_GESTURE: u16 = 0x0401;
 pub const OPOV1_CMD_SET_ANC: u16 = 0x0404;
 pub const OPOV1_CMD_AUTH: u16 = 0x8500;
 
 pub const OPOV1_RSP_HELLO: u16 = 0x8100;
 pub const OPOV1_RSP_QUERY_FIRMWARE: u16 = 0x8105;
 pub const OPOV1_RSP_QUERY_BATTERY: u16 = 0x8106;
+pub const OPOV1_RSP_QUERY_GESTURES: u16 = 0x8108;
 pub const OPOV1_RSP_QUERY_ANC: u16 = 0x810c;
-#[allow(dead_code)]
 pub const OPOV1_RSP_QUERY_EQ: u16 = 0x810f;
 pub const OPOV1_RSP_QUERY_DUAL_DEVICES: u16 = 0x8112;
+pub const OPOV1_RSP_ACK_GESTURE: u16 = 0x8401;
 pub const OPOV1_RSP_ACK_ANC: u16 = 0x8404;
+
+pub const OPOV1_GESTURE_ACTIONS: &[u8] = &[
+    0x1f, 0x1b, 0x1a, 0x11, 0x0d, 0x0c, 0x0b, 0x08, 0x06, 0x05, 0x04, 0x03, 0x01, 0x00,
+];
+pub const OPOV1_TOUCH_AREA: u8 = 0x01;
 
 pub const OPOV1_AUTH_TOKEN: &[u8] = &[0x00, 0xb5, 0x50, 0xa0, 0x69];
 
@@ -437,6 +444,125 @@ pub fn decode_opov1_dual_devices(payload: &[u8]) -> Vec<(String, bool, bool)> {
     out
 }
 
+/// Structured paired/connected host entry decoded from OPOv1 `0x8112`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct PairedHostEntry {
+    pub name: String,
+    pub connected: bool,
+    pub is_this_device: bool,
+}
+
+/// Structured touch control binding decoded from OPOv1 `0x8108`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct TouchBindingEntry {
+    pub side: String,
+    pub gesture: String,
+    pub action_code: u8,
+    pub action_label: String,
+}
+
+pub fn gesture_action_label(code: u8) -> &'static str {
+    match code {
+        0x00 => "None",
+        0x01 => "Play / Pause",
+        0x03 | 0x04 => "Voice Assistant",
+        0x05 => "Previous Track",
+        0x06 => "Next Track",
+        0x08 => "Switch Noise Control",
+        0x0b => "Volume Up",
+        0x0c => "Volume Down",
+        0x0d => "Switch Device",
+        0x11 => "Game Mode",
+        0x1a | 0x1b => "AI Translate",
+        0x1f => "AI Assistant",
+        _ => "Unknown Action",
+    }
+}
+
+fn gesture_side_byte(side: &str) -> Result<u8, String> {
+    match side.trim().to_ascii_lowercase().as_str() {
+        "left" | "l" => Ok(0x01),
+        "right" | "r" => Ok(0x02),
+        other => Err(format!("Unsupported earbud side: {other}")),
+    }
+}
+
+fn gesture_kind_byte(gesture: &str) -> Result<u8, String> {
+    match gesture.trim().to_ascii_lowercase().as_str() {
+        "double" | "double_tap" | "double-tap" => Ok(0x02),
+        "triple" | "triple_tap" | "triple-tap" => Ok(0x03),
+        "hold" | "press_hold" | "press-hold" => Ok(0x04),
+        other => Err(format!("Unsupported touch gesture: {other}")),
+    }
+}
+
+pub fn build_opov1_query_gestures_frame(seq: u8) -> Vec<u8> {
+    let mut payload = Vec::with_capacity(1 + OPOV1_GESTURE_ACTIONS.len());
+    payload.push(OPOV1_GESTURE_ACTIONS.len() as u8);
+    payload.extend_from_slice(OPOV1_GESTURE_ACTIONS);
+    build_opov1_frame(seq, OPOV1_CMD_QUERY_GESTURES, &payload)
+}
+
+pub fn build_opov1_set_gesture_frame(
+    seq: u8,
+    side: &str,
+    gesture: &str,
+    action_code: u8,
+) -> Result<Vec<u8>, String> {
+    let side_b = gesture_side_byte(side)?;
+    let gesture_b = gesture_kind_byte(gesture)?;
+    Ok(build_opov1_frame(
+        seq,
+        OPOV1_CMD_SET_GESTURE,
+        &[0x01, side_b, OPOV1_TOUCH_AREA, gesture_b, action_code],
+    ))
+}
+
+/// Decode Earshot `RSP_QUERY_GESTURES` (`0x8108`) payload:
+/// `[status(0x00), count, ...(side, area(0x01), gesture, action_code)]`.
+pub fn decode_opov1_gestures(payload: &[u8]) -> Vec<TouchBindingEntry> {
+    if payload.len() < 2 || payload[0] != 0x00 {
+        return Vec::new();
+    }
+    let count = payload[1] as usize;
+    let data = &payload[2..];
+    let limit = (count * 4).min(data.len().saturating_sub(data.len() % 4));
+    let mut out = Vec::new();
+    for chunk in data[..limit].chunks_exact(4) {
+        let side = match chunk[0] {
+            0x01 => "left",
+            0x02 => "right",
+            _ => continue,
+        };
+        if chunk[1] != OPOV1_TOUCH_AREA {
+            continue;
+        }
+        let gesture = match chunk[2] {
+            0x02 => "double",
+            0x03 => "triple",
+            0x04 => "hold",
+            _ => continue,
+        };
+        let action_code = chunk[3];
+        out.push(TouchBindingEntry {
+            side: side.to_string(),
+            gesture: gesture.to_string(),
+            action_code,
+            action_label: gesture_action_label(action_code).to_string(),
+        });
+    }
+    out
+}
+
+pub fn parse_opov1_gesture_ack_status(bytes: &[u8]) -> Option<u8> {
+    parse_opov1_frames(bytes)
+        .into_iter()
+        .find(|f| f.cmd == OPOV1_RSP_ACK_GESTURE)
+        .and_then(|f| f.payload.first().copied())
+}
+
 /// Decode Earshot `RSP_QUERY_FIRMWARE` (`0x8105`) ASCII triples (`part,kind,ver,...`).
 pub fn decode_opov1_firmware_summary(payload: &[u8]) -> Option<String> {
     if payload.len() < 3 || payload[0] != 0x00 {
@@ -554,6 +680,8 @@ impl RealmeDriver {
                 dual_connections: false,
                 secondary_device: SecondaryDeviceStatus::default(),
                 primary_host_name: super::read_host_name_cross_platform(),
+                active_eq_preset_id: None,
+                paired_hosts: Vec::new(),
             },
             trace_channel_open: false,
             vendor_channel_open: false,
@@ -940,6 +1068,7 @@ impl RealmeDriver {
             let queries: &[(u16, &[u8])] = &[
                 (OPOV1_CMD_QUERY_BATTERY, &[]),
                 (OPOV1_CMD_QUERY_FIRMWARE, &[]),
+                (OPOV1_CMD_QUERY_EQ, &[]),
                 (OPOV1_CMD_QUERY_DUAL_DEVICES, &[]),
             ];
             for (cmd, payload) in queries {
@@ -980,8 +1109,21 @@ impl RealmeDriver {
                                     self.telemetry.firmware = cleaned.to_string();
                                 }
                             }
+                            OPOV1_RSP_QUERY_EQ => {
+                                if f.payload.len() >= 2 && f.payload[0] == 0x00 {
+                                    self.telemetry.active_eq_preset_id = Some(f.payload[1]);
+                                }
+                            }
                             OPOV1_RSP_QUERY_DUAL_DEVICES => {
                                 let list = decode_opov1_dual_devices(&f.payload);
+                                self.telemetry.paired_hosts = list
+                                    .iter()
+                                    .map(|(name, connected, is_this)| PairedHostEntry {
+                                        name: name.clone(),
+                                        connected: *connected,
+                                        is_this_device: *is_this,
+                                    })
+                                    .collect();
                                 let secondary = list
                                     .iter()
                                     .find(|(_, conn, is_this)| *conn && !*is_this);
@@ -1050,6 +1192,8 @@ impl HeadsetTransport for RealmeDriver {
         self.telemetry.charging = false;
         self.telemetry.link_state = "disconnected".to_string();
         self.telemetry.secondary_device = SecondaryDeviceStatus::default();
+        self.telemetry.active_eq_preset_id = None;
+        self.telemetry.paired_hosts.clear();
         Ok(())
     }
 
@@ -1189,7 +1333,153 @@ impl HeadsetTransport for RealmeDriver {
     }
 
     fn refresh_multipoint(&mut self) -> Result<SecondaryDeviceStatus, String> {
-        Ok(SecondaryDeviceStatus::default())
+        Ok(self.telemetry.secondary_device.clone())
+    }
+
+    fn query_touch_bindings(&mut self) -> Result<Vec<TouchBindingEntry>, String> {
+        if self.telemetry.link_state != "connected" {
+            return Err("realme Buds T310 is not connected".to_string());
+        }
+        let addr = self
+            .address
+            .clone()
+            .ok_or_else(|| "realme Buds T310 is not connected".to_string())?;
+        #[cfg(target_os = "macos")]
+        {
+            if self.trace_channel_open {
+                super::macos_ffi::close();
+                self.trace_channel_open = false;
+            }
+            if !self.vendor_channel_open {
+                super::macos_ffi::open_rfcomm_exact(&addr, VENDOR_RFCOMM_CHANNEL, 3000)?;
+                self.vendor_channel_open = true;
+                self.vendor_handshake_done = false;
+            }
+            if !self.vendor_handshake_done {
+                let hello = build_opov1_frame(self.next_seq(), OPOV1_CMD_HELLO, &[]);
+                super::macos_ffi::write(&hello, 2000)?;
+                let _ = super::macos_ffi::read(256, 800);
+                let auth = build_opov1_frame(self.next_seq(), OPOV1_CMD_AUTH, OPOV1_AUTH_TOKEN);
+                super::macos_ffi::write(&auth, 2000)?;
+                self.vendor_handshake_done = true;
+            }
+            let frame = build_opov1_query_gestures_frame(self.next_seq());
+            self.push_trace_event(PassiveTraceEvent {
+                timestamp_ms: now_epoch_ms(),
+                channel: VENDOR_RFCOMM_CHANNEL,
+                uuid: VENDOR_SPP_UUID.to_string(),
+                direction: "TX".to_string(),
+                summary: "QUERY GESTURES (0x0108)".to_string(),
+                hex: format_hex(&frame),
+            });
+            super::macos_ffi::write(&frame, 2000)?;
+            match super::macos_ffi::read(512, 1000)? {
+                Some(rx) => {
+                    self.push_trace_event(format_trace_rx_event(
+                        VENDOR_RFCOMM_CHANNEL,
+                        VENDOR_SPP_UUID,
+                        &rx,
+                    ));
+                    for parsed in parse_opov1_frames(&rx) {
+                        if parsed.cmd == OPOV1_RSP_QUERY_GESTURES {
+                            return Ok(decode_opov1_gestures(&parsed.payload));
+                        }
+                    }
+                    Err("No 0x8108 gesture response received from T310 ch.6".to_string())
+                }
+                None => Err("Timed out waiting for 0x8108 gesture response from T310 ch.6".to_string()),
+            }
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = addr;
+            Err("OPOv1 gesture query is currently implemented on macOS only".to_string())
+        }
+    }
+
+    fn set_touch_binding(
+        &mut self,
+        side: &str,
+        gesture: &str,
+        action_code: u8,
+    ) -> Result<(), String> {
+        if !self.experimental_writes {
+            return Err(
+                "Enable Experimental Writes (OPOv1 ch.6) in Settings or Diagnostics before remapping touch controls"
+                    .to_string(),
+            );
+        }
+        if self.telemetry.link_state != "connected" {
+            return Err("realme Buds T310 is not connected".to_string());
+        }
+        let frame = build_opov1_set_gesture_frame(self.next_seq(), side, gesture, action_code)?;
+        let addr = self
+            .address
+            .clone()
+            .ok_or_else(|| "realme Buds T310 is not connected".to_string())?;
+        #[cfg(target_os = "macos")]
+        {
+            if self.trace_channel_open {
+                super::macos_ffi::close();
+                self.trace_channel_open = false;
+            }
+            if !self.vendor_channel_open {
+                super::macos_ffi::open_rfcomm_exact(&addr, VENDOR_RFCOMM_CHANNEL, 3000)?;
+                self.vendor_channel_open = true;
+                self.vendor_handshake_done = false;
+            }
+            if !self.vendor_handshake_done {
+                let hello = build_opov1_frame(self.next_seq(), OPOV1_CMD_HELLO, &[]);
+                super::macos_ffi::write(&hello, 2000)?;
+                let _ = super::macos_ffi::read(256, 800);
+                let auth = build_opov1_frame(self.next_seq(), OPOV1_CMD_AUTH, OPOV1_AUTH_TOKEN);
+                super::macos_ffi::write(&auth, 2000)?;
+                self.vendor_handshake_done = true;
+            }
+            self.push_trace_event(PassiveTraceEvent {
+                timestamp_ms: now_epoch_ms(),
+                channel: VENDOR_RFCOMM_CHANNEL,
+                uuid: VENDOR_SPP_UUID.to_string(),
+                direction: "TX".to_string(),
+                summary: format!(
+                    "SET GESTURE (0x0401) {side}/{gesture} -> 0x{action_code:02x} ({})",
+                    gesture_action_label(action_code)
+                ),
+                hex: format_hex(&frame),
+            });
+            super::macos_ffi::write(&frame, 2000)?;
+            match super::macos_ffi::read(256, 900) {
+                Ok(Some(rx)) => {
+                    self.push_trace_event(format_trace_rx_event(
+                        VENDOR_RFCOMM_CHANNEL,
+                        VENDOR_SPP_UUID,
+                        &rx,
+                    ));
+                    match parse_opov1_gesture_ack_status(&rx) {
+                        Some(0x00) => Ok(()),
+                        Some(status) => Err(format!(
+                            "T310 ch.6 rejected gesture remap (0x8401 status 0x{status:02x})"
+                        )),
+                        None => Err(
+                            "No 0x8401 gesture ACK received from T310 ch.6 — remap not confirmed"
+                                .to_string(),
+                        ),
+                    }
+                }
+                Ok(None) => Err(
+                    "No ACK received from T310 ch.6 — remap not confirmed".to_string(),
+                ),
+                Err(err) => {
+                    self.close_vendor_channel();
+                    Err(format!("T310 ch.6 read failed: {err}"))
+                }
+            }
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = (addr, frame);
+            Err("Experimental gesture remap is currently implemented on macOS only".to_string())
+        }
     }
 }
 
@@ -1343,5 +1633,46 @@ mod tests {
             decode_opov1_anc_summary(&[0x00, 0x01, 0x01, 0x08]).as_deref(),
             Some("ANC Max")
         );
+    }
+
+    #[test]
+    fn encodes_and_decodes_opov1_touch_gestures_and_gates_writes() {
+        let query = build_opov1_query_gestures_frame(1);
+        assert_eq!(query[0], 0xaa);
+        assert_eq!(&query[4..6], &[0x08, 0x01]);
+        assert_eq!(query[9], OPOV1_GESTURE_ACTIONS.len() as u8);
+
+        let set_frame = build_opov1_set_gesture_frame(2, "left", "hold", 0x08).unwrap();
+        assert_eq!(
+            set_frame,
+            vec![0xaa, 0x0c, 0x00, 0x00, 0x01, 0x04, 0x02, 0x05, 0x00, 0x01, 0x01, 0x01, 0x04, 0x08]
+        );
+        assert!(build_opov1_set_gesture_frame(3, "center", "hold", 0x08).is_err());
+        assert!(build_opov1_set_gesture_frame(4, "right", "quad", 0x08).is_err());
+
+        let decoded = decode_opov1_gestures(&[
+            0x00, 0x03,
+            0x01, 0x01, 0x02, 0x01, // L double -> Play/Pause
+            0x02, 0x01, 0x03, 0x06, // R triple -> Next Track
+            0x01, 0x01, 0x04, 0x08, // L hold -> Switch Noise Control
+        ]);
+        assert_eq!(decoded.len(), 3);
+        assert_eq!(decoded[0].side, "left");
+        assert_eq!(decoded[0].gesture, "double");
+        assert_eq!(decoded[0].action_label, "Play / Pause");
+        assert_eq!(decoded[1].side, "right");
+        assert_eq!(decoded[1].gesture, "triple");
+        assert_eq!(decoded[1].action_label, "Next Track");
+        assert_eq!(decoded[2].action_code, 0x08);
+        assert_eq!(decoded[2].action_label, "Switch Noise Control");
+
+        let ack = build_opov1_frame(2, OPOV1_RSP_ACK_GESTURE, &[0x00]);
+        assert_eq!(parse_opov1_gesture_ack_status(&ack), Some(0x00));
+
+        // Write-gated by default (experimental_writes = false)
+        let mut driver = RealmeDriver::new();
+        driver.configure("realme Buds T310", "98-47-44-e9-22-a2", "T310");
+        assert!(driver.query_touch_bindings().is_err());
+        assert!(driver.set_touch_binding("left", "hold", 0x08).is_err());
     }
 }

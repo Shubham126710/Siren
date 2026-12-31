@@ -7,7 +7,10 @@ pub mod generic_bt;
 pub mod realme;
 pub mod registry;
 
-pub use realme::{detect_host_dsp_status, HostDspStatus, Opov1ProbeReport, PassiveTraceSnapshot};
+pub use realme::{
+    detect_host_dsp_status, HostDspStatus, Opov1ProbeReport, PairedHostEntry,
+    PassiveTraceSnapshot, TouchBindingEntry,
+};
 pub use registry::{all_driver_descriptors, detect_vendor, VendorDriverDescriptor, VendorKind};
 
 /// Paired Bluetooth audio device metadata exposed to the Siren frontend.
@@ -103,6 +106,10 @@ pub struct HeadsetTelemetry {
     pub secondary_device: SecondaryDeviceStatus,
     #[serde(default)]
     pub primary_host_name: Option<String>,
+    #[serde(default)]
+    pub active_eq_preset_id: Option<u8>,
+    #[serde(default)]
+    pub paired_hosts: Vec<PairedHostEntry>,
 }
 
 fn default_true() -> bool {
@@ -164,6 +171,17 @@ pub trait HeadsetTransport: Send {
     }
     fn probe_ch6_readonly(&mut self) -> Result<Opov1ProbeReport, String> {
         Err("ch.6 OPOv1 probe is only available for realme devices".to_string())
+    }
+    fn query_touch_bindings(&mut self) -> Result<Vec<TouchBindingEntry>, String> {
+        Err("Touch binding query is only available for realme OPOv1 devices".to_string())
+    }
+    fn set_touch_binding(
+        &mut self,
+        _side: &str,
+        _gesture: &str,
+        _action_code: u8,
+    ) -> Result<(), String> {
+        Err("Touch binding remap is only available for realme OPOv1 devices".to_string())
     }
 }
 
@@ -354,6 +372,25 @@ impl HeadsetTransport for MultiVendorTransport {
         match self.active_vendor {
             VendorKind::Realme => self.realme.probe_ch6_readonly(),
             _ => Err("ch.6 OPOv1 probe is only available for realme devices".to_string()),
+        }
+    }
+
+    fn query_touch_bindings(&mut self) -> Result<Vec<TouchBindingEntry>, String> {
+        match self.active_vendor {
+            VendorKind::Realme => self.realme.query_touch_bindings(),
+            _ => Err("Touch binding query is only available for realme OPOv1 devices".to_string()),
+        }
+    }
+
+    fn set_touch_binding(
+        &mut self,
+        side: &str,
+        gesture: &str,
+        action_code: u8,
+    ) -> Result<(), String> {
+        match self.active_vendor {
+            VendorKind::Realme => self.realme.set_touch_binding(side, gesture, action_code),
+            _ => Err("Touch binding remap is only available for realme OPOv1 devices".to_string()),
         }
     }
 }
@@ -1119,6 +1156,8 @@ impl MacOsSoundcoreTransport {
                 dual_connections: true,
                 secondary_device: SecondaryDeviceStatus::default(),
                 primary_host_name: read_local_computer_name(),
+                active_eq_preset_id: None,
+                paired_hosts: Vec::new(),
             },
         }
     }
@@ -1520,6 +1559,8 @@ impl FallbackHeadsetTransport {
                 dual_connections: false,
                 secondary_device: SecondaryDeviceStatus::default(),
                 primary_host_name: None,
+                active_eq_preset_id: None,
+                paired_hosts: Vec::new(),
             },
         }
     }

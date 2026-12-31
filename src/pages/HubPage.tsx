@@ -20,7 +20,7 @@ const TAB_META: Record<HubTab, { index: string; label: string }> = {
   equalizer: { index: "02", label: "Equalizer" },
   ambient: { index: "03", label: "Ambient Sound" },
   presets: { index: "04", label: "Presets" },
-  devices: { index: "05", label: "Devices" },
+  devices: { index: "05", label: "Device" },
   diagnostics: { index: "06", label: "Diagnostics" },
   settings: { index: "07", label: "Settings" },
 };
