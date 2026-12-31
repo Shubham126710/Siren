@@ -67,7 +67,8 @@ export function AmbientTab() {
 
   const isConnected = device?.isConnected ?? false;
   const capabilities = getDeviceCapabilities(device?.model);
-  const canControl = isConnected && supportsMutatingControls(capabilities.supportStatus);
+  const isWritable = supportsMutatingControls(capabilities.supportStatus);
+  const canControl = isConnected && isWritable;
   const visibleModes = MODES.filter((m) =>
     capabilities.ancModes.includes(ancModeToCapability(m.id)),
   );
@@ -123,66 +124,84 @@ export function AmbientTab() {
         )}
       </div>
 
-      {/* Hairline-ruled mode matrix filtered by device capabilities */}
-      <div
-        className={`grid grid-cols-1 border-b border-[#1c1c1f] divide-y md:divide-y-0 md:divide-x divide-[#1c1c1f] ${
-          !showTuningRows ? "flex-1 min-h-[250px]" : ""
-        } ${
-          visibleModes.length === 1
-            ? "md:grid-cols-1"
-            : visibleModes.length === 2
-              ? "md:grid-cols-2"
-              : "md:grid-cols-3"
-        }`}
-      >
-        {visibleModes.map(({ id, code, title, detail }) => {
-          const active = ancMode === id;
-          return (
-            <button
-              key={id}
-              type="button"
-              disabled={!canControl || isAncUpdating}
-              onClick={() => {
-                if (!active) void changeAncMode(id);
-              }}
-              className={`relative p-6 flex flex-col justify-between text-left transition-colors cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${
-                !showTuningRows ? "min-h-[250px]" : "min-h-[210px]"
-              } ${active ? "bg-[#0a0a0c]" : "hover:bg-[#050506]"}`}
-            >
-              {active && (
-                <span
-                  aria-hidden="true"
-                  className="absolute left-0 right-0 top-0 h-px bg-[#f4f4f5]"
-                />
-              )}
-              <div>
-                <div className="flex items-center justify-between mb-6 font-mono text-[10px] tabular-nums">
-                  <span className={active ? "text-[#f4f4f5]" : "text-[#52525b]"}>
-                    {code}
-                  </span>
-                  <span className="inline-flex items-center gap-1.5 text-[#71717a]">
-                    <span
-                      className="w-1.5 h-1.5"
-                      style={{
-                        backgroundColor: active ? "#f4f4f5" : "#27272a",
-                      }}
-                    />
-                    {active ? "ACTIVE" : "STANDBY"}
-                  </span>
+      {/* Hairline-ruled mode matrix filtered by device capabilities — never claim optimistic Normal on PROBE ONLY */}
+      {isWritable ? (
+        <div
+          className={`grid grid-cols-1 border-b border-[#1c1c1f] divide-y md:divide-y-0 md:divide-x divide-[#1c1c1f] ${
+            !showTuningRows ? "flex-1 min-h-[250px]" : ""
+          } ${
+            visibleModes.length === 1
+              ? "md:grid-cols-1"
+              : visibleModes.length === 2
+                ? "md:grid-cols-2"
+                : "md:grid-cols-3"
+          }`}
+        >
+          {visibleModes.map(({ id, code, title, detail }) => {
+            const active = ancMode === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                disabled={!canControl || isAncUpdating}
+                onClick={() => {
+                  if (!active) void changeAncMode(id);
+                }}
+                className={`relative p-6 flex flex-col justify-between text-left transition-colors cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${
+                  !showTuningRows ? "min-h-[250px]" : "min-h-[210px]"
+                } ${active ? "bg-[#0a0a0c]" : "hover:bg-[#050506]"}`}
+              >
+                {active && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute left-0 right-0 top-0 h-px bg-[#f4f4f5]"
+                  />
+                )}
+                <div>
+                  <div className="flex items-center justify-between mb-6 font-mono text-[10px] tabular-nums">
+                    <span className={active ? "text-[#f4f4f5]" : "text-[#52525b]"}>
+                      {code}
+                    </span>
+                    <span className="inline-flex items-center gap-1.5 text-[#71717a]">
+                      <span
+                        className="w-1.5 h-1.5"
+                        style={{
+                          backgroundColor: active ? "#f4f4f5" : "#27272a",
+                        }}
+                      />
+                      {active ? "ACTIVE" : "STANDBY"}
+                    </span>
+                  </div>
+
+                  <h3 className="text-[16px] font-medium tracking-[-0.015em] text-[#f4f4f5]">
+                    {title}
+                  </h3>
                 </div>
 
-                <h3 className="text-[16px] font-medium tracking-[-0.015em] text-[#f4f4f5]">
-                  {title}
-                </h3>
-              </div>
-
-              <p className="text-[12px] leading-relaxed text-[#71717a] mt-6">
-                {detail}
-              </p>
-            </button>
-          );
-        })}
-      </div>
+                <p className="text-[12px] leading-relaxed text-[#71717a] mt-6">
+                  {detail}
+                </p>
+              </button>
+            );
+          })}
+        </div>
+      ) : (
+        <section className="flex-1 min-h-[250px] border-b border-[#1c1c1f] p-8 flex flex-col justify-center bg-black">
+          <div className="max-w-[520px]">
+            <p className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#52525b]">
+              {capabilities.modelId} · {capabilities.supportStatus === "probe_only" ? "PROBE ONLY" : "READ-ONLY"}
+            </p>
+            <h3 className="mt-2 text-[22px] font-normal tracking-[-0.025em] text-[#f4f4f5]">
+              Active Mode: Not reported
+            </h3>
+            <p className="mt-3 text-[12.5px] leading-relaxed text-[#71717a]">
+              {capabilities.vendorLabel === "REALME"
+                ? "Live ANC, Transparency, and Normal mode telemetry and switching are unverified on realme Buds T310. Use the realme Link app for hardware changes."
+                : "Live ambient sound mode telemetry and switching are unavailable for this Bluetooth headset."}
+            </p>
+          </div>
+        </section>
+      )}
 
       {/* Capability-gated tuning rows — unsupported hardware toggles are omitted completely */}
       {showTuningRows ? (
@@ -274,7 +293,11 @@ export function AmbientTab() {
             </span>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-px bg-[#1c1c1f]">
+          <div
+            className={`grid grid-cols-1 gap-px bg-[#1c1c1f] ${
+              isWritable ? "md:grid-cols-3" : "md:grid-cols-2"
+            }`}
+          >
             <div className="bg-black px-6 py-5 min-w-0">
               <div className="font-mono text-[9.5px] uppercase tracking-[0.12em] text-[#52525b]">
                 Active Mode
@@ -282,14 +305,14 @@ export function AmbientTab() {
               <div className="mt-1.5 text-[15px] font-medium tracking-[-0.015em] text-[#f4f4f5] truncate">
                 {!isConnected
                   ? "—"
-                  : canControl
+                  : isWritable
                     ? ACTIVE_MODE_LABELS[ancMode]
                     : "Not reported"}
               </div>
               <div className="mt-1 font-mono text-[10px] text-[#52525b]">
                 {!isConnected
                   ? "Headset offline"
-                  : !canControl && capabilities.vendorLabel === "REALME"
+                  : !isWritable && capabilities.vendorLabel === "REALME"
                     ? "Unverified on T310 — use the realme Link app for ANC/Transparency changes"
                     : `${device?.name ?? capabilities.displayName}`}
               </div>
@@ -315,34 +338,32 @@ export function AmbientTab() {
               </div>
             </div>
 
-            <div className="bg-black px-6 py-5 min-w-0">
-              <div className="font-mono text-[9.5px] uppercase tracking-[0.12em] text-[#52525b]">
-                Physical Control
-              </div>
-              <div className="mt-1.5 flex items-center gap-2 min-w-0 flex-wrap">
-                {ncControl ? (
-                  <>
-                    <span className="text-[13px] text-[#a1a1aa] whitespace-nowrap">
-                      {capabilities.controlsVerified === false
-                        ? "Reference gesture:"
-                        : "Cycle modes on headset:"}
+            {isWritable && (
+              <div className="bg-black px-6 py-5 min-w-0">
+                <div className="font-mono text-[9.5px] uppercase tracking-[0.12em] text-[#52525b]">
+                  Physical Control
+                </div>
+                <div className="mt-1.5 flex items-center gap-2 min-w-0 flex-wrap">
+                  {ncControl ? (
+                    <>
+                      <span className="text-[13px] text-[#a1a1aa] whitespace-nowrap">
+                        Cycle modes on headset:
+                      </span>
+                      <kbd className="font-mono text-[10px] px-1.5 py-0.5 border border-[#27272a] bg-[#0a0a0c] text-[#f4f4f5] whitespace-nowrap shrink-0">
+                        {ncControl.gesture}
+                      </kbd>
+                    </>
+                  ) : (
+                    <span className="text-[13px] text-[#71717a]">
+                      Not mapped
                     </span>
-                    <kbd className="font-mono text-[10px] px-1.5 py-0.5 border border-[#27272a] bg-[#0a0a0c] text-[#f4f4f5] whitespace-nowrap shrink-0">
-                      {ncControl.gesture}
-                    </kbd>
-                  </>
-                ) : (
-                  <span className="text-[13px] text-[#71717a]">
-                    Not mapped
-                  </span>
-                )}
+                  )}
+                </div>
+                <div className="mt-1 font-mono text-[10px] text-[#52525b]">
+                  Direct hardware toggle
+                </div>
               </div>
-              <div className="mt-1 font-mono text-[10px] text-[#52525b]">
-                {capabilities.controlsVerified === false
-                  ? "Unverified TWS reference · no live write sync"
-                  : "Direct hardware toggle"}
-              </div>
-            </div>
+            )}
           </div>
         </section>
       )}

@@ -506,17 +506,26 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const t0 = performance.now();
     try {
       const telemetry = await getHeadsetTelemetry();
+      const caps = getDeviceCapabilities(telemetry.deviceModel);
+      const canMutate = supportsMutatingControls(caps.supportStatus);
       setDevice(telemetryToDeviceInfo(telemetry));
       setTelemetryCodec(telemetry.codec);
-      setAncMode(telemetry.ancMode);
-      const knownPresets = [...BUILTIN_PRESETS, ...customPresets];
-      applyTelemetryEqSafely(telemetry.eqBands, knownPresets);
       setCharging(telemetry.charging);
-      if (typeof telemetry.dualConnections === "boolean") {
-        setDualConnections(telemetry.dualConnections);
-      }
-      if (telemetry.secondaryDevice) {
-        setSecondaryDevice(telemetry.secondaryDevice);
+      if (canMutate) {
+        setAncMode(telemetry.ancMode);
+        const knownPresets = [...BUILTIN_PRESETS, ...customPresets];
+        applyTelemetryEqSafely(telemetry.eqBands, knownPresets);
+        if (typeof telemetry.dualConnections === "boolean") {
+          setDualConnections(telemetry.dualConnections);
+        }
+        if (telemetry.secondaryDevice) {
+          setSecondaryDevice(telemetry.secondaryDevice);
+        }
+      } else {
+        // Never hydrate cached Soundcore / profiles.json EQ onto a PROBE ONLY device.
+        setEqBands([...DEFAULT_EQ]);
+        setDualConnections(false);
+        setSecondaryDevice({ connected: false, name: null, known: false });
       }
       if (telemetry.primaryHostName !== undefined) {
         setPrimaryHost(telemetry.primaryHostName ?? null);
@@ -613,52 +622,63 @@ export function AppProvider({ children }: { children: ReactNode }) {
               batteryLeft: 0,
               batteryRight: 0,
               batteryCase: inferredId === "liberty-4-nc" ? 0 : null,
+              batteryReported: false,
               isConnected: false,
               firmware: "—",
             });
             try {
               const telemetry = await connectHeadset(preferred.address);
+              const caps = getDeviceCapabilities(telemetry.deviceModel);
+              const canMutate = supportsMutatingControls(caps.supportStatus);
               setError(null);
               setDevice(telemetryToDeviceInfo(telemetry));
               setTelemetryCodec(telemetry.codec);
-              setAncMode(telemetry.ancMode);
               setCharging(telemetry.charging);
-              if (typeof telemetry.dualConnections === "boolean") {
-                setDualConnections(telemetry.dualConnections);
-              }
-              if (telemetry.secondaryDevice) {
-                setSecondaryDevice(telemetry.secondaryDevice);
-              }
               if (telemetry.primaryHostName !== undefined) {
                 setPrimaryHost(telemetry.primaryHostName ?? null);
               }
-              const eqResolution = applyTelemetryEqSafely(
-                telemetry.eqBands,
-                knownPresets,
-              );
-              const caps = getDeviceCapabilities(telemetry.deviceModel);
-              pushTrace(
-                "connect_headset",
-                `${telemetry.deviceName} (${telemetry.codec})`,
-                0,
-                "ok",
-              );
-              if (
-                eqResolution.usedSaved &&
-                telemetry.linkState === "connected" &&
-                supportsMutatingControls(caps.supportStatus)
-              ) {
-                try {
-                  await setEqBandsBridge(eqResolution.bands);
-                  pushTrace(
-                    "restore_eq",
-                    `${savedPresetId ?? "custom"} [${eqResolution.bands.join(",")}]`,
-                    0,
-                    "ok",
-                  );
-                } catch (restoreErr) {
-                  pushTrace("restore_eq", formatError(restoreErr), 0, "error");
+              if (canMutate) {
+                setAncMode(telemetry.ancMode);
+                if (typeof telemetry.dualConnections === "boolean") {
+                  setDualConnections(telemetry.dualConnections);
                 }
+                if (telemetry.secondaryDevice) {
+                  setSecondaryDevice(telemetry.secondaryDevice);
+                }
+                const eqResolution = applyTelemetryEqSafely(
+                  telemetry.eqBands,
+                  knownPresets,
+                );
+                pushTrace(
+                  "connect_headset",
+                  `${telemetry.deviceName} (${telemetry.codec})`,
+                  0,
+                  "ok",
+                );
+                if (eqResolution.usedSaved && telemetry.linkState === "connected") {
+                  try {
+                    await setEqBandsBridge(eqResolution.bands);
+                    pushTrace(
+                      "restore_eq",
+                      `${savedPresetId ?? "custom"} [${eqResolution.bands.join(",")}]`,
+                      0,
+                      "ok",
+                    );
+                  } catch (restoreErr) {
+                    pushTrace("restore_eq", formatError(restoreErr), 0, "error");
+                  }
+                }
+              } else {
+                // Keep live view flat/unreported on non-writable devices while preserving saved Soundcore profile on disk.
+                setEqBands([...DEFAULT_EQ]);
+                setDualConnections(false);
+                setSecondaryDevice({ connected: false, name: null, known: false });
+                pushTrace(
+                  "connect_headset",
+                  `${telemetry.deviceName} (${telemetry.codec})`,
+                  0,
+                  "ok",
+                );
               }
               setIsLoading(false);
               return;
@@ -991,35 +1011,38 @@ export function AppProvider({ children }: { children: ReactNode }) {
           }
         }
         const telemetry = await connectHeadset(targetAddress);
+        const caps = getDeviceCapabilities(telemetry.deviceModel);
+        const canMutate = supportsMutatingControls(caps.supportStatus);
         setError(null);
         setDevice(telemetryToDeviceInfo(telemetry));
         setTelemetryCodec(telemetry.codec);
-        setAncMode(telemetry.ancMode);
         setCharging(telemetry.charging);
-        if (typeof telemetry.dualConnections === "boolean") {
-          setDualConnections(telemetry.dualConnections);
-        }
-        if (telemetry.secondaryDevice) {
-          setSecondaryDevice(telemetry.secondaryDevice);
-        }
         if (telemetry.primaryHostName !== undefined) {
           setPrimaryHost(telemetry.primaryHostName ?? null);
         }
-        const eqResolution = applyTelemetryEqSafely(
-          telemetry.eqBands,
-          [...BUILTIN_PRESETS, ...customPresets],
-        );
-        const caps = getDeviceCapabilities(telemetry.deviceModel);
-        if (
-          eqResolution.usedSaved &&
-          telemetry.linkState === "connected" &&
-          supportsMutatingControls(caps.supportStatus)
-        ) {
-          try {
-            await setEqBandsBridge(eqResolution.bands);
-          } catch {
-            // Non-fatal; state remains synced locally
+        if (canMutate) {
+          setAncMode(telemetry.ancMode);
+          if (typeof telemetry.dualConnections === "boolean") {
+            setDualConnections(telemetry.dualConnections);
           }
+          if (telemetry.secondaryDevice) {
+            setSecondaryDevice(telemetry.secondaryDevice);
+          }
+          const eqResolution = applyTelemetryEqSafely(
+            telemetry.eqBands,
+            [...BUILTIN_PRESETS, ...customPresets],
+          );
+          if (eqResolution.usedSaved && telemetry.linkState === "connected") {
+            try {
+              await setEqBandsBridge(eqResolution.bands);
+            } catch {
+              // Non-fatal; state remains synced locally
+            }
+          }
+        } else {
+          setEqBands([...DEFAULT_EQ]);
+          setDualConnections(false);
+          setSecondaryDevice({ connected: false, name: null, known: false });
         }
         pushTrace("connect_headset", `${telemetry.deviceName} (${telemetry.codec})`, performance.now() - t0, "ok");
       }
@@ -1051,25 +1074,33 @@ export function AppProvider({ children }: { children: ReactNode }) {
           }
         }
         const telemetry = await connectHeadset(targetAddress);
+        const caps = getDeviceCapabilities(telemetry.deviceModel);
+        const canMutate = supportsMutatingControls(caps.supportStatus);
         setError(null);
         setSelectedDeviceId(deviceId);
         setDevice(telemetryToDeviceInfo(telemetry));
         setTelemetryCodec(telemetry.codec);
-        setAncMode(telemetry.ancMode);
         setCharging(telemetry.charging);
-        if (typeof telemetry.dualConnections === "boolean") {
-          setDualConnections(telemetry.dualConnections);
-        }
-        if (telemetry.secondaryDevice) {
-          setSecondaryDevice(telemetry.secondaryDevice);
-        }
         if (telemetry.primaryHostName !== undefined) {
           setPrimaryHost(telemetry.primaryHostName ?? null);
         }
-        applyTelemetryEqSafely(
-          telemetry.eqBands,
-          [...BUILTIN_PRESETS, ...customPresets],
-        );
+        if (canMutate) {
+          setAncMode(telemetry.ancMode);
+          if (typeof telemetry.dualConnections === "boolean") {
+            setDualConnections(telemetry.dualConnections);
+          }
+          if (telemetry.secondaryDevice) {
+            setSecondaryDevice(telemetry.secondaryDevice);
+          }
+          applyTelemetryEqSafely(
+            telemetry.eqBands,
+            [...BUILTIN_PRESETS, ...customPresets],
+          );
+        } else {
+          setEqBands([...DEFAULT_EQ]);
+          setDualConnections(false);
+          setSecondaryDevice({ connected: false, name: null, known: false });
+        }
         pushTrace("connect_headset", telemetry.deviceModel, performance.now() - t0, "ok");
       } catch (err) {
         const message = formatError(err);

@@ -72,35 +72,41 @@ export function EqualizerTab() {
           </h2>
         </div>
 
-        <div className="flex items-center gap-2">
-          <MacActionButton
-            label={isEqBypassed ? "Bypassed" : "Bypass"}
-            keycap="⌘B"
-            variant={isEqBypassed ? "primary" : "ghost"}
-            keyActive={pressedKey === "⌘B"}
-            disabled={!canWriteEq}
-            className="h-8 px-3 text-[11px]"
-            onClick={() => void toggleBypassEq()}
-          />
-          <MacActionButton
-            label="Flatten"
-            keycap="⌘0"
-            keyActive={pressedKey === "⌘0"}
-            disabled={!canWriteEq}
-            className="h-8 px-3 text-[11px]"
-            onClick={() => void commitEq([...DEFAULT_EQ], "flat")}
-          />
-          <MacActionButton
-            label={savedNotice ? "Saved" : "Save Preset"}
-            keycap="⌘S"
-            variant="primary"
-            disabled={!canWriteEq}
-            className="h-8 px-3 text-[11px]"
-            onClick={() => {
-              if (canWriteEq) setIsSaving((open) => !open);
-            }}
-          />
-        </div>
+        {canMutate ? (
+          <div className="flex items-center gap-2">
+            <MacActionButton
+              label={isEqBypassed ? "Bypassed" : "Bypass"}
+              keycap="⌘B"
+              variant={isEqBypassed ? "primary" : "ghost"}
+              keyActive={pressedKey === "⌘B"}
+              disabled={!canWriteEq}
+              className="h-8 px-3 text-[11px]"
+              onClick={() => void toggleBypassEq()}
+            />
+            <MacActionButton
+              label="Flatten"
+              keycap="⌘0"
+              keyActive={pressedKey === "⌘0"}
+              disabled={!canWriteEq}
+              className="h-8 px-3 text-[11px]"
+              onClick={() => void commitEq([...DEFAULT_EQ], "flat")}
+            />
+            <MacActionButton
+              label={savedNotice ? "Saved" : "Save Preset"}
+              keycap="⌘S"
+              variant="primary"
+              disabled={!canWriteEq}
+              className="h-8 px-3 text-[11px]"
+              onClick={() => {
+                if (canWriteEq) setIsSaving((open) => !open);
+              }}
+            />
+          </div>
+        ) : (
+          <span className="h-7 px-2.5 border border-[#27272a] bg-[#0a0a0c] inline-flex items-center font-mono text-[9.5px] uppercase tracking-[0.1em] text-[#a1a1aa]">
+            Read-only · {isRealme ? "realme Link Reference" : "Probe Only"}
+          </span>
+        )}
       </div>
 
       {/* Inline flat save bar */}
@@ -183,22 +189,29 @@ export function EqualizerTab() {
       {/* Main hairline-ruled spline canvas */}
       <div
         className={`flex-1 min-h-[290px] px-6 py-6 flex flex-col justify-between transition-opacity ${
-          isConnected && canMutate ? "opacity-100" : "opacity-40"
+          isConnected && canMutate ? "opacity-100" : "opacity-55"
         }`}
       >
-        {/* Top dB values */}
-        <div className="grid grid-cols-8 pl-8 mb-3">
-          {displayedBands.map((value, idx) => (
-            <div
-              key={idx}
-              className={`text-center font-mono text-[11px] tabular-nums ${
-                !canMutate || value === 0 ? "text-[#52525b]" : "text-[#f4f4f5]"
-              }`}
-            >
-              {canMutate ? formatDb(value) : "—"}
-            </div>
-          ))}
-        </div>
+        {/* Top dB values or explicit unreported status */}
+        {canMutate ? (
+          <div className="grid grid-cols-8 pl-8 mb-3">
+            {displayedBands.map((value, idx) => (
+              <div
+                key={idx}
+                className={`text-center font-mono text-[11px] tabular-nums ${
+                  value === 0 ? "text-[#52525b]" : "text-[#f4f4f5]"
+                }`}
+              >
+                {formatDb(value)}
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="pl-8 mb-3 flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.1em]">
+            <span className="text-[#a1a1aa]">No live EQ telemetry</span>
+            <span className="text-[#52525b]">Flat / unreported state</span>
+          </div>
+        )}
 
         {/* Hairline SVG curve behind 8 precision sliders */}
         <div className="relative flex-1 min-h-[200px] pl-8">
