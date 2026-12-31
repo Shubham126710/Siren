@@ -20,6 +20,8 @@ export function SettingsTab() {
     toggleConnection,
     switchDevice,
     syncAll,
+    experimentalWrites,
+    toggleExperimentalWrites,
     preferences,
     updatePreferences,
     replayOnboarding,
@@ -137,6 +139,34 @@ export function SettingsTab() {
           })}
         </div>
       </section>
+
+      {/* Opt-in experimental writes guardrail for unverified hardware (e.g. T310 ch.6 OPOv1) */}
+      {activeCaps.supportStatus === "probe_only" && (
+        <section className="px-6 py-5 flex items-center justify-between gap-4">
+          <div className="min-w-0">
+            <h3 className="text-[13px] font-medium text-[#f4f4f5]">
+              Experimental Writes (T310 ch.6 OPOv1)
+            </h3>
+            <p className="font-mono text-[10.5px] text-[#52525b] mt-0.5">
+              Earshot OPOv1 framing (0xAA · 0x0100/0x8500/0x0404) on ch.6 (0000079a-…). Off by default; persisted locally.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            role="switch"
+            aria-checked={experimentalWrites}
+            onClick={() => void toggleExperimentalWrites()}
+            className={`h-8 px-3.5 border font-mono text-[10.5px] uppercase tracking-[0.08em] transition-colors cursor-pointer shrink-0 ${
+              experimentalWrites
+                ? "bg-[#f4f4f5] text-black border-[#f4f4f5]"
+                : "bg-black text-[#71717a] border-[#1c1c1f] hover:border-[#3f3f46]"
+            }`}
+          >
+            {experimentalWrites ? "Unlocked" : "Locked"}
+          </button>
+        </section>
+      )}
 
       {/* Auto-connect */}
       <section className="px-6 py-5 flex items-center justify-between gap-4">

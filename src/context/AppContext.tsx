@@ -15,7 +15,9 @@ import {
   connectHeadset,
   disconnectHeadset,
   getHeadsetTelemetry,
+  getHostDspStatus,
   getPassiveTraceStatus,
+  setExperimentalWritesBridge,
   setPassiveTraceEnabled,
   isTauriRuntime,
   listPairedAudioDevices,
@@ -27,6 +29,7 @@ import {
   setDualConnectionsBridge,
   setEqBandsBridge,
   type HeadsetTelemetry,
+  type HostDspStatus,
   type PassiveTraceSnapshot,
   type SecondaryDeviceStatus,
 } from "../lib/audioBridge";
@@ -167,6 +170,9 @@ interface AppContextValue {
   passiveTrace: PassiveTraceSnapshot | null;
   refreshPassiveTrace: () => Promise<void>;
   togglePassiveTrace: (enabled?: boolean) => Promise<void>;
+  experimentalWrites: boolean;
+  toggleExperimentalWrites: (enabled?: boolean) => Promise<void>;
+  hostDsp: HostDspStatus | null;
   isDualUpdating: boolean;
   isLoading: boolean;
   isAncUpdating: boolean;
@@ -307,12 +313,21 @@ function pickPreferredPairedDevice<
 }
 
 function telemetryToDeviceInfo(t: HeadsetTelemetry): DeviceInfo {
+  const left = typeof t.batteryLeft === "number" ? t.batteryLeft : t.battery;
+  const right = typeof t.batteryRight === "number" ? t.batteryRight : t.battery;
+  const hasPerBud =
+    typeof t.batteryLeft === "number" && typeof t.batteryRight === "number";
   return {
     name: t.deviceName,
     model: t.deviceModel,
-    batteryLeft: t.battery,
-    batteryRight: t.battery,
-    batteryCase: null,
+    batteryLeft: left,
+    batteryRight: right,
+    batteryCase:
+      typeof t.batteryCase === "number"
+        ? t.batteryCase
+        : hasPerBud
+          ? null
+          : null,
     batteryReported: t.batteryReported ?? true,
     isConnected: t.linkState === "connected",
     firmware: t.firmware,
@@ -380,6 +395,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     known: false,
   });
   const [passiveTrace, setPassiveTrace] = useState<PassiveTraceSnapshot | null>(null);
+  const [experimentalWrites, setExperimentalWrites] = useState(false);
+  const [hostDsp, setHostDsp] = useState<HostDspStatus | null>(null);
   const [isDualUpdating, setIsDualUpdating] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [isAncUpdating, setIsAncUpdating] = useState(false);
@@ -586,6 +603,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if (typeof offlineStore.dualConnections === "boolean") {
           setDualConnections(offlineStore.dualConnections);
         }
+        if (typeof offlineStore.experimentalWrites === "boolean") {
+          setExperimentalWrites(offlineStore.experimentalWrites);
+          if (offlineStore.experimentalWrites) {
+            void setExperimentalWritesBridge(true);
+          }
+        }
         if (offlineStore.presets.length > 0) {
           setCustomPresets(loadedCustomPresets);
         }
@@ -729,6 +752,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       activeEqBands: normalizeEqBands8(persistedEq),
       selectedDeviceAddress: addressForProfile(selectedDeviceId),
       dualConnections,
+      experimentalWrites,
       presets: customPresets.map((p) => ({
         id: p.id,
         label: p.label,
@@ -742,6 +766,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     activePresetId,
     customPresets,
     dualConnections,
+    experimentalWrites,
     persistedEq,
     selectedDeviceId,
     selectedProfileLabel,
@@ -749,37 +774,49 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const changeAncMode = useCallback(
     async (nextMode: AncMode) => {
-      if (!supportsMutatingControls(getDeviceCapabilities(device?.model).supportStatus)) {
+      const caps = getDeviceCapabilities(device?.model);
+      const isExpAnc = caps.supportStatus === "probe_only" && experimentalWrites;
+      if (!supportsMutatingControls(caps.supportStatus) && !isExpAnc) {
         return;
       }
       const previous = ancMode;
-      setAncMode(nextMode);
+      // For experimental ch.6 writes, never optimistically fake Active Mode before ACK succeeds.
+      if (!isExpAnc) {
+        setAncMode(nextMode);
+      }
       setIsAncUpdating(true);
       setError(null);
       const t0 = performance.now();
       try {
         await setAncModeBridge(nextMode);
-        pushTrace("set_anc_mode", nextMode, performance.now() - t0, "ok");
+        setAncMode(nextMode);
+        pushTrace("set_anc_mode", `${nextMode}${isExpAnc ? " (exp ch.6)" : ""}`, performance.now() - t0, "ok");
       } catch (err) {
         const message = formatError(err);
-        setAncMode(previous);
+        if (!isExpAnc) {
+          setAncMode(previous);
+        }
         setError(message);
         pushTrace("set_anc_mode", message, performance.now() - t0, "error");
       } finally {
         setIsAncUpdating(false);
       }
     },
-    [ancMode, device?.model, pushTrace, setError],
+    [ancMode, device?.model, experimentalWrites, pushTrace, setError],
   );
 
   const cycleAncMode = useCallback(async () => {
-    if (!supportsMutatingControls(getDeviceCapabilities(device?.model).supportStatus)) {
+    const caps = getDeviceCapabilities(device?.model);
+    if (
+      !supportsMutatingControls(caps.supportStatus) &&
+      !(caps.supportStatus === "probe_only" && experimentalWrites)
+    ) {
       return;
     }
     const idx = ANC_CYCLE.indexOf(ancMode);
     const next = ANC_CYCLE[(idx + 1) % ANC_CYCLE.length];
     await changeAncMode(next);
-  }, [ancMode, changeAncMode, device?.model]);
+  }, [ancMode, changeAncMode, device?.model, experimentalWrites]);
 
   const commitEq = useCallback(
     async (nextBands: number[], explicitPresetId?: string | null) => {
@@ -894,6 +931,34 @@ export function AppProvider({ children }: { children: ReactNode }) {
     },
     [passiveTrace?.enabled, pushTrace],
   );
+
+  const toggleExperimentalWrites = useCallback(
+    async (explicit?: boolean) => {
+      const next = explicit ?? !experimentalWrites;
+      try {
+        const applied = await setExperimentalWritesBridge(next);
+        setExperimentalWrites(applied);
+        void refreshPassiveTrace();
+        pushTrace(
+          "experimental_writes",
+          applied ? "unlocked (OPOv1 ch.6 · unverified)" : "locked (read-only)",
+          0,
+          "ok",
+        );
+      } catch (err) {
+        pushTrace("experimental_writes", formatError(err), 0, "error");
+      }
+    },
+    [experimentalWrites, pushTrace, refreshPassiveTrace],
+  );
+
+  useEffect(() => {
+    void getHostDspStatus()
+      .then((s) => setHostDsp(s))
+      .catch(() => {
+        setHostDsp(null);
+      });
+  }, []);
 
   const telemetryPollInFlightRef = useRef(false);
   const refreshLiveTelemetry = useCallback(async () => {
@@ -1350,6 +1415,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     passiveTrace,
     refreshPassiveTrace,
     togglePassiveTrace,
+    experimentalWrites,
+    toggleExperimentalWrites,
+    hostDsp,
     isDualUpdating,
     isLoading,
     isAncUpdating,

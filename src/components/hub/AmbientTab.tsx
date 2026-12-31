@@ -57,6 +57,7 @@ export function AmbientTab() {
     ancMode,
     charging,
     dualConnections,
+    experimentalWrites,
     isAncUpdating,
     changeAncMode,
     cycleAncMode,
@@ -68,10 +69,15 @@ export function AmbientTab() {
   const isConnected = device?.isConnected ?? false;
   const capabilities = getDeviceCapabilities(device?.model);
   const isWritable = supportsMutatingControls(capabilities.supportStatus);
-  const canControl = isConnected && isWritable;
-  const visibleModes = MODES.filter((m) =>
-    capabilities.ancModes.includes(ancModeToCapability(m.id)),
-  );
+  const isExperimentalAnc =
+    capabilities.supportStatus === "probe_only" && experimentalWrites;
+  const canUseAncMatrix = isWritable || isExperimentalAnc;
+  const canControl = isConnected && canUseAncMatrix;
+  const visibleModes = isExperimentalAnc
+    ? MODES
+    : MODES.filter((m) =>
+        capabilities.ancModes.includes(ancModeToCapability(m.id)),
+      );
   const strengthActive =
     capabilities.supportsAncStrength && ancMode === "noiseCanceling" && isConnected;
   const windActive = capabilities.supportsWindNoiseReduction && isConnected;
@@ -109,14 +115,21 @@ export function AmbientTab() {
         </div>
 
         {canControl ? (
-          <MacActionButton
-            label="Cycle Mode"
-            keycap="⌘⇧A"
-            keyActive={pressedKey === "⌘⇧A"}
-            disabled={isAncUpdating}
-            className="h-8 px-3 text-[11px]"
-            onClick={() => void cycleAncMode()}
-          />
+          <div className="flex items-center gap-2">
+            {isExperimentalAnc && (
+              <span className="h-7 px-2 border border-[#3f2a0f] bg-[#0a0702] inline-flex items-center font-mono text-[9px] uppercase tracking-[0.1em] text-[#fbbf24]">
+                Experimental · ch.6
+              </span>
+            )}
+            <MacActionButton
+              label="Cycle Mode"
+              keycap="⌘⇧A"
+              keyActive={pressedKey === "⌘⇧A"}
+              disabled={isAncUpdating}
+              className="h-8 px-3 text-[11px]"
+              onClick={() => void cycleAncMode()}
+            />
+          </div>
         ) : (
           <span className="h-7 px-2.5 border border-[#27272a] bg-[#0a0a0c] inline-flex items-center font-mono text-[9.5px] uppercase tracking-[0.1em] text-[#a1a1aa]">
             Read-only · {capabilities.supportStatus === "probe_only" ? "Probe Only" : "Unavailable"}
@@ -125,7 +138,7 @@ export function AmbientTab() {
       </div>
 
       {/* Hairline-ruled mode matrix filtered by device capabilities — never claim optimistic Normal on PROBE ONLY */}
-      {isWritable ? (
+      {canUseAncMatrix ? (
         <div
           className={`grid grid-cols-1 border-b border-[#1c1c1f] divide-y md:divide-y-0 md:divide-x divide-[#1c1c1f] ${
             !showTuningRows ? "flex-1 min-h-[250px]" : ""
@@ -196,7 +209,7 @@ export function AmbientTab() {
             </h3>
             <p className="mt-3 text-[12.5px] leading-relaxed text-[#71717a]">
               {capabilities.vendorLabel === "REALME"
-                ? "Live ANC, Transparency, and Normal mode telemetry and switching are unverified on realme Buds T310. Use the realme Link app for hardware changes."
+                ? "Live ANC, Transparency, and Normal mode telemetry and switching are unverified on realme Buds T310. Use the realme Link app for verified control, or enable Experimental Writes (OPOv1 ch.6) in Settings / Diagnostics."
                 : "Live ambient sound mode telemetry and switching are unavailable for this Bluetooth headset."}
             </p>
           </div>

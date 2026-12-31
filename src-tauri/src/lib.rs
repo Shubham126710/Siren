@@ -11,7 +11,8 @@ use adapters::mock::MockSoundcoreAdapter;
 use adapters::{AdapterError, AncMode, DeviceInfo, HeadphoneAdapter, EQ_BAND_COUNT};
 use profiles::{load_profiles, save_profiles, OfflineProfileStore};
 use transport::{
-    all_driver_descriptors, normalize_anc_mode, probe_bluetooth_device_readonly, HeadsetTelemetry,
+    all_driver_descriptors, detect_host_dsp_status, normalize_anc_mode,
+    probe_bluetooth_device_readonly, HeadsetTelemetry, HostDspStatus, Opov1ProbeReport,
     PairedAudioDevice, PassiveTraceSnapshot, SecondaryDeviceStatus, SoundcoreState,
     VendorDriverDescriptor,
 };
@@ -181,6 +182,26 @@ async fn set_passive_trace_enabled(
     soundcore: State<'_, SoundcoreState>,
 ) -> Result<PassiveTraceSnapshot, String> {
     with_transport(soundcore, move |t| Ok(t.set_passive_trace_enabled(enabled))).await
+}
+
+#[tauri::command]
+async fn set_experimental_writes(
+    enabled: bool,
+    soundcore: State<'_, SoundcoreState>,
+) -> Result<bool, String> {
+    with_transport(soundcore, move |t| Ok(t.set_experimental_writes(enabled))).await
+}
+
+#[tauri::command]
+async fn probe_realme_ch6(
+    soundcore: State<'_, SoundcoreState>,
+) -> Result<Opov1ProbeReport, String> {
+    with_transport(soundcore, |t| t.probe_ch6_readonly()).await
+}
+
+#[tauri::command]
+fn get_host_dsp_status() -> HostDspStatus {
+    detect_host_dsp_status()
 }
 
 #[tauri::command]
@@ -418,6 +439,9 @@ pub fn run() {
             refresh_multipoint,
             get_passive_trace_status,
             set_passive_trace_enabled,
+            set_experimental_writes,
+            probe_realme_ch6,
+            get_host_dsp_status,
             list_vendor_drivers,
             probe_bluetooth_device,
             load_offline_profiles,

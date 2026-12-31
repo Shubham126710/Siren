@@ -59,7 +59,8 @@ export function OverviewTab() {
   const batteryKnown =
     isConnected && device !== null && device.batteryReported !== false;
   const hasPerBudBattery =
-    device?.batteryCase !== null && device?.batteryCase !== undefined;
+    device !== null &&
+    (device.batteryCase !== null || device.batteryLeft !== device.batteryRight);
   const deviceMeta = MOCK_DEVICES.find((item) => item.id === selectedDeviceId);
   const formFactor = deviceMeta?.formFactor ?? (hasPerBudBattery ? "Earbuds" : "Over-Ear");
   const headlineBattery = device
@@ -180,7 +181,7 @@ export function OverviewTab() {
         <div className="col-span-6 min-w-0 h-[240px] flex items-center justify-center bg-black overflow-hidden">
           <HardwareRender
             deviceId={selectedDeviceId}
-            name={device?.name ?? "Soundcore Headset"}
+            name={device?.name ?? "Bluetooth Headset"}
             formFactor={formFactor}
             className="w-full h-full max-w-[320px]"
           />
@@ -207,13 +208,15 @@ export function OverviewTab() {
               alert={isConnected && !charging && (device?.batteryRight ?? 0) <= 20}
               sequenceKey={meterKey}
             />
-            <TickBatteryMeter
-              label="Case"
-              percent={device?.batteryCase ?? 0}
-              estimate={formatHours(device?.batteryCase ?? 0, 36)}
-              muted={!isConnected}
-              sequenceKey={meterKey}
-            />
+            {device?.batteryCase !== null && device?.batteryCase !== undefined && (
+              <TickBatteryMeter
+                label="Case"
+                percent={device.batteryCase}
+                estimate={formatHours(device.batteryCase, 36)}
+                muted={!isConnected}
+                sequenceKey={meterKey}
+              />
+            )}
           </>
         ) : (
           <>

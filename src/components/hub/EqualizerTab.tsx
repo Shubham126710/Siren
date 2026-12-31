@@ -20,6 +20,7 @@ export function EqualizerTab() {
     device,
     eqBands,
     customPresets,
+    hostDsp,
     isEqUpdating,
     isEqBypassed,
     setEqDraft,
@@ -35,12 +36,51 @@ export function EqualizerTab() {
   const canWriteEq = isConnected && canMutate;
   const isRealme = caps.vendorLabel === "REALME";
   const displayedPresets = presetsForVendor(caps.vendorLabel, customPresets);
-  const activePreset = canMutate ? findMatchingPreset(eqBands, displayedPresets) : null;
-  const displayedBands = canMutate ? eqBands : [0, 0, 0, 0, 0, 0, 0, 0];
+  const [selectedDspPresetId, setSelectedDspPresetId] = useState<string>(
+    "realme-original-sound",
+  );
+  const activePreset = canMutate
+    ? findMatchingPreset(eqBands, displayedPresets)
+    : displayedPresets.find((p) => p.id === selectedDspPresetId) ??
+      displayedPresets[0] ??
+      null;
+  const displayedBands = canMutate
+    ? eqBands
+    : activePreset
+      ? [...activePreset.bands]
+      : [0, 0, 0, 0, 0, 0, 0, 0];
 
   const [isSaving, setIsSaving] = useState(false);
   const [presetName, setPresetName] = useState("");
   const [savedNotice, setSavedNotice] = useState(false);
+  const [showMacGuide, setShowMacGuide] = useState(false);
+
+  const exportEqualizerApoConfig = () => {
+    const apoBands = [60, 230, 910, 3600, 7500, 14000];
+    const gains = [
+      displayedBands[0] ?? 0,
+      displayedBands[2] ?? 0,
+      displayedBands[4] ?? 0,
+      displayedBands[5] ?? 0,
+      displayedBands[6] ?? 0,
+      displayedBands[7] ?? 0,
+    ];
+    const clamped = gains.map((g) => Math.max(-6, Math.min(6, g)).toFixed(1));
+    const graphic = apoBands.map((hz, i) => `${hz} ${clamped[i]}`).join("; ");
+    const content = [
+      `# Written by Siren (${activePreset?.label ?? "Local DSP Profile"})`,
+      `# Compatible with Equalizer APO (Windows) — place in C:\\Program Files\\EqualizerAPO\\config\\`,
+      `GraphicEQ: ${graphic}`,
+      "",
+    ].join("\n");
+    const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "siren_realme_eq.txt";
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   const handleSave = () => {
     if (!presetName.trim()) return;
@@ -56,19 +96,24 @@ export function EqualizerTab() {
       {/* Header strip */}
       <div className="px-6 py-4 border-b border-[#1c1c1f] flex flex-wrap items-center justify-between gap-4">
         <div>
-          <p className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#71717a]">
-            Parametric Surface ·{" "}
-            {!canMutate
-              ? isRealme
-                ? "REALME LINK REFERENCE · READ-ONLY"
-                : "READ-ONLY"
-              : activePreset
-                ? activePreset.label
-                : "Custom"}
-            {isEqUpdating ? " · SYNCING" : ""}
+          <p className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#71717a] flex items-center gap-2 flex-wrap">
+            <span>
+              Parametric Surface ·{" "}
+              {!canMutate
+                ? activePreset
+                  ? `${activePreset.label} (Local DSP)`
+                  : "Host DSP"
+                : activePreset
+                  ? activePreset.label
+                  : "Custom"}
+              {isEqUpdating ? " · SYNCING" : ""}
+            </span>
+            <span className="px-1.5 py-0.5 border border-[#27272a] bg-[#0a0a0c] text-[8.5px] tracking-[0.1em] text-[#f4f4f5]">
+              {canMutate ? "HW · RFCOMM" : "DSP"}
+            </span>
           </p>
           <h2 className="mt-1 text-[20px] font-medium tracking-[-0.025em] text-[#f4f4f5]">
-            {isRealme ? "Equalizer (Reference Only)" : "8-Band Equalizer"}
+            {isRealme ? "Equalizer (Host DSP Profile)" : "8-Band Equalizer"}
           </h2>
         </div>
 
@@ -103,9 +148,22 @@ export function EqualizerTab() {
             />
           </div>
         ) : (
-          <span className="h-7 px-2.5 border border-[#27272a] bg-[#0a0a0c] inline-flex items-center font-mono text-[9.5px] uppercase tracking-[0.1em] text-[#a1a1aa]">
-            Read-only · {isRealme ? "realme Link Reference" : "Probe Only"}
-          </span>
+          <div className="flex items-center gap-2 flex-wrap">
+            <button
+              type="button"
+              onClick={exportEqualizerApoConfig}
+              className="h-7 px-2.5 border border-[#27272a] hover:border-[#f4f4f5] font-mono text-[9.5px] uppercase tracking-[0.08em] text-[#d4d4d8] hover:text-[#f4f4f5] cursor-pointer"
+            >
+              Export Equalizer APO
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowMacGuide((open) => !open)}
+              className="h-7 px-2.5 border border-[#27272a] hover:border-[#f4f4f5] font-mono text-[9.5px] uppercase tracking-[0.08em] text-[#a1a1aa] hover:text-[#f4f4f5] cursor-pointer"
+            >
+              {showMacGuide ? "Hide macOS Guide" : "macOS AU Guide"}
+            </button>
+          </div>
         )}
       </div>
 
@@ -141,12 +199,31 @@ export function EqualizerTab() {
       )}
 
       {/* Flat underline preset strip */}
+      {!canMutate && showMacGuide && (
+        <div className="px-6 py-3 border-b border-[#1c1c1f] bg-[#070708] font-mono text-[10px] text-[#a1a1aa] space-y-1">
+          <div className="text-[#f4f4f5] uppercase tracking-[0.08em]">
+            macOS System-Wide EQ Setup (No Fake Active State)
+          </div>
+          <p>
+            macOS CoreAudio does not allow unsigned apps to inject global output EQ directly. Route system output through{" "}
+            <span className="text-[#f4f4f5]">BlackHole 2ch</span> +{" "}
+            <span className="text-[#f4f4f5]">AU Lab</span> (AUNBandEQ), or use{" "}
+            <span className="text-[#f4f4f5]">eqMac / SoundSource</span>. On Windows, drop the exported{" "}
+            <code className="text-[#f4f4f5]">siren_realme_eq.txt</code> into Equalizer APO&apos;s{" "}
+            <code className="text-[#f4f4f5]">config/</code> folder.
+          </p>
+        </div>
+      )}
       {!canMutate && (
-        <div className="px-6 py-2 border-b border-[#1c1c1f] bg-[#050506] font-mono text-[10px] uppercase tracking-[0.08em] text-[#a1a1aa]">
-          Local profile only · hardware writes disabled
-          {isRealme
-            ? " — use the realme Link app to change T310 EQ."
-            : ` for ${device?.name ?? caps.displayName}.`}
+        <div className="px-6 py-2 border-b border-[#1c1c1f] bg-[#050506] font-mono text-[10px] text-[#a1a1aa] flex items-center justify-between gap-4 flex-wrap">
+          <span>
+            <span className="uppercase tracking-[0.08em] text-[#f4f4f5]">DSP Path</span>
+            {" · "}
+            {hostDsp?.status ?? "Host DSP unavailable — no hardware ch.6 EQ writes sent."}
+          </span>
+          <span className="uppercase tracking-[0.08em] text-[#52525b]">
+            No HW Write
+          </span>
         </div>
       )}
       <div className="px-6 min-w-0 border-b border-[#1c1c1f] flex items-center gap-1 overflow-x-auto siren-scroll">
@@ -161,16 +238,22 @@ export function EqualizerTab() {
               <button
                 key={preset.id}
                 type="button"
-                disabled={!canWriteEq || isEqUpdating}
-                onClick={() => void commitEq([...preset.bands], preset.id)}
+                disabled={canMutate && (!canWriteEq || isEqUpdating)}
+                onClick={() => {
+                  if (canMutate) {
+                    void commitEq([...preset.bands], preset.id);
+                  } else {
+                    setSelectedDspPresetId(preset.id);
+                  }
+                }}
                 className={`relative h-10 px-3 font-mono text-[10.5px] whitespace-nowrap transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
                   isSelected ? "text-[#f4f4f5]" : "text-[#52525b] hover:text-[#a1a1aa]"
                 }`}
               >
                 {preset.label}
                 {!canMutate && (
-                  <span className="ml-1.5 text-[8.5px] uppercase tracking-[0.08em] text-[#3f3f46]">
-                    REF
+                  <span className="ml-1.5 text-[8.5px] uppercase tracking-[0.08em] text-[#52525b]">
+                    DSP
                   </span>
                 )}
                 <span
@@ -189,10 +272,10 @@ export function EqualizerTab() {
       {/* Main hairline-ruled spline canvas */}
       <div
         className={`flex-1 min-h-[290px] px-6 py-6 flex flex-col justify-between transition-opacity ${
-          isConnected && canMutate ? "opacity-100" : "opacity-55"
+          isConnected && canMutate ? "opacity-100" : "opacity-75"
         }`}
       >
-        {/* Top dB values or explicit unreported status */}
+        {/* Top dB values or explicit DSP preview status */}
         {canMutate ? (
           <div className="grid grid-cols-8 pl-8 mb-3">
             {displayedBands.map((value, idx) => (
@@ -208,8 +291,12 @@ export function EqualizerTab() {
           </div>
         ) : (
           <div className="pl-8 mb-3 flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.1em]">
-            <span className="text-[#a1a1aa]">No live EQ telemetry</span>
-            <span className="text-[#52525b]">Flat / unreported state</span>
+            <span className="text-[#a1a1aa]">
+              Local DSP Preview · {activePreset?.label ?? "Flat"} (not written to HW)
+            </span>
+            <span className="text-[#52525b]">
+              {hostDsp?.backend ?? "Host DSP"} · Unavailable
+            </span>
           </div>
         )}
 

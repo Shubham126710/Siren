@@ -7,7 +7,7 @@ pub mod generic_bt;
 pub mod realme;
 pub mod registry;
 
-pub use realme::PassiveTraceSnapshot;
+pub use realme::{detect_host_dsp_status, HostDspStatus, Opov1ProbeReport, PassiveTraceSnapshot};
 pub use registry::{all_driver_descriptors, detect_vendor, VendorDriverDescriptor, VendorKind};
 
 /// Paired Bluetooth audio device metadata exposed to the Siren frontend.
@@ -83,6 +83,12 @@ pub struct HeadsetTelemetry {
     pub battery: u8,
     #[serde(default = "default_true")]
     pub battery_reported: bool,
+    #[serde(default)]
+    pub battery_left: Option<u8>,
+    #[serde(default)]
+    pub battery_right: Option<u8>,
+    #[serde(default)]
+    pub battery_case: Option<u8>,
     pub charging: bool,
     pub anc_mode: String,
     pub eq_bands: [i8; EQ_BAND_COUNT],
@@ -152,6 +158,12 @@ pub trait HeadsetTransport: Send {
     }
     fn set_passive_trace_enabled(&mut self, _enabled: bool) -> PassiveTraceSnapshot {
         PassiveTraceSnapshot::default()
+    }
+    fn set_experimental_writes(&mut self, _enabled: bool) -> bool {
+        false
+    }
+    fn probe_ch6_readonly(&mut self) -> Result<Opov1ProbeReport, String> {
+        Err("ch.6 OPOv1 probe is only available for realme devices".to_string())
     }
 }
 
@@ -328,6 +340,20 @@ impl HeadsetTransport for MultiVendorTransport {
         match self.active_vendor {
             VendorKind::Realme => self.realme.set_trace_enabled(enabled),
             _ => PassiveTraceSnapshot::default(),
+        }
+    }
+
+    fn set_experimental_writes(&mut self, enabled: bool) -> bool {
+        match self.active_vendor {
+            VendorKind::Realme => self.realme.set_experimental_writes(enabled),
+            _ => false,
+        }
+    }
+
+    fn probe_ch6_readonly(&mut self) -> Result<Opov1ProbeReport, String> {
+        match self.active_vendor {
+            VendorKind::Realme => self.realme.probe_ch6_readonly(),
+            _ => Err("ch.6 OPOv1 probe is only available for realme devices".to_string()),
         }
     }
 }
@@ -1079,6 +1105,9 @@ impl MacOsSoundcoreTransport {
             telemetry: HeadsetTelemetry {
                 battery: 0,
                 battery_reported: false,
+                battery_left: None,
+                battery_right: None,
+                battery_case: None,
                 charging: false,
                 anc_mode: "normal".to_string(),
                 eq_bands: [0; EQ_BAND_COUNT],
@@ -1477,6 +1506,9 @@ impl FallbackHeadsetTransport {
             telemetry: HeadsetTelemetry {
                 battery: 0,
                 battery_reported: false,
+                battery_left: None,
+                battery_right: None,
+                battery_case: None,
                 charging: false,
                 anc_mode: "normal".to_string(),
                 eq_bands: [0; EQ_BAND_COUNT],

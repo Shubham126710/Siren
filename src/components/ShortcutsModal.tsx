@@ -52,7 +52,7 @@ export function ShortcutsModal() {
     ? channelMatch && isConnected
       ? `IOBluetooth RFCOMM (ch.${channelMatch[1]})`
       : "IOBluetooth RFCOMM"
-    : "MockSoundcoreAdapter (in-memory)";
+    : "Browser Preview (in-memory)";
 
   return (
     <div

@@ -162,6 +162,346 @@ pub fn format_trace_rx_event(channel: u8, uuid: &str, bytes: &[u8]) -> PassiveTr
     }
 }
 
+/// Host-side system EQ availability (separate from headset RFCOMM EQ writes).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct HostDspStatus {
+    pub available: bool,
+    pub backend: String,
+    pub status: String,
+    pub active: bool,
+}
+
+pub fn detect_host_dsp_status() -> HostDspStatus {
+    #[cfg(target_os = "windows")]
+    {
+        let apo_cfg = std::path::Path::new(r"C:\Program Files\EqualizerAPO\config\config.txt");
+        let detected = apo_cfg.exists();
+        return HostDspStatus {
+            available: detected,
+            backend: "Equalizer APO".to_string(),
+            status: if detected {
+                "Equalizer APO detected — export siren_realme_eq.txt to config/".to_string()
+            } else {
+                "Equalizer APO not detected — install it or export config for later".to_string()
+            },
+            active: false,
+        };
+    }
+    #[cfg(target_os = "macos")]
+    {
+        return HostDspStatus {
+            available: false,
+            backend: "CoreAudio".to_string(),
+            status: "Host DSP unavailable — macOS requires a virtual audio driver for system-wide EQ".to_string(),
+            active: false,
+        };
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        HostDspStatus {
+            available: false,
+            backend: "System Audio".to_string(),
+            status: "Host DSP unavailable on this platform".to_string(),
+            active: false,
+        }
+    }
+}
+
+/// Exact OPOv1 framing constants from `samiifound/Earshot` (`buds_protocol.py`)
+/// LIVE-VERIFIED against `realme Buds T310` (`98-47-44-e9-22-a2`, FW `1.1.0.45`) on `ch.6`.
+///
+/// Frame layout (little-endian, NO trailing checksum byte):
+///   `[0xAA, varint7_le(len(body)), 0x00, 0x00, cmd_lo, cmd_hi, seq, payload_len_lo, payload_len_hi, ...payload]`
+/// where `body` starts at the `0x00, 0x00` reserved bytes (`len(body) >= 7`).
+pub const OPOV1_SYNC_BYTE: u8 = 0xaa;
+pub const OPOV1_CMD_HELLO: u16 = 0x0100;
+pub const OPOV1_CMD_QUERY_FIRMWARE: u16 = 0x0105;
+pub const OPOV1_CMD_QUERY_BATTERY: u16 = 0x0106;
+pub const OPOV1_CMD_QUERY_ANC: u16 = 0x010c;
+#[allow(dead_code)]
+pub const OPOV1_CMD_QUERY_FEATURES: u16 = 0x010d;
+#[allow(dead_code)]
+pub const OPOV1_CMD_QUERY_EQ: u16 = 0x010f;
+pub const OPOV1_CMD_QUERY_DUAL_DEVICES: u16 = 0x0112;
+pub const OPOV1_CMD_SET_ANC: u16 = 0x0404;
+pub const OPOV1_CMD_AUTH: u16 = 0x8500;
+
+pub const OPOV1_RSP_HELLO: u16 = 0x8100;
+pub const OPOV1_RSP_QUERY_FIRMWARE: u16 = 0x8105;
+pub const OPOV1_RSP_QUERY_BATTERY: u16 = 0x8106;
+pub const OPOV1_RSP_QUERY_ANC: u16 = 0x810c;
+#[allow(dead_code)]
+pub const OPOV1_RSP_QUERY_EQ: u16 = 0x810f;
+pub const OPOV1_RSP_QUERY_DUAL_DEVICES: u16 = 0x8112;
+pub const OPOV1_RSP_ACK_ANC: u16 = 0x8404;
+
+pub const OPOV1_AUTH_TOKEN: &[u8] = &[0x00, 0xb5, 0x50, 0xa0, 0x69];
+
+/// Build an OPOv1 frame matching `samiifound/Earshot`'s `BudsProtocol.build_frame`.
+pub fn build_opov1_frame(seq: u8, command: u16, payload: &[u8]) -> Vec<u8> {
+    let mut body = Vec::with_capacity(7 + payload.len());
+    body.extend_from_slice(&0u16.to_le_bytes());
+    body.extend_from_slice(&command.to_le_bytes());
+    body.push(seq);
+    body.extend_from_slice(&(payload.len() as u16).to_le_bytes());
+    body.extend_from_slice(payload);
+
+    let mut frame = Vec::with_capacity(2 + body.len());
+    frame.push(OPOV1_SYNC_BYTE);
+    let mut len = body.len();
+    while len >= 0x80 {
+        frame.push(((len & 0x7f) as u8) | 0x80);
+        len >>= 7;
+    }
+    frame.push(len as u8);
+    frame.extend_from_slice(&body);
+    frame
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ParsedOpov1Frame {
+    pub cmd: u16,
+    pub seq: u8,
+    pub payload: Vec<u8>,
+}
+
+/// Parse one or more OPOv1 frames (`0xAA` sync + 7-bit LEB128 length, no checksum).
+pub fn parse_opov1_frames(data: &[u8]) -> Vec<ParsedOpov1Frame> {
+    let mut out = Vec::new();
+    let mut start = 0usize;
+    while start < data.len() {
+        if data[start] != OPOV1_SYNC_BYTE {
+            start += 1;
+            continue;
+        }
+        let mut length = 0usize;
+        let mut shift = 0u32;
+        let mut at = start + 1;
+        let mut finished = false;
+        while at < data.len() && shift < 21 {
+            let b = data[at];
+            length |= ((b & 0x7f) as usize) << shift;
+            shift += 7;
+            at += 1;
+            if b < 0x80 {
+                finished = true;
+                break;
+            }
+        }
+        if !finished {
+            break;
+        }
+        if at + length > data.len() {
+            break;
+        }
+        if length >= 7 {
+            let body = &data[at..at + length];
+            let cmd = u16::from_le_bytes([body[2], body[3]]);
+            let seq = body[4];
+            let size = u16::from_le_bytes([body[5], body[6]]) as usize;
+            let end = (7 + size).min(body.len());
+            out.push(ParsedOpov1Frame {
+                cmd,
+                seq,
+                payload: body[7..end].to_vec(),
+            });
+        }
+        start = at + length;
+    }
+    out
+}
+
+/// Build an experimental Earshot/OPOv1 ANC mode frame (`CMD_SET_ANC = 0x0404`).
+/// Mode values: `OFF = 0x01`, `TRANSPARENCY = 0x02`, `ANC_MAX = 0x08`.
+/// Still unverified on `realme Buds T310` (`RMA2303`); gated behind `experimental_writes`.
+pub fn build_opov1_anc_frame(seq: u8, mode: &str) -> Result<Vec<u8>, String> {
+    let mode_byte = match super::normalize_anc_mode(mode)? {
+        "normal" => 0x01,
+        "transparency" => 0x02,
+        "noiseCanceling" => 0x08, // ANC_MAX per Earshot buds_protocol.py
+        other => return Err(format!("Unsupported ANC mode: {other}")),
+    };
+    Ok(build_opov1_frame(seq, OPOV1_CMD_SET_ANC, &[0x01, 0x01, mode_byte]))
+}
+
+/// Structured per-bud battery reading decoded from OPOv1 `0x8106`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Opov1Battery {
+    pub left: Option<u8>,
+    pub right: Option<u8>,
+    pub case: Option<u8>,
+    pub charging_any: bool,
+}
+
+pub fn decode_opov1_battery(payload: &[u8]) -> Option<Opov1Battery> {
+    let mut slice = payload;
+    if slice.len() >= 3 && slice[0] == 0x00 && matches!(slice[1], 1..=4) {
+        slice = &slice[2..];
+    } else if slice.first().is_some_and(|b| matches!(b, 1..=4)) {
+        slice = &slice[1..];
+    }
+    let mut out = Opov1Battery {
+        left: None,
+        right: None,
+        case: None,
+        charging_any: false,
+    };
+    let mut found = false;
+    for pair in slice.chunks_exact(2) {
+        let part = pair[0];
+        let val = pair[1];
+        let lvl = val & 0x7f;
+        let chg = (val & 0x80) != 0;
+        if lvl > 100 {
+            continue;
+        }
+        match part {
+            1 => {
+                out.left = Some(lvl);
+                out.charging_any |= chg;
+                found = true;
+            }
+            2 => {
+                out.right = Some(lvl);
+                out.charging_any |= chg;
+                found = true;
+            }
+            3 => {
+                // `0` indicates case lid closed / not reporting on T310.
+                out.case = if lvl > 0 { Some(lvl) } else { None };
+                if lvl > 0 {
+                    out.charging_any |= chg;
+                }
+            }
+            4 => {
+                out.left = Some(lvl);
+                out.right = Some(lvl);
+                out.charging_any |= chg;
+                found = true;
+            }
+            _ => {}
+        }
+    }
+    if found { Some(out) } else { None }
+}
+
+/// Decode Earshot `RSP_QUERY_BATTERY` (`0x8106`) payload into compact `L/R/C` summary.
+pub fn decode_opov1_battery_summary(payload: &[u8]) -> Option<String> {
+    let b = decode_opov1_battery(payload)?;
+    let mut parts = Vec::new();
+    if let Some(l) = b.left {
+        parts.push(format!("L:{l}%"));
+    }
+    if let Some(r) = b.right {
+        parts.push(format!("R:{r}%"));
+    }
+    if let Some(c) = b.case {
+        parts.push(format!("C:{c}%"));
+    }
+    Some(parts.join(" "))
+}
+
+/// Decode Earshot `RSP_QUERY_DUAL_DEVICES` (`0x8112`) paired/connected device list.
+/// Layout: `[status(0x00), count, ...(mac_le[6], size, state(0x02=conn), flags(0x01=this), name_len, utf8_name)]`
+pub fn decode_opov1_dual_devices(payload: &[u8]) -> Vec<(String, bool, bool)> {
+    if payload.len() < 2 || payload[0] != 0x00 {
+        return Vec::new();
+    }
+    let count = payload[1] as usize;
+    let mut at = 2usize;
+    let mut out = Vec::new();
+    for _ in 0..count {
+        if at + 7 > payload.len() {
+            break;
+        }
+        let size = payload[at + 6] as usize;
+        let entry_start = at + 7;
+        if size < 3 || entry_start + size > payload.len() {
+            break;
+        }
+        let entry = &payload[entry_start..entry_start + size];
+        let connected = entry[0] == 0x02;
+        let is_this = (entry[1] & 0x01) != 0;
+        let name_len = entry[2] as usize;
+        let name_end = (3 + name_len).min(entry.len());
+        let name = String::from_utf8_lossy(&entry[3..name_end])
+            .trim_end_matches('\0')
+            .trim()
+            .to_string();
+        if !name.is_empty() {
+            out.push((name, connected, is_this));
+        }
+        at = entry_start + size;
+    }
+    out
+}
+
+/// Decode Earshot `RSP_QUERY_FIRMWARE` (`0x8105`) ASCII triples (`part,kind,ver,...`).
+pub fn decode_opov1_firmware_summary(payload: &[u8]) -> Option<String> {
+    if payload.len() < 3 || payload[0] != 0x00 {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&payload[2..]);
+    let words: Vec<&str> = text.trim_end_matches('\0').split(',').collect();
+    let mut out = Vec::new();
+    for chunk in words.chunks_exact(3) {
+        if chunk[1] == "2" {
+            let label = match chunk[0] {
+                "1" => "L",
+                "2" => "R",
+                "3" => "C",
+                _ => continue,
+            };
+            out.push(format!("{label}:{}", chunk[2]));
+        }
+    }
+    if out.is_empty() {
+        None
+    } else {
+        Some(out.join(" "))
+    }
+}
+
+/// Decode Earshot `RSP_QUERY_ANC` (`0x810C`) mode byte.
+pub fn decode_opov1_anc_summary(payload: &[u8]) -> Option<String> {
+    if payload.len() < 4 || payload[0] != 0x00 || payload[1] != 0x01 {
+        return None;
+    }
+    let name = match payload[3] {
+        0x01 => "Off",
+        0x02 => "Transparency",
+        0x04 => "ANC Mild",
+        0x08 => "ANC Max",
+        0x10 => "ANC Moderate",
+        0x20 => "ANC Smart",
+        other => return Some(format!("Unknown (0x{other:02x})")),
+    };
+    Some(name.to_string())
+}
+
+/// Inspect an inbound OPOv1 response packet for `0x8404` ANC ACK status (`0x00` = OK).
+#[allow(dead_code)]
+pub fn parse_opov1_ack_status(bytes: &[u8]) -> Option<u8> {
+    parse_opov1_frames(bytes)
+        .into_iter()
+        .find(|f| f.cmd == OPOV1_RSP_ACK_ANC)
+        .and_then(|f| f.payload.first().copied())
+}
+
+/// Structured result of the opt-in read-only `ch.6` OPOv1 query/handshake probe.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Opov1ProbeReport {
+    pub ch6_opened: bool,
+    pub hello_acked: bool,
+    pub battery_reply: Option<String>,
+    pub firmware_reply: Option<String>,
+    pub anc_reply: Option<String>,
+    pub summary: String,
+    pub trace: PassiveTraceSnapshot,
+}
+
 /// Map an optional OS accessory battery lookup into `(battery, charging, reported)`.
 /// Returns `(0, false, false)` when the OS reports no entry so callers never
 /// reuse a stale cached percentage.
@@ -178,6 +518,10 @@ pub struct RealmeDriver {
     address: Option<String>,
     telemetry: HeadsetTelemetry,
     trace_channel_open: bool,
+    vendor_channel_open: bool,
+    vendor_handshake_done: bool,
+    opov1_seq: u8,
+    experimental_writes: bool,
     trace: PassiveTraceSnapshot,
 }
 
@@ -196,10 +540,13 @@ impl RealmeDriver {
             telemetry: HeadsetTelemetry {
                 battery: 0,
                 battery_reported: false,
+                battery_left: None,
+                battery_right: None,
+                battery_case: None,
                 charging: false,
                 anc_mode: "normal".to_string(),
                 eq_bands: [0; EQ_BAND_COUNT],
-                codec: "Bluetooth Audio · Probe Only".to_string(),
+                codec: "OPOv1 · RFCOMM ch.6 (idle)".to_string(),
                 link_state: "disconnected".to_string(),
                 device_name: String::new(),
                 device_model: "T310".to_string(),
@@ -209,7 +556,167 @@ impl RealmeDriver {
                 primary_host_name: super::read_host_name_cross_platform(),
             },
             trace_channel_open: false,
+            vendor_channel_open: false,
+            vendor_handshake_done: false,
+            opov1_seq: 0,
+            experimental_writes: false,
             trace,
+        }
+    }
+
+    fn next_seq(&mut self) -> u8 {
+        self.opov1_seq = (self.opov1_seq % 255) + 1;
+        self.opov1_seq
+    }
+
+    /// Opt-in read-only OPOv1 `ch.6` handshake & status query harness.
+    /// Sends ONLY `CMD_HELLO`, `CMD_AUTH`, and `CMD_QUERY_*` (zero `CMD_SET_*` writes).
+    pub fn probe_ch6_readonly(&mut self) -> Result<Opov1ProbeReport, String> {
+        if !self.experimental_writes {
+            return Err(
+                "Enable Experimental Writes (ch.6) in Settings or Diagnostics before probing ch.6"
+                    .to_string(),
+            );
+        }
+        let addr = self
+            .address
+            .clone()
+            .ok_or_else(|| "realme Buds T310 is not connected".to_string())?;
+
+        self.trace.enabled = true;
+        #[cfg(target_os = "macos")]
+        {
+            if self.trace_channel_open {
+                super::macos_ffi::close();
+                self.trace_channel_open = false;
+            }
+            if !self.vendor_channel_open {
+                super::macos_ffi::open_rfcomm_exact(&addr, VENDOR_RFCOMM_CHANNEL, 3000)?;
+                self.vendor_channel_open = true;
+                self.vendor_handshake_done = false;
+                self.trace.vendor_status = "Connected to ch.6 (read-only query probe)".to_string();
+            }
+
+            let mut hello_acked = false;
+            let mut battery_reply = None;
+            let mut firmware_reply = None;
+            let mut anc_reply = None;
+
+            let queries: Vec<(&str, u16, &[u8])> = vec![
+                ("OPOv1 HELLO", OPOV1_CMD_HELLO, &[]),
+                ("OPOv1 AUTH", OPOV1_CMD_AUTH, OPOV1_AUTH_TOKEN),
+                ("QUERY BATTERY", OPOV1_CMD_QUERY_BATTERY, &[]),
+                ("QUERY FIRMWARE", OPOV1_CMD_QUERY_FIRMWARE, &[]),
+                ("QUERY ANC", OPOV1_CMD_QUERY_ANC, &[0x01]),
+                ("QUERY DUAL", OPOV1_CMD_QUERY_DUAL_DEVICES, &[]),
+            ];
+
+            for (label, cmd, payload) in queries {
+                let seq = self.next_seq();
+                let frame = build_opov1_frame(seq, cmd, payload);
+                self.push_trace_event(PassiveTraceEvent {
+                    timestamp_ms: now_epoch_ms(),
+                    channel: VENDOR_RFCOMM_CHANNEL,
+                    uuid: VENDOR_SPP_UUID.to_string(),
+                    direction: "TX".to_string(),
+                    summary: format!("{label} (0x{cmd:04x})"),
+                    hex: format_hex(&frame),
+                });
+                super::macos_ffi::write(&frame, 2000)?;
+                if let Ok(Some(rx)) = super::macos_ffi::read(512, 900) {
+                    self.push_trace_event(format_trace_rx_event(
+                        VENDOR_RFCOMM_CHANNEL,
+                        VENDOR_SPP_UUID,
+                        &rx,
+                    ));
+                    for parsed in parse_opov1_frames(&rx) {
+                        match parsed.cmd {
+                            OPOV1_RSP_HELLO => {
+                                hello_acked = parsed.payload.first() == Some(&0x00);
+                                self.vendor_handshake_done = hello_acked;
+                            }
+                            OPOV1_RSP_QUERY_BATTERY => {
+                                battery_reply = decode_opov1_battery_summary(&parsed.payload);
+                            }
+                            OPOV1_RSP_QUERY_FIRMWARE => {
+                                firmware_reply = decode_opov1_firmware_summary(&parsed.payload);
+                            }
+                            OPOV1_RSP_QUERY_ANC => {
+                                anc_reply = decode_opov1_anc_summary(&parsed.payload);
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+            }
+
+            let summary = if hello_acked {
+                format!(
+                    "T310 answered OPOv1 HELLO · batt={} · fw={} · anc={}",
+                    battery_reply.as_deref().unwrap_or("—"),
+                    firmware_reply.as_deref().unwrap_or("—"),
+                    anc_reply.as_deref().unwrap_or("—")
+                )
+            } else {
+                "No OPOv1 0x8100 HELLO ACK received on ch.6 — keep ANC writes disabled".to_string()
+            };
+            self.trace.vendor_status = summary.clone();
+            Ok(Opov1ProbeReport {
+                ch6_opened: true,
+                hello_acked,
+                battery_reply,
+                firmware_reply,
+                anc_reply,
+                summary,
+                trace: self.trace.clone(),
+            })
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = addr;
+            Err("ch.6 OPOv1 probe harness is currently implemented on macOS only".to_string())
+        }
+    }
+
+    pub fn set_experimental_writes(&mut self, enabled: bool) -> bool {
+        self.experimental_writes = enabled;
+        if enabled {
+            self.trace.vendor_status =
+                "Experimental writes unlocked (OPOv1 ch.6 · unverified)".to_string();
+            self.push_trace_event(PassiveTraceEvent {
+                timestamp_ms: now_epoch_ms(),
+                channel: VENDOR_RFCOMM_CHANNEL,
+                uuid: VENDOR_SPP_UUID.to_string(),
+                direction: "INFO".to_string(),
+                summary: "Experimental ch.6 ANC writes unlocked by user".to_string(),
+                hex: String::new(),
+            });
+        } else {
+            self.close_vendor_channel();
+            self.trace.vendor_status =
+                "Observed in SDP · write-gated (not opened, zero writes)".to_string();
+            self.push_trace_event(PassiveTraceEvent {
+                timestamp_ms: now_epoch_ms(),
+                channel: VENDOR_RFCOMM_CHANNEL,
+                uuid: VENDOR_SPP_UUID.to_string(),
+                direction: "INFO".to_string(),
+                summary: "Experimental ch.6 writes locked (read-only)".to_string(),
+                hex: String::new(),
+            });
+        }
+        self.experimental_writes
+    }
+
+    pub fn experimental_writes_enabled(&self) -> bool {
+        self.experimental_writes
+    }
+
+    fn close_vendor_channel(&mut self) {
+        #[cfg(target_os = "macos")]
+        if self.vendor_channel_open {
+            super::macos_ffi::close();
+            self.vendor_channel_open = false;
+            self.vendor_handshake_done = false;
         }
     }
 
@@ -380,6 +887,134 @@ impl RealmeDriver {
         self.telemetry.charging = charging;
         self.telemetry.battery_reported = reported;
     }
+
+    /// Connect over live verified OPOv1 RFCOMM `ch.6` (`0000079a-...`) to pull
+    /// real per-bud battery (L/R/Case), firmware (`1.1.0.45`), and paired device list.
+    /// Zero `CMD_SET_*` writes are sent during handshake.
+    fn sync_opov1_readonly_telemetry(&mut self, address: &str) {
+        #[cfg(target_os = "macos")]
+        {
+            if self.trace_channel_open {
+                super::macos_ffi::close();
+                self.trace_channel_open = false;
+            }
+            if !self.vendor_channel_open {
+                match super::macos_ffi::open_rfcomm_exact(address, VENDOR_RFCOMM_CHANNEL, 3500) {
+                    Ok(()) => {
+                        self.vendor_channel_open = true;
+                        self.vendor_handshake_done = false;
+                        self.telemetry.codec = "OPOv1 · RFCOMM ch.6".to_string();
+                        self.trace.vendor_status =
+                            "Live OPOv1 ch.6 connected (read-only telemetry)".to_string();
+                    }
+                    Err(err) => {
+                        self.vendor_channel_open = false;
+                        self.telemetry.codec = "Bluetooth Audio · pmset fallback".to_string();
+                        self.trace.vendor_status = format!("ch.6 unavailable ({err})");
+                        return;
+                    }
+                }
+            }
+            if !self.vendor_handshake_done {
+                std::thread::sleep(std::time::Duration::from_millis(250));
+                let hello = build_opov1_frame(self.next_seq(), OPOV1_CMD_HELLO, &[]);
+                let _ = super::macos_ffi::write(&hello, 2000);
+                if let Ok(Some(rx)) = super::macos_ffi::read(256, 800) {
+                    self.push_trace_event(format_trace_rx_event(
+                        VENDOR_RFCOMM_CHANNEL,
+                        VENDOR_SPP_UUID,
+                        &rx,
+                    ));
+                    for f in parse_opov1_frames(&rx) {
+                        if f.cmd == OPOV1_RSP_HELLO && f.payload.first() == Some(&0x00) {
+                            self.vendor_handshake_done = true;
+                        }
+                    }
+                }
+                std::thread::sleep(std::time::Duration::from_millis(200));
+                let auth = build_opov1_frame(self.next_seq(), OPOV1_CMD_AUTH, OPOV1_AUTH_TOKEN);
+                let _ = super::macos_ffi::write(&auth, 2000);
+                std::thread::sleep(std::time::Duration::from_millis(200));
+            }
+
+            let queries: &[(u16, &[u8])] = &[
+                (OPOV1_CMD_QUERY_BATTERY, &[]),
+                (OPOV1_CMD_QUERY_FIRMWARE, &[]),
+                (OPOV1_CMD_QUERY_DUAL_DEVICES, &[]),
+            ];
+            for (cmd, payload) in queries {
+                let frame = build_opov1_frame(self.next_seq(), *cmd, payload);
+                if super::macos_ffi::write(&frame, 1800).is_err() {
+                    self.close_vendor_channel();
+                    return;
+                }
+                if let Ok(Some(rx)) = super::macos_ffi::read(512, 900) {
+                    for f in parse_opov1_frames(&rx) {
+                        match f.cmd {
+                            OPOV1_RSP_QUERY_BATTERY => {
+                                if let Some(b) = decode_opov1_battery(&f.payload) {
+                                    self.telemetry.battery_left = b.left;
+                                    self.telemetry.battery_right = b.right;
+                                    self.telemetry.battery_case = b.case;
+                                    let avg = match (b.left, b.right) {
+                                        (Some(l), Some(r)) => Some(l.min(r)),
+                                        (Some(l), None) => Some(l),
+                                        (None, Some(r)) => Some(r),
+                                        (None, None) => None,
+                                    };
+                                    if let Some(pct) = avg {
+                                        self.telemetry.battery = pct;
+                                        self.telemetry.charging = b.charging_any;
+                                        self.telemetry.battery_reported = true;
+                                    }
+                                }
+                            }
+                            OPOV1_RSP_QUERY_FIRMWARE => {
+                                if let Some(fw_raw) = decode_opov1_firmware_summary(&f.payload) {
+                                    // Prefer compact `1.1.0.45` when L and R match.
+                                    let cleaned = fw_raw
+                                        .split_whitespace()
+                                        .next()
+                                        .and_then(|tok| tok.split(':').nth(1))
+                                        .unwrap_or(&fw_raw);
+                                    self.telemetry.firmware = cleaned.to_string();
+                                }
+                            }
+                            OPOV1_RSP_QUERY_DUAL_DEVICES => {
+                                let list = decode_opov1_dual_devices(&f.payload);
+                                let secondary = list
+                                    .iter()
+                                    .find(|(_, conn, is_this)| *conn && !*is_this);
+                                self.telemetry.secondary_device = match secondary {
+                                    Some((name, _, _)) => SecondaryDeviceStatus {
+                                        connected: true,
+                                        name: Some(name.clone()),
+                                        known: true,
+                                    },
+                                    None => SecondaryDeviceStatus {
+                                        connected: false,
+                                        name: None,
+                                        known: true,
+                                    },
+                                };
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+            }
+            self.trace.vendor_status = format!(
+                "Live OPOv1 ch.6 · FW {} · L:{} R:{}",
+                self.telemetry.firmware,
+                self.telemetry.battery_left.map(|v| format!("{v}%")).unwrap_or_else(|| "—".into()),
+                self.telemetry.battery_right.map(|v| format!("{v}%")).unwrap_or_else(|| "—".into()),
+            );
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = address;
+        }
+    }
 }
 
 impl HeadsetTransport for RealmeDriver {
@@ -400,13 +1035,15 @@ impl HeadsetTransport for RealmeDriver {
         self.telemetry.primary_host_name = super::read_host_name_cross_platform();
         self.refresh_os_battery();
         if let Some(addr) = self.address.clone() {
-            self.open_passive_trace_if_enabled(&addr);
+            // Pull live verified OPOv1 per-bud battery, firmware, and paired devices over ch.6!
+            self.sync_opov1_readonly_telemetry(&addr);
         }
         Ok(self.telemetry.clone())
     }
 
     fn disconnect_headset(&mut self) -> Result<(), String> {
         self.close_passive_trace();
+        self.close_vendor_channel();
         self.address = None;
         self.telemetry.battery = 0;
         self.telemetry.battery_reported = false;
@@ -418,24 +1055,136 @@ impl HeadsetTransport for RealmeDriver {
 
     fn get_headset_telemetry(&self) -> Result<HeadsetTelemetry, String> {
         let mut snapshot = self.telemetry.clone();
-        #[cfg(target_os = "macos")]
-        let reading = super::read_macos_accessory_battery(&snapshot.device_name);
-        #[cfg(not(target_os = "macos"))]
-        let reading: Option<(u8, bool)> = None;
+        // If live OPOv1 ch.6 already supplied per-bud battery, preserve it; otherwise refresh pmset.
+        if snapshot.battery_left.is_none() && snapshot.battery_right.is_none() {
+            #[cfg(target_os = "macos")]
+            let reading = super::read_macos_accessory_battery(&snapshot.device_name);
+            #[cfg(not(target_os = "macos"))]
+            let reading: Option<(u8, bool)> = None;
 
-        let (pct, charging, reported) = resolve_os_battery_snapshot(reading);
-        snapshot.battery = pct;
-        snapshot.charging = charging;
-        snapshot.battery_reported = reported;
+            let (pct, charging, reported) = resolve_os_battery_snapshot(reading);
+            snapshot.battery = pct;
+            snapshot.charging = charging;
+            snapshot.battery_reported = reported;
+        }
         Ok(snapshot)
     }
 
-    fn set_anc_mode(&mut self, _mode: &str) -> Result<(), String> {
-        Err("realme Buds T310 ANC protocol is not yet mapped — run the read-only probe first".to_string())
+    fn set_anc_mode(&mut self, mode: &str) -> Result<(), String> {
+        if !self.experimental_writes {
+            return Err(
+                "realme Buds T310 ANC protocol is write-gated — enable Experimental Writes in Settings or Diagnostics to test OPOv1 ch.6"
+                    .to_string(),
+            );
+        }
+        let normalized = super::normalize_anc_mode(mode)?;
+        let seq = self.next_seq();
+        let frame = build_opov1_anc_frame(seq, normalized)?;
+        let addr = self
+            .address
+            .clone()
+            .ok_or_else(|| "realme Buds T310 is not connected".to_string())?;
+
+        #[cfg(target_os = "macos")]
+        {
+            // Close passive ch.5 reader if open before opening ch.6 on the shared handle.
+            if self.trace_channel_open {
+                super::macos_ffi::close();
+                self.trace_channel_open = false;
+            }
+            if !self.vendor_channel_open {
+                super::macos_ffi::open_rfcomm_exact(&addr, VENDOR_RFCOMM_CHANNEL, 3000)?;
+                self.vendor_channel_open = true;
+                self.vendor_handshake_done = false;
+                self.trace.vendor_status =
+                    "Connected to ch.6 (experimental OPOv1)".to_string();
+            }
+            if !self.vendor_handshake_done {
+                let hello = build_opov1_frame(self.next_seq(), OPOV1_CMD_HELLO, &[]);
+                self.push_trace_event(PassiveTraceEvent {
+                    timestamp_ms: now_epoch_ms(),
+                    channel: VENDOR_RFCOMM_CHANNEL,
+                    uuid: VENDOR_SPP_UUID.to_string(),
+                    direction: "TX".to_string(),
+                    summary: "OPOv1 HELLO (0x0100, experimental)".to_string(),
+                    hex: format_hex(&hello),
+                });
+                super::macos_ffi::write(&hello, 2000)?;
+                if let Ok(Some(rx)) = super::macos_ffi::read(256, 800) {
+                    self.push_trace_event(format_trace_rx_event(
+                        VENDOR_RFCOMM_CHANNEL,
+                        VENDOR_SPP_UUID,
+                        &rx,
+                    ));
+                }
+                let auth = build_opov1_frame(self.next_seq(), OPOV1_CMD_AUTH, OPOV1_AUTH_TOKEN);
+                self.push_trace_event(PassiveTraceEvent {
+                    timestamp_ms: now_epoch_ms(),
+                    channel: VENDOR_RFCOMM_CHANNEL,
+                    uuid: VENDOR_SPP_UUID.to_string(),
+                    direction: "TX".to_string(),
+                    summary: "OPOv1 AUTH (0x8500, experimental)".to_string(),
+                    hex: format_hex(&auth),
+                });
+                super::macos_ffi::write(&auth, 2000)?;
+                if let Ok(Some(rx)) = super::macos_ffi::read(256, 800) {
+                    self.push_trace_event(format_trace_rx_event(
+                        VENDOR_RFCOMM_CHANNEL,
+                        VENDOR_SPP_UUID,
+                        &rx,
+                    ));
+                }
+                self.vendor_handshake_done = true;
+            }
+            self.push_trace_event(PassiveTraceEvent {
+                timestamp_ms: now_epoch_ms(),
+                channel: VENDOR_RFCOMM_CHANNEL,
+                uuid: VENDOR_SPP_UUID.to_string(),
+                direction: "TX".to_string(),
+                summary: format!("OPOv1 CMD_SET_ANC (0x0404) -> {normalized}"),
+                hex: format_hex(&frame),
+            });
+            super::macos_ffi::write(&frame, 2000)?;
+            match super::macos_ffi::read(256, 900) {
+                Ok(Some(rx)) => {
+                    self.push_trace_event(format_trace_rx_event(
+                        VENDOR_RFCOMM_CHANNEL,
+                        VENDOR_SPP_UUID,
+                        &rx,
+                    ));
+                    match parse_opov1_ack_status(&rx) {
+                        Some(0x00) => {
+                            self.telemetry.anc_mode = normalized.to_string();
+                            Ok(())
+                        }
+                        Some(status) => Err(format!(
+                            "T310 ch.6 rejected ANC command (0x8404 status 0x{status:02x})"
+                        )),
+                        None => Err(
+                            "No 0x8404 ANC ACK received from T310 ch.6 — Active Mode left unreported"
+                                .to_string(),
+                        ),
+                    }
+                }
+                Ok(None) => Err(
+                    "No ACK received from T310 ch.6 — Active Mode left unreported (do not assume change applied)"
+                        .to_string(),
+                ),
+                Err(err) => {
+                    self.close_vendor_channel();
+                    Err(format!("T310 ch.6 read failed: {err}"))
+                }
+            }
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = (addr, frame);
+            Err("Experimental T310 ch.6 writes are currently implemented on macOS only".to_string())
+        }
     }
 
     fn set_eq_bands(&mut self, _bands: [i8; EQ_BAND_COUNT]) -> Result<(), String> {
-        Err("realme Buds T310 EQ protocol is not yet mapped — run the read-only probe first".to_string())
+        Err("realme Buds T310 hardware EQ writes are disabled — use Host DSP EQ or the realme Link app".to_string())
     }
 
     fn set_dual_connections(&mut self, _enabled: bool) -> Result<(), String> {
@@ -528,5 +1277,70 @@ mod tests {
         assert!(parse_fast_pair_battery_message(&[0x03, 0x04, 0x00, 0x03, 0x50, 0x50, 0x50]).is_none());
         assert!(parse_fast_pair_battery_message(&[0x03, 0x03, 0x00, 0x03, 0x50]).is_none());
         assert!(parse_fast_pair_battery_message(&[0x03, 0x03, 0x00, 0x02, 0x50, 0x50, 0x50]).is_none());
+    }
+
+    #[test]
+    fn builds_and_decodes_earshot_opov1_frames_and_keeps_writes_gated() {
+        let mut driver = RealmeDriver::new();
+        assert!(!driver.experimental_writes_enabled());
+        assert!(driver.set_anc_mode("noiseCanceling").is_err());
+
+        // Exact Earshot CMD_HELLO (0x0100) and CMD_AUTH (0x8500) framing (no checksum)
+        let hello = build_opov1_frame(1, OPOV1_CMD_HELLO, &[]);
+        assert_eq!(hello, vec![0xaa, 0x07, 0x00, 0x00, 0x00, 0x01, 0x01, 0x00, 0x00]);
+        let auth = build_opov1_frame(2, OPOV1_CMD_AUTH, OPOV1_AUTH_TOKEN);
+        assert_eq!(
+            auth,
+            vec![0xaa, 0x0c, 0x00, 0x00, 0x00, 0x85, 0x02, 0x05, 0x00, 0x00, 0xb5, 0x50, 0xa0, 0x69]
+        );
+
+        // Exact Earshot CMD_SET_ANC (0x0404) mode values: OFF=0x01, TRANS=0x02, ANC_MAX=0x08
+        assert_eq!(
+            build_opov1_anc_frame(3, "normal").unwrap(),
+            vec![0xaa, 0x0a, 0x00, 0x00, 0x04, 0x04, 0x03, 0x03, 0x00, 0x01, 0x01, 0x01]
+        );
+        assert_eq!(
+            build_opov1_anc_frame(4, "transparency").unwrap(),
+            vec![0xaa, 0x0a, 0x00, 0x00, 0x04, 0x04, 0x04, 0x03, 0x00, 0x01, 0x01, 0x02]
+        );
+        assert_eq!(
+            build_opov1_anc_frame(5, "noiseCanceling").unwrap(),
+            vec![0xaa, 0x0a, 0x00, 0x00, 0x04, 0x04, 0x05, 0x03, 0x00, 0x01, 0x01, 0x08]
+        );
+
+        // Parse 0x8404 ANC ACK frame
+        let ack = build_opov1_frame(5, OPOV1_RSP_ACK_ANC, &[0x00]);
+        assert_eq!(parse_opov1_ack_status(&ack), Some(0x00));
+        assert_eq!(parse_opov1_ack_status(&[0x01, 0x02]), None);
+
+        // Decode LIVE CAPTURED realme Buds T310 (98-47-44-e9-22-a2) ch.6 responses!
+        assert_eq!(
+            decode_opov1_battery_summary(&[0x00, 0x03, 0x01, 0x50, 0x02, 0x46, 0x03, 0x00]).as_deref(),
+            Some("L:80% R:70%")
+        );
+        let live_batt = decode_opov1_battery(&[0x00, 0x03, 0x01, 0x50, 0x02, 0x46, 0x03, 0x00]).unwrap();
+        assert_eq!(live_batt.left, Some(80));
+        assert_eq!(live_batt.right, Some(70));
+        assert_eq!(live_batt.case, None);
+        assert!(!live_batt.charging_any);
+
+        assert_eq!(
+            decode_opov1_firmware_summary(b"\x00\x021,2,1.1.0.45,2,2,1.1.0.45").as_deref(),
+            Some("L:1.1.0.45 R:1.1.0.45")
+        );
+        let dual_hex = "00 03 10 b5 88 52 35 28 1e 02 01 1b 53 68 75 62 68 61 6d e2 80 99 73 20 4d 61 63 42 6f 6f 6b 20 41 69 72 20 28 33 29 74 f6 7a fc 10 5d 0f 00 00 0c 53 68 79 61 6d 61 27 73 20 46 33 36 e0 4c 12 6e 42 08 0f 00 00 0c 72 65 61 6c 6d 65 20 47 54 20 36 54";
+        let dual_bytes: Vec<u8> = dual_hex
+            .split_whitespace()
+            .map(|h| u8::from_str_radix(h, 16).unwrap())
+            .collect();
+        let dual = decode_opov1_dual_devices(&dual_bytes);
+        assert_eq!(dual.len(), 3);
+        assert_eq!(dual[0], ("Shubham’s MacBook Air (3)".to_string(), true, true));
+        assert_eq!(dual[1], ("Shyama's F36".to_string(), false, false));
+        assert_eq!(dual[2], ("realme GT 6T".to_string(), false, false));
+        assert_eq!(
+            decode_opov1_anc_summary(&[0x00, 0x01, 0x01, 0x08]).as_deref(),
+            Some("ANC Max")
+        );
     }
 }

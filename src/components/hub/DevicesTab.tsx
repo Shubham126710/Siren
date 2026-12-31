@@ -7,6 +7,7 @@ import {
   type PairedAudioDevice,
 } from "../../lib/audioBridge";
 import {
+  formatFeatureLevel,
   formatSupportBadge,
   getDeviceCapabilities,
   type HardwareControlCategory,
@@ -337,7 +338,48 @@ export function DevicesTab() {
               </span>
             </div>
 
-            <div className="flex-1 min-h-0 overflow-y-auto siren-scroll pr-1">
+            <div className="flex-1 min-h-0 overflow-y-auto siren-scroll pr-1 space-y-4">
+              {capabilities.featureMatrix && capabilities.featureMatrix.length > 0 && (
+                <div>
+                  <div className="font-mono text-[9px] uppercase tracking-[0.12em] text-[#52525b] pb-1 border-b border-[#1c1c1f]">
+                    Feature Support Matrix
+                  </div>
+                  <div className="divide-y divide-[#141417]">
+                    {capabilities.featureMatrix.map((row) => (
+                      <div
+                        key={row.feature}
+                        className="py-1.5 grid grid-cols-12 items-center gap-2 font-mono text-[10px] min-w-0"
+                      >
+                        <span className="col-span-4 text-[#f4f4f5] truncate">
+                          {row.feature}
+                        </span>
+                        <span className="col-span-4">
+                          <span
+                            className={`px-1.5 py-0.5 border text-[8.5px] uppercase tracking-[0.08em] whitespace-nowrap ${
+                              row.level === "verified"
+                                ? "border-[#3f3f46] text-[#f4f4f5] bg-[#0a0a0c]"
+                                : row.level === "experimental"
+                                  ? "border-[#3f2a0f] text-[#fbbf24] bg-[#0a0702]"
+                                  : row.level === "host_dsp"
+                                    ? "border-[#27272a] text-[#d4d4d8] bg-[#070708]"
+                                    : "border-[#1c1c1f] text-[#52525b] bg-black"
+                            }`}
+                          >
+                            {formatFeatureLevel(row.level)}
+                          </span>
+                        </span>
+                        <span
+                          className="col-span-4 text-[#52525b] truncate text-right"
+                          title={row.note}
+                        >
+                          {row.note}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {groupedControls.length === 0 ? (
                 <div className="py-8 px-4 border border-[#1c1c1f] bg-black font-mono text-[11px] text-[#52525b] text-center">
                   No control map registered for this model.

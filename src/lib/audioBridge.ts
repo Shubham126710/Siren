@@ -43,9 +43,29 @@ export interface PassiveTraceSnapshot {
   events: PassiveTraceEvent[];
 }
 
+export interface HostDspStatus {
+  available: boolean;
+  backend: string;
+  status: string;
+  active: boolean;
+}
+
+export interface Opov1ProbeReport {
+  ch6Opened: boolean;
+  helloAcked: boolean;
+  batteryReply?: string | null;
+  firmwareReply?: string | null;
+  ancReply?: string | null;
+  summary: string;
+  trace: PassiveTraceSnapshot;
+}
+
 export interface HeadsetTelemetry {
   battery: number;
   batteryReported?: boolean;
+  batteryLeft?: number | null;
+  batteryRight?: number | null;
+  batteryCase?: number | null;
   charging: boolean;
   ancMode: AncMode;
   eqBands: EqBands8;
@@ -74,6 +94,7 @@ export interface OfflineProfileStore {
   selectedDeviceAddress: string;
   presets: OfflinePreset[];
   dualConnections?: boolean;
+  experimentalWrites?: boolean;
 }
 
 const PROFILE_STORAGE_KEY = "siren:offline-profiles:v1";
@@ -288,6 +309,32 @@ export async function setPassiveTraceEnabled(enabled: boolean): Promise<PassiveT
     vendorUuid: "0000079a-d102-11e1-9b23-00025b00a5a5",
     vendorStatus: "Write-gated (not opened)",
     events: [],
+  };
+}
+
+export async function setExperimentalWritesBridge(enabled: boolean): Promise<boolean> {
+  if (isTauriRuntime()) {
+    return invoke<boolean>("set_experimental_writes", { enabled });
+  }
+  return enabled;
+}
+
+export async function probeRealmeCh6(): Promise<Opov1ProbeReport> {
+  if (isTauriRuntime()) {
+    return invoke<Opov1ProbeReport>("probe_realme_ch6");
+  }
+  throw new Error("ch.6 OPOv1 probe is only available in the macOS desktop app");
+}
+
+export async function getHostDspStatus(): Promise<HostDspStatus> {
+  if (isTauriRuntime()) {
+    return invoke<HostDspStatus>("get_host_dsp_status");
+  }
+  return {
+    available: false,
+    backend: "Browser Preview",
+    status: "Host DSP unavailable in browser preview",
+    active: false,
   };
 }
 

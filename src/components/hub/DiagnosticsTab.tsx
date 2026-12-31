@@ -1,5 +1,6 @@
+import { useState } from "react";
 import { useApp } from "../../context/AppContext";
-import { isTauriRuntime } from "../../lib/audioBridge";
+import { isTauriRuntime, probeRealmeCh6, type Opov1ProbeReport } from "../../lib/audioBridge";
 import { getDeviceCapabilities, supportsMutatingControls } from "../../lib/deviceCapabilities";
 
 /**
@@ -16,6 +17,8 @@ export function DiagnosticsTab() {
     passiveTrace,
     refreshPassiveTrace,
     togglePassiveTrace,
+    experimentalWrites,
+    toggleExperimentalWrites,
     clearRunLog,
     syncAll,
     webglPaused,
@@ -27,13 +30,35 @@ export function DiagnosticsTab() {
   const caps = getDeviceCapabilities(device?.model);
   const canMutate = supportsMutatingControls(caps.supportStatus);
   const channelMatch = telemetryCodec.match(/ch\.(\d+)/i);
-  const isReadOnlyProbe = telemetryCodec.toLowerCase().includes("probe");
+  const isOpov1 = telemetryCodec.toLowerCase().includes("opov1");
+  const isReadOnlyProbe =
+    caps.supportStatus === "probe_only" ||
+    telemetryCodec.toLowerCase().includes("probe");
+  const [probeReport, setProbeReport] = useState<Opov1ProbeReport | null>(null);
+  const [probeBusy, setProbeBusy] = useState(false);
+  const [probeError, setProbeError] = useState<string | null>(null);
+
+  const handleRunCh6Probe = async () => {
+    setProbeBusy(true);
+    setProbeError(null);
+    try {
+      const report = await probeRealmeCh6();
+      setProbeReport(report);
+      void refreshPassiveTrace();
+    } catch (err) {
+      setProbeError(typeof err === "string" ? err : err instanceof Error ? err.message : "Probe failed");
+    } finally {
+      setProbeBusy(false);
+    }
+  };
   const adapterLabel = isTauri
-    ? isReadOnlyProbe
-      ? "macOS pmset · Read-only probe"
-      : channelMatch && isConnected
-        ? `IOBluetooth RFCOMM (ch.${channelMatch[1]})`
-        : "IOBluetooth (idle)"
+    ? isOpov1 && isConnected
+      ? "IOBluetooth OPOv1 (ch.6)"
+      : isReadOnlyProbe
+        ? "macOS pmset · Read-only probe"
+        : channelMatch && isConnected
+          ? `IOBluetooth RFCOMM (ch.${channelMatch[1]})`
+          : "IOBluetooth (idle)"
     : "Browser Preview";
   const codecLabel = isTauri
     ? telemetryCodec || "Not reported"
@@ -108,15 +133,40 @@ export function DiagnosticsTab() {
       {/* Opt-in passive read-only frame tracer (`SIREN_BT_TRACE=1` or UI toggle) */}
       {passiveTrace?.enabled ? (
         <section className="border-b border-[#1c1c1f] bg-black">
-          <div className="px-6 py-2.5 border-b border-[#1c1c1f] flex items-center justify-between gap-4 font-mono text-[10px] uppercase tracking-[0.1em]">
+          <div className="px-6 py-2.5 border-b border-[#1c1c1f] flex items-center justify-between gap-4 flex-wrap font-mono text-[10px] uppercase tracking-[0.1em]">
             <span className="text-[#f4f4f5] inline-flex items-center gap-2">
               <span className="w-1.5 h-1.5 bg-[#f4f4f5]" />
-              Passive Frame Trace (Zero Writes)
+              {experimentalWrites ? "Frame Trace (Exp ch.6 Unlocked)" : "Passive Frame Trace (Zero Writes)"}
             </span>
-            <div className="flex items-center gap-3">
-              <span className="text-[#71717a] tabular-nums">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="text-[#71717a] tabular-nums mr-1">
                 {String(passiveTrace.events.length).padStart(2, "0")} EVENTS
               </span>
+              {isReadOnlyProbe && (
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={experimentalWrites}
+                  onClick={() => void toggleExperimentalWrites()}
+                  className={`h-6 px-2.5 border text-[9.5px] uppercase tracking-[0.08em] cursor-pointer ${
+                    experimentalWrites
+                      ? "border-[#fbbf24] text-[#fbbf24] bg-[#0a0702]"
+                      : "border-[#27272a] hover:border-[#f4f4f5] text-[#a1a1aa] hover:text-[#f4f4f5]"
+                  }`}
+                >
+                  {experimentalWrites ? "Exp ch.6 ON" : "Unlock Exp ch.6"}
+                </button>
+              )}
+              {isReadOnlyProbe && experimentalWrites && (
+                <button
+                  type="button"
+                  disabled={probeBusy}
+                  onClick={() => void handleRunCh6Probe()}
+                  className="h-6 px-2.5 border border-[#f4f4f5] text-[#f4f4f5] hover:bg-[#f4f4f5] hover:text-black text-[9.5px] uppercase tracking-[0.08em] cursor-pointer disabled:opacity-40"
+                >
+                  {probeBusy ? "Probing…" : "Test ch.6 Handshake"}
+                </button>
+              )}
               <button
                 type="button"
                 role="switch"
@@ -128,6 +178,16 @@ export function DiagnosticsTab() {
               </button>
             </div>
           </div>
+
+          {(probeReport || probeError) && (
+            <div className="px-6 py-2 border-b border-[#1c1c1f] bg-[#070708] font-mono text-[10px] text-[#d4d4d8]">
+              {probeError ? (
+                <span className="text-[#f87171]">ch.6 probe error: {probeError}</span>
+              ) : (
+                probeReport?.summary
+              )}
+            </div>
+          )}
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-px bg-[#1c1c1f] border-b border-[#1c1c1f]">
             <div className="bg-black px-5 py-3 min-w-0">
@@ -175,20 +235,56 @@ export function DiagnosticsTab() {
         </section>
       ) : (
         isReadOnlyProbe && (
-          <div className="px-6 py-2.5 border-b border-[#1c1c1f] bg-[#050506] font-mono text-[10px] text-[#71717a] flex items-center justify-between gap-4">
+          <>
+          <div className="px-6 py-2.5 border-b border-[#1c1c1f] bg-[#050506] font-mono text-[10px] text-[#71717a] flex items-center justify-between gap-4 flex-wrap">
             <span className="truncate">
-              Passive Fast Pair ch.5 trace off (ch.6 remains write-gated).
+              Passive Fast Pair ch.5 trace off (ch.6 {experimentalWrites ? "experimental unlocked" : "write-gated"}).
             </span>
-            <button
-              type="button"
-              role="switch"
-              aria-checked="false"
-              onClick={() => void togglePassiveTrace(true)}
-              className="h-6 px-2.5 border border-[#27272a] hover:border-[#f4f4f5] text-[#d4d4d8] hover:text-[#f4f4f5] text-[9.5px] uppercase tracking-[0.08em] shrink-0 cursor-pointer"
-            >
-              Enable Trace
-            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                role="switch"
+                aria-checked={experimentalWrites}
+                onClick={() => void toggleExperimentalWrites()}
+                className={`h-6 px-2.5 border text-[9.5px] uppercase tracking-[0.08em] cursor-pointer ${
+                  experimentalWrites
+                    ? "border-[#fbbf24] text-[#fbbf24] bg-[#0a0702]"
+                    : "border-[#27272a] hover:border-[#f4f4f5] text-[#a1a1aa] hover:text-[#f4f4f5]"
+                }`}
+              >
+                {experimentalWrites ? "Exp ch.6 ON" : "Unlock Exp ch.6"}
+              </button>
+              {experimentalWrites && (
+                <button
+                  type="button"
+                  disabled={probeBusy}
+                  onClick={() => void handleRunCh6Probe()}
+                  className="h-6 px-2.5 border border-[#f4f4f5] text-[#f4f4f5] hover:bg-[#f4f4f5] hover:text-black text-[9.5px] uppercase tracking-[0.08em] cursor-pointer disabled:opacity-40"
+                >
+                  {probeBusy ? "Probing…" : "Test ch.6 Handshake"}
+                </button>
+              )}
+              <button
+                type="button"
+                role="switch"
+                aria-checked="false"
+                onClick={() => void togglePassiveTrace(true)}
+                className="h-6 px-2.5 border border-[#27272a] hover:border-[#f4f4f5] text-[#d4d4d8] hover:text-[#f4f4f5] text-[9.5px] uppercase tracking-[0.08em] cursor-pointer"
+              >
+                Enable Trace
+              </button>
+            </div>
           </div>
+          {(probeReport || probeError) && (
+            <div className="px-6 py-2 border-b border-[#1c1c1f] bg-[#070708] font-mono text-[10px] text-[#d4d4d8]">
+              {probeError ? (
+                <span className="text-[#f87171]">ch.6 probe error: {probeError}</span>
+              ) : (
+                probeReport?.summary
+              )}
+            </div>
+          )}
+          </>
         )
       )}
 

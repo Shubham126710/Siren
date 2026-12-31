@@ -34,6 +34,8 @@ pub struct OfflineProfileStore {
     pub presets: Vec<OfflinePreset>,
     #[serde(default = "default_true")]
     pub dual_connections: bool,
+    #[serde(default)]
+    pub experimental_writes: bool,
 }
 
 impl Default for OfflineProfileStore {
@@ -45,6 +47,7 @@ impl Default for OfflineProfileStore {
             selected_device_address: "E8:EE:CC:30:40:02".to_string(),
             presets: Vec::new(),
             dual_connections: true,
+            experimental_writes: false,
         }
     }
 }
