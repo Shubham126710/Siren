@@ -41,6 +41,16 @@ export const MOCK_DEVICES: readonly MockDeviceMeta[] = [
     firmware: "01.58",
     signalLabel: "Nearby · -58 dBm",
   },
+  {
+    id: "realme-t310",
+    name: "realme Buds T310",
+    model: "T310",
+    formFactor: "Earbuds",
+    batteryPreview: 0,
+    casePreview: null,
+    firmware: "—",
+    signalLabel: "Probe pending",
+  },
 ] as const;
 
 export const BUILTIN_PRESETS: readonly EqPreset[] = [

@@ -15,6 +15,7 @@ const ASSET_REV: Record<DeviceProfileId, string> = {
   "liberty-4-nc": "f042f9c9",
   "life-q30": "f406f362",
   q20i: "3e0dc382",
+  "realme-t310": "253a7e6f",
 };
 
 /**

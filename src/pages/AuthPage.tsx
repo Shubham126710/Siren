@@ -130,7 +130,11 @@ export function AuthPage() {
               <HardwareRender
                 deviceId={selectedDeviceId}
                 name="Soundcore Hardware"
-                formFactor={selectedDeviceId === "liberty-4-nc" ? "Earbuds" : "Over-Ear"}
+                formFactor={
+                  selectedDeviceId === "liberty-4-nc" || selectedDeviceId === "realme-t310"
+                    ? "Earbuds"
+                    : "Over-Ear"
+                }
                 className="w-full h-full max-h-[275px]"
               />
             </div>

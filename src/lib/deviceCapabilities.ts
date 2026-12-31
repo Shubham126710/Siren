@@ -143,6 +143,16 @@ export const DEVICE_CAPABILITIES: Readonly<Record<string, DeviceCapabilities>> =
     batteryHours: { normal: 10, anc: 8, transparency: 9 },
     controls: [],
   },
+  T310: {
+    modelId: "T310",
+    displayName: "realme Buds T310",
+    ancModes: ["normal"],
+    supportsAncStrength: false,
+    supportsWindNoiseReduction: false,
+    supportsDualConnections: false,
+    batteryHours: { normal: 9, anc: 6, transparency: 7 },
+    controls: [],
+  },
 };
 
 /** Conservative safe fallback for unknown/unregistered Bluetooth models. */

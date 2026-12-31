@@ -208,6 +208,7 @@ const AppContext = createContext<AppContextValue | null>(null);
 
 function inferProfileId(name: string, model: string): DeviceProfileId {
   const hay = `${name} ${model}`.toLowerCase();
+  if (hay.includes("t310") || hay.includes("realme")) return "realme-t310";
   if (hay.includes("q20i") || hay.includes("a3004")) return "q20i";
   if (hay.includes("liberty 4") || hay.includes("a3947")) return "liberty-4-nc";
   if (hay.includes("q30") || hay.includes("a3028")) return "life-q30";

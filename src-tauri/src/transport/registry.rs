@@ -20,6 +20,7 @@ pub enum VendorKind {
 pub struct VendorDriverDescriptor {
     pub vendor: VendorKind,
     pub display_name: &'static str,
+    pub image_path: Option<&'static str>,
     pub supports_eq: bool,
     pub supports_anc: bool,
     pub supports_dual_connections: bool,
@@ -86,6 +87,7 @@ pub fn descriptor_for(vendor: VendorKind) -> VendorDriverDescriptor {
         VendorKind::Soundcore => VendorDriverDescriptor {
             vendor,
             display_name: "Soundcore (RFCOMM)",
+            image_path: Some("/devices/q20i.png"),
             supports_eq: true,
             supports_anc: true,
             supports_dual_connections: true,
@@ -94,6 +96,7 @@ pub fn descriptor_for(vendor: VendorKind) -> VendorDriverDescriptor {
         VendorKind::Realme => VendorDriverDescriptor {
             vendor,
             display_name: "realme Audio (Probe Stub)",
+            image_path: Some(super::realme::DEFAULT_IMAGE_PATH),
             supports_eq: false,
             supports_anc: false,
             supports_dual_connections: false,
@@ -102,6 +105,7 @@ pub fn descriptor_for(vendor: VendorKind) -> VendorDriverDescriptor {
         VendorKind::GenericBt => VendorDriverDescriptor {
             vendor,
             display_name: "Generic Bluetooth Audio",
+            image_path: None,
             supports_eq: false,
             supports_anc: false,
             supports_dual_connections: false,

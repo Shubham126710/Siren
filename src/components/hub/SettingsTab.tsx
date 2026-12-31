@@ -69,8 +69,12 @@ export function SettingsTab() {
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-px bg-[#1c1c1f] border border-[#1c1c1f]">
-          {MOCK_DEVICES.map((meta) => {
+          {MOCK_DEVICES.map((meta, idx) => {
             const active = meta.id === selectedDeviceId;
+            const spanLastOdd =
+              MOCK_DEVICES.length % 2 === 1 && idx === MOCK_DEVICES.length - 1
+                ? "sm:col-span-2"
+                : "";
             const isLiveDevice =
               device &&
               device.model.toUpperCase() === meta.model.toUpperCase();
@@ -85,7 +89,7 @@ export function SettingsTab() {
                 type="button"
                 disabled={isSwitchingDevice || (isTauri && !isLiveDevice)}
                 onClick={() => void switchDevice(meta.id)}
-                className={`p-3.5 text-left transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                className={`p-3.5 text-left transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${spanLastOdd} ${
                   active ? "bg-[#0a0a0c]" : "bg-black hover:bg-[#050506]"
                 }`}
               >

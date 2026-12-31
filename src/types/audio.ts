@@ -9,7 +9,12 @@ export type HubTab =
   | "diagnostics"
   | "settings";
 
-export type DeviceProfileId = "space-q45" | "liberty-4-nc" | "life-q30" | "q20i";
+export type DeviceProfileId =
+  | "space-q45"
+  | "liberty-4-nc"
+  | "life-q30"
+  | "q20i"
+  | "realme-t310";
 
 export interface DeviceInfo {
   name: string;

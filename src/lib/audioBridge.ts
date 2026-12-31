@@ -112,6 +112,15 @@ const FALLBACK_DEVICES: PairedAudioDevice[] = [
     isConnected: false,
     isSoundcore: true,
   },
+  {
+    address: "98:47:44:E9:22:A2",
+    name: "realme Buds T310",
+    model: "T310",
+    rssi: 0,
+    isPaired: true,
+    isConnected: false,
+    isSoundcore: false,
+  },
 ];
 
 let fallbackTelemetry: HeadsetTelemetry = {
@@ -134,6 +143,7 @@ const ADDRESS_BY_PROFILE: Record<DeviceProfileId, string> = {
   "space-q45": "E8:EE:CC:30:40:02",
   "liberty-4-nc": "E8:EE:CC:39:47:03",
   "life-q30": "E8:EE:CC:30:28:04",
+  "realme-t310": "98:47:44:E9:22:A2",
 };
 
 export function addressForProfile(profileId: DeviceProfileId): string {

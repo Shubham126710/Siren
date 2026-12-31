@@ -8,6 +8,9 @@ use crate::adapters::EQ_BAND_COUNT;
 
 use super::{HeadsetTelemetry, HeadsetTransport, PairedAudioDevice, SecondaryDeviceStatus};
 
+/// Canonical UI hardware image for `realme Buds T310`.
+pub const DEFAULT_IMAGE_PATH: &str = "/devices/realme-t310.png";
+
 #[allow(dead_code)]
 pub struct RealmeDriver {
     telemetry: HeadsetTelemetry,
