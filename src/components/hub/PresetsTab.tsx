@@ -9,6 +9,8 @@ export function PresetsTab() {
     device,
     eqBands,
     activeEqPresetId,
+    selectedDspPresetId,
+    setSelectedDspPresetId,
     customPresets,
     isEqUpdating,
     commitEq,
@@ -24,10 +26,47 @@ export function PresetsTab() {
   const isRealme = caps.vendorLabel === "REALME";
   const displayedPresets = presetsForVendor(caps.vendorLabel, customPresets);
   const activePreset = canMutate ? findMatchingPreset(eqBands, displayedPresets) : null;
+  const liveHwPreset =
+    isRealme && activeEqPresetId !== null
+      ? displayedPresets[activeEqPresetId] ?? null
+      : null;
 
   const [showCreator, setShowCreator] = useState(false);
+  const [showMacGuide, setShowMacGuide] = useState(false);
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
+
+  const exportEqualizerApoConfig = () => {
+    const selectedPreset =
+      displayedPresets.find((p) => p.id === selectedDspPresetId) ??
+      liveHwPreset ??
+      displayedPresets[0];
+    const bands = selectedPreset?.bands ?? eqBands;
+    const apoBands = [60, 230, 910, 3600, 7500, 14000];
+    const gains = [
+      bands[0] ?? 0,
+      bands[2] ?? 0,
+      bands[4] ?? 0,
+      bands[5] ?? 0,
+      bands[6] ?? 0,
+      bands[7] ?? 0,
+    ];
+    const clamped = gains.map((g) => Math.max(-6, Math.min(6, g)).toFixed(1));
+    const graphic = apoBands.map((hz, i) => `${hz} ${clamped[i]}`).join("; ");
+    const content = [
+      `# Written by Siren (${selectedPreset?.label ?? "Local DSP Profile"})`,
+      `# Compatible with Equalizer APO (Windows) — place in C:\\Program Files\\EqualizerAPO\\config\\`,
+      `GraphicEQ: ${graphic}`,
+      "",
+    ].join("\n");
+    const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "siren_realme_eq.txt";
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   const handleCreate = (event: FormEvent) => {
     event.preventDefault();
@@ -40,40 +79,83 @@ export function PresetsTab() {
 
   return (
     <div className="min-h-full flex flex-col bg-black">
-      <div className="px-6 py-4 border-b border-[#1c1c1f] flex items-center justify-between gap-4">
+      <div className="px-6 py-4 border-b border-[#1c1c1f] flex flex-wrap items-center justify-between gap-4">
         <div>
           <p className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#71717a] tabular-nums">
-            {canMutate ? "Local Library" : `${caps.vendorLabel} Reference`} ·{" "}
-            {String(displayedPresets.length).padStart(2, "0")} Profiles
+            {canMutate
+              ? "Local Library"
+              : isRealme
+                ? "OPOv1 0x010F · Live Readback + Host DSP"
+                : `${caps.vendorLabel} · Host DSP`}{" "}
+            · {String(displayedPresets.length).padStart(2, "0")} Profiles
           </p>
           <h2 className="mt-1 text-[20px] font-medium tracking-[-0.025em] text-[#f4f4f5]">
-            {canMutate ? "Presets" : "Presets (Reference Only)"}
+            Presets
           </h2>
         </div>
 
-        <button
-          type="button"
-          disabled={!canMutate}
-          onClick={() => setShowCreator((open) => !open)}
-          className="h-8 px-3.5 bg-[#f4f4f5] text-black hover:bg-white font-mono text-[10.5px] uppercase tracking-[0.06em] font-medium transition-colors cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
-        >
-          {showCreator ? "Close" : "New Preset"}
-        </button>
+        {canMutate ? (
+          <button
+            type="button"
+            onClick={() => setShowCreator((open) => !open)}
+            className="h-8 px-3.5 bg-[#f4f4f5] text-black hover:bg-white font-mono text-[10.5px] uppercase tracking-[0.06em] font-medium transition-colors cursor-pointer"
+          >
+            {showCreator ? "Close" : "New Preset"}
+          </button>
+        ) : (
+          <div className="flex items-center gap-2 flex-wrap">
+            <button
+              type="button"
+              onClick={exportEqualizerApoConfig}
+              className="h-7 px-2.5 border border-[#27272a] hover:border-[#f4f4f5] font-mono text-[9.5px] uppercase tracking-[0.08em] text-[#d4d4d8] hover:text-[#f4f4f5] cursor-pointer"
+            >
+              Export Equalizer APO
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowMacGuide((open) => !open)}
+              className="h-7 px-2.5 border border-[#27272a] hover:border-[#f4f4f5] font-mono text-[9.5px] uppercase tracking-[0.08em] text-[#a1a1aa] hover:text-[#f4f4f5] cursor-pointer"
+            >
+              {showMacGuide ? "Hide macOS Guide" : "macOS AU Guide"}
+            </button>
+          </div>
+        )}
       </div>
+
+      {!canMutate && showMacGuide && (
+        <div className="px-6 py-3 border-b border-[#1c1c1f] bg-[#070708] font-mono text-[10px] text-[#a1a1aa] space-y-1">
+          <div className="text-[#f4f4f5] uppercase tracking-[0.08em]">
+            macOS System-Wide EQ Setup (No Fake Active State)
+          </div>
+          <p>
+            Route macOS output through{" "}
+            <span className="text-[#f4f4f5]">BlackHole 2ch</span> +{" "}
+            <span className="text-[#f4f4f5]">AU Lab</span> (AUNBandEQ), or use{" "}
+            <span className="text-[#f4f4f5]">eqMac / SoundSource</span>. On Windows, drop{" "}
+            <code className="text-[#f4f4f5]">siren_realme_eq.txt</code> into Equalizer APO&apos;s{" "}
+            <code className="text-[#f4f4f5]">config/</code> folder.
+          </p>
+        </div>
+      )}
 
       {!canMutate && (
         <div className="px-6 py-2 border-b border-[#1c1c1f] bg-[#050506] font-mono text-[10px] uppercase tracking-[0.08em] text-[#a1a1aa] flex items-center justify-between gap-4 flex-wrap">
           <span>
-            Local profile only · hardware writes disabled
-            {caps.vendorLabel === "REALME"
-              ? " — 0x0122 returned 0 custom HW slots on T310."
-              : "."}
+            {isRealme && activeEqPresetId !== null ? (
+              <>
+                <span className="text-[#f4f4f5]">Active on Buds (0x010F):</span>{" "}
+                #{activeEqPresetId}
+                {liveHwPreset ? ` · ${liveHwPreset.label}` : ""}
+                {" · "}
+                <span className="text-[#71717a]">
+                  0x0122 returned 0 custom HW slots (curves below are Host DSP)
+                </span>
+              </>
+            ) : (
+              "Host DSP curves · live 0x010F readback awaiting connection"
+            )}
           </span>
-          {isRealme && activeEqPresetId !== null && (
-            <span className="text-[#f4f4f5]">
-              Live HW 0x010F: #{activeEqPresetId}
-            </span>
-          )}
+          <span className="text-[#71717a]">Host DSP</span>
         </div>
       )}
 
@@ -136,6 +218,7 @@ export function PresetsTab() {
         {displayedPresets.map((preset, idx) => {
           const isLiveHwSlot =
             isRealme && activeEqPresetId !== null && idx === activeEqPresetId;
+          const isDspSelected = !canMutate && selectedDspPresetId === preset.id;
           const isActive = activePreset?.id === preset.id || isLiveHwSlot;
           return (
             <div
@@ -155,16 +238,24 @@ export function PresetsTab() {
                 <div className="flex items-center justify-between font-mono text-[10px] mb-2">
                   <span className="text-[#52525b] tabular-nums">
                     {String(idx + 1).padStart(2, "0")}
-                    {preset.isCustom ? " · CUSTOM" : ""}
+                    {preset.isCustom ? " · CUSTOM" : isRealme ? ` · SLOT #${idx}` : ""}
                   </span>
-                  <span className={isActive ? "text-[#f4f4f5]" : "text-[#52525b]"}>
+                  <span
+                    className={
+                      isLiveHwSlot || isActive
+                        ? "px-1.5 py-0.5 border border-[#3f3f46] bg-[#0a0a0c] text-[8.5px] uppercase tracking-[0.08em] text-[#f4f4f5]"
+                        : "text-[#52525b] text-[9px] uppercase tracking-[0.08em]"
+                    }
+                  >
                     {isLiveHwSlot
-                      ? `LIVE HW #${activeEqPresetId}`
+                      ? "ACTIVE ON BUDS"
                       : isActive
                         ? "ACTIVE"
-                        : !canMutate
-                          ? "REFERENCE"
-                          : ""}
+                        : isDspSelected
+                          ? "DSP PREVIEW"
+                          : !canMutate
+                            ? "HOST DSP"
+                            : ""}
                   </span>
                 </div>
 
@@ -172,7 +263,9 @@ export function PresetsTab() {
                   {preset.label}
                 </h3>
                 <p className="text-[11.5px] text-[#71717a] mt-1 line-clamp-2 leading-snug">
-                  {preset.description}
+                  {isLiveHwSlot
+                    ? `Live hardware preset reported by T310 (0x010F eq_id=${activeEqPresetId}).`
+                    : preset.description}
                 </p>
 
                 <div className="mt-4 h-12 border border-[#1c1c1f] bg-black px-1">
@@ -183,25 +276,44 @@ export function PresetsTab() {
                     paddingX={8}
                     paddingY={7}
                     showNodes={false}
-                    muted={!isActive}
+                    muted={!isActive && !isDspSelected}
                     strokeWidth={1.4}
                   />
                 </div>
               </div>
 
               <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  disabled={!canWriteEq || isEqUpdating || isActive}
-                  onClick={() => void commitEq([...preset.bands], preset.id)}
-                  className={`flex-1 h-7 border font-mono text-[10px] uppercase tracking-[0.08em] transition-colors cursor-pointer disabled:cursor-not-allowed ${
-                    isActive
-                      ? "bg-[#f4f4f5] text-black border-[#f4f4f5]"
-                      : "border-[#1c1c1f] text-[#a1a1aa] hover:border-[#f4f4f5] hover:text-[#f4f4f5] disabled:opacity-40"
-                  }`}
-                >
-                  {isActive ? "Applied" : canMutate ? "Apply" : "Read-only"}
-                </button>
+                {canMutate ? (
+                  <button
+                    type="button"
+                    disabled={!canWriteEq || isEqUpdating || isActive}
+                    onClick={() => void commitEq([...preset.bands], preset.id)}
+                    className={`flex-1 h-7 border font-mono text-[10px] uppercase tracking-[0.08em] transition-colors cursor-pointer disabled:cursor-not-allowed ${
+                      isActive
+                        ? "bg-[#f4f4f5] text-black border-[#f4f4f5]"
+                        : "border-[#1c1c1f] text-[#a1a1aa] hover:border-[#f4f4f5] hover:text-[#f4f4f5] disabled:opacity-40"
+                    }`}
+                  >
+                    {isActive ? "Applied" : "Apply"}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedDspPresetId(preset.id);
+                      setActiveTab("equalizer");
+                    }}
+                    className={`flex-1 h-7 border font-mono text-[10px] uppercase tracking-[0.08em] transition-colors cursor-pointer ${
+                      isLiveHwSlot
+                        ? "bg-[#f4f4f5] text-black border-[#f4f4f5] hover:bg-white"
+                        : isDspSelected
+                          ? "border-[#52525b] text-[#f4f4f5] bg-[#0a0a0c]"
+                          : "border-[#1c1c1f] text-[#a1a1aa] hover:border-[#f4f4f5] hover:text-[#f4f4f5]"
+                    }`}
+                  >
+                    {isLiveHwSlot ? "Active on Buds" : "Preview in DSP"}
+                  </button>
+                )}
 
                 <button
                   type="button"

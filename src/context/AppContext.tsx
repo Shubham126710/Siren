@@ -171,6 +171,8 @@ interface AppContextValue {
   secondaryDevice: SecondaryDeviceStatus;
   pairedHosts: PairedHostEntry[];
   activeEqPresetId: number | null;
+  selectedDspPresetId: string;
+  setSelectedDspPresetId: (id: string) => void;
   passiveTrace: PassiveTraceSnapshot | null;
   refreshPassiveTrace: () => Promise<void>;
   togglePassiveTrace: (enabled?: boolean) => Promise<void>;
@@ -400,6 +402,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   });
   const [pairedHosts, setPairedHosts] = useState<PairedHostEntry[]>([]);
   const [activeEqPresetId, setActiveEqPresetId] = useState<number | null>(null);
+  const [selectedDspPresetId, setSelectedDspPresetId] = useState<string>(
+    "realme-original-sound",
+  );
   const [passiveTrace, setPassiveTrace] = useState<PassiveTraceSnapshot | null>(null);
   const [experimentalWrites, setExperimentalWrites] = useState(false);
   const [hostDsp, setHostDsp] = useState<HostDspStatus | null>(null);
@@ -1490,6 +1495,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     secondaryDevice,
     pairedHosts,
     activeEqPresetId,
+    selectedDspPresetId,
+    setSelectedDspPresetId,
     passiveTrace,
     refreshPassiveTrace,
     togglePassiveTrace,

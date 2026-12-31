@@ -55,12 +55,14 @@ export function DevicesTab() {
     secondaryDevice,
     pairedHosts,
     experimentalWrites,
+    toggleExperimentalWrites,
     isDualUpdating,
     toggleDualConnections,
     isSwitchingDevice,
     isConnUpdating,
     switchDevice,
     toggleConnection,
+    refreshPassiveTrace,
   } = useApp();
 
   const [showPairHint, setShowPairHint] = useState(false);
@@ -164,6 +166,28 @@ export function DevicesTab() {
       setGestureErr(err instanceof Error ? err.message : String(err));
     } finally {
       setGestureBusy(false);
+      void refreshPassiveTrace();
+    }
+  };
+
+  const handleUnlockAndRead = async () => {
+    setGestureBusy(true);
+    setGestureErr(null);
+    setGestureMsg(null);
+    try {
+      await toggleExperimentalWrites(true);
+      const rows = await queryRealmeTouchBindings();
+      setLiveBindings(rows);
+      setGestureMsg(
+        rows.length > 0
+          ? `Unlocked · read ${rows.length} binding${rows.length === 1 ? "" : "s"} via 0x0108`
+          : "Unlocked · T310 returned 0 bindings (0x8108)",
+      );
+    } catch (err) {
+      setGestureErr(err instanceof Error ? err.message : String(err));
+    } finally {
+      setGestureBusy(false);
+      void refreshPassiveTrace();
     }
   };
 
@@ -180,20 +204,26 @@ export function DevicesTab() {
       const label =
         TOUCH_ACTION_OPTIONS.find((o) => o.code === actionCode)?.label ??
         `0x${actionCode.toString(16).padStart(2, "0")}`;
-      setLiveBindings((prev) =>
-        prev
-          ? prev.map((b) =>
-              b.side === side && b.gesture === gesture
-                ? { ...b, actionCode, actionLabel: label }
-                : b,
-            )
-          : prev,
-      );
+      setLiveBindings((prev) => {
+        const current = prev ?? [];
+        const exists = current.some(
+          (b) => b.side === side && b.gesture === gesture,
+        );
+        if (exists) {
+          return current.map((b) =>
+            b.side === side && b.gesture === gesture
+              ? { ...b, actionCode, actionLabel: label }
+              : b,
+          );
+        }
+        return [...current, { side, gesture, actionCode, actionLabel: label }];
+      });
       setGestureMsg(`ACK 0x8401 OK · ${side} ${gesture} → ${label}`);
     } catch (err) {
       setGestureErr(err instanceof Error ? err.message : String(err));
     } finally {
       setGestureBusy(false);
+      void refreshPassiveTrace();
     }
   };
 
@@ -478,16 +508,37 @@ export function DevicesTab() {
                   {isUnverifiedControls ? "TWS Touch Controls" : "Hardware Controls"}
                 </h3>
               </div>
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex items-center gap-2 shrink-0 flex-wrap justify-end">
                 {isRealme && isConnected && (
-                  <button
-                    type="button"
-                    disabled={gestureBusy}
-                    onClick={() => void handleReadLiveGestures()}
-                    className="h-6 px-2 border border-[#27272a] hover:border-[#f4f4f5] font-mono text-[9px] uppercase tracking-[0.06em] text-[#d4d4d8] hover:text-[#f4f4f5] cursor-pointer disabled:opacity-40"
-                  >
-                    {gestureBusy ? "…" : "Read Live (0x0108)"}
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      disabled={gestureBusy}
+                      onClick={() => void handleReadLiveGestures()}
+                      className="h-6 px-2 border border-[#27272a] hover:border-[#f4f4f5] font-mono text-[9px] uppercase tracking-[0.06em] text-[#d4d4d8] hover:text-[#f4f4f5] cursor-pointer disabled:opacity-40"
+                    >
+                      {gestureBusy ? "…" : "Read Live (0x0108)"}
+                    </button>
+                    {experimentalWrites ? (
+                      <button
+                        type="button"
+                        disabled={gestureBusy}
+                        onClick={() => void toggleExperimentalWrites(false)}
+                        className="h-6 px-2 border border-[#3f2a0f] bg-[#0a0702] font-mono text-[9px] uppercase tracking-[0.06em] text-[#fbbf24] hover:border-[#fbbf24] cursor-pointer disabled:opacity-40"
+                      >
+                        Lock Writes
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={gestureBusy}
+                        onClick={() => void handleUnlockAndRead()}
+                        className="h-6 px-2 border border-[#3f2a0f] bg-[#0a0702] font-mono text-[9px] uppercase tracking-[0.06em] text-[#fbbf24] hover:border-[#fbbf24] cursor-pointer disabled:opacity-40"
+                      >
+                        Unlock to edit
+                      </button>
+                    )}
+                  </>
                 )}
                 <span className="font-mono text-[9px] tabular-nums text-[#52525b] shrink-0">
                   {String(liveBindings ? liveBindings.length : capabilities.controls.length).padStart(2, "0")} BINDINGS
@@ -560,70 +611,79 @@ export function DevicesTab() {
                 </div>
               )}
 
-              {liveBindings && liveBindings.length > 0 ? (
+              {isRealme && isConnected && (experimentalWrites || (liveBindings && liveBindings.length > 0)) ? (
                 <div className="space-y-1.5">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-5 gap-y-1.5">
                     {(["left", "right"] as const).map((side) => {
-                      const rows = liveBindings.filter((b) => b.side === side);
-                      if (rows.length === 0) return null;
+                      const gestures = ["double", "triple", "hold"] as const;
                       return (
                         <div key={side} className="min-w-0">
                           <div className="font-mono text-[9px] uppercase tracking-[0.12em] text-[#52525b] pb-1 border-b border-[#1c1c1f]">
                             {side === "left" ? "Left Bud" : "Right Bud"}
                           </div>
                           <div className="divide-y divide-[#141417]">
-                            {rows.map((b) => (
-                              <div
-                                key={`${b.side}-${b.gesture}`}
-                                className="py-1 flex items-center justify-between gap-2 min-w-0"
-                              >
-                                <span className="font-mono text-[10px] uppercase tracking-[0.06em] text-[#a1a1aa] shrink-0">
-                                  {b.gesture}
-                                </span>
-                                {experimentalWrites ? (
-                                  <select
-                                    disabled={gestureBusy}
-                                    value={b.actionCode}
-                                    onChange={(e) =>
-                                      void handleRemapGesture(
-                                        b.side,
-                                        b.gesture,
-                                        Number(e.target.value),
-                                      )
-                                    }
-                                    aria-label={`${b.side} ${b.gesture} action`}
-                                    className="h-6 px-1.5 bg-black border border-[#3f2a0f] font-mono text-[9.5px] text-[#f4f4f5] focus:border-[#fbbf24] focus:outline-none"
-                                  >
-                                    {!TOUCH_ACTION_OPTIONS.some(
-                                      (o) => o.code === b.actionCode,
-                                    ) && (
-                                      <option value={b.actionCode}>
-                                        {b.actionLabel}
-                                      </option>
-                                    )}
-                                    {TOUCH_ACTION_OPTIONS.map((opt) => (
-                                      <option key={opt.code} value={opt.code}>
-                                        {opt.label}
-                                      </option>
-                                    ))}
-                                  </select>
-                                ) : (
-                                  <kbd className="font-mono text-[9.5px] px-1.5 py-0.5 border border-[#27272a] bg-[#0a0a0c] text-[#f4f4f5] whitespace-nowrap shrink-0">
-                                    {b.actionLabel}
-                                  </kbd>
-                                )}
-                              </div>
-                            ))}
+                            {gestures.map((gesture) => {
+                              const liveRow = liveBindings?.find(
+                                (b) => b.side === side && b.gesture === gesture,
+                              );
+                              return (
+                                <div
+                                  key={`${side}-${gesture}`}
+                                  className="py-1 flex items-center justify-between gap-2 min-w-0"
+                                >
+                                  <span className="font-mono text-[10px] uppercase tracking-[0.06em] text-[#a1a1aa] shrink-0">
+                                    {gesture === "hold" ? "Hold 2s" : `${gesture}-tap`}
+                                  </span>
+                                  {experimentalWrites ? (
+                                    <select
+                                      disabled={gestureBusy}
+                                      value={liveRow ? String(liveRow.actionCode) : ""}
+                                      onChange={(e) => {
+                                        if (e.target.value === "") return;
+                                        void handleRemapGesture(
+                                          side,
+                                          gesture,
+                                          Number(e.target.value),
+                                        );
+                                      }}
+                                      aria-label={`${side} ${gesture} action`}
+                                      className="h-6 px-1.5 bg-black border border-[#3f2a0f] font-mono text-[9.5px] text-[#f4f4f5] focus:border-[#fbbf24] focus:outline-none cursor-pointer disabled:opacity-45"
+                                    >
+                                      {!liveRow && (
+                                        <option value="">Select (unsynced)…</option>
+                                      )}
+                                      {liveRow &&
+                                        !TOUCH_ACTION_OPTIONS.some(
+                                          (o) => o.code === liveRow.actionCode,
+                                        ) && (
+                                          <option value={String(liveRow.actionCode)}>
+                                            {liveRow.actionLabel}
+                                          </option>
+                                        )}
+                                      {TOUCH_ACTION_OPTIONS.map((opt) => (
+                                        <option key={opt.code} value={String(opt.code)}>
+                                          {opt.label}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  ) : (
+                                    <kbd className="font-mono text-[9.5px] px-1.5 py-0.5 border border-[#27272a] bg-[#0a0a0c] text-[#f4f4f5] whitespace-nowrap shrink-0">
+                                      {liveRow?.actionLabel ?? "Not read"}
+                                    </kbd>
+                                  )}
+                                </div>
+                              );
+                            })}
                           </div>
                         </div>
                       );
                     })}
                   </div>
-                  {!experimentalWrites && (
-                    <p className="font-mono text-[9px] text-[#52525b]">
-                      Unlock Experimental Writes (OPOv1 ch.6) in Settings / Diagnostics to test 0x0401 remapping.
-                    </p>
-                  )}
+                  <p className="font-mono text-[9px] text-[#52525b]">
+                    {experimentalWrites
+                      ? "0x0401 writes require 0x8401 status=0x00 ACK to commit · raw TX/RX logged in 06 / Diagnostics."
+                      : "Click Unlock to edit to remap L/R gestures via OPOv1 0x0401."}
+                  </p>
                 </div>
               ) : groupedControls.length === 0 ? (
                 <div className="py-6 px-4 border border-[#1c1c1f] bg-black font-mono text-[11px] text-[#52525b] text-center">

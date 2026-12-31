@@ -1357,9 +1357,31 @@ impl HeadsetTransport for RealmeDriver {
             }
             if !self.vendor_handshake_done {
                 let hello = build_opov1_frame(self.next_seq(), OPOV1_CMD_HELLO, &[]);
+                self.push_trace_event(PassiveTraceEvent {
+                    timestamp_ms: now_epoch_ms(),
+                    channel: VENDOR_RFCOMM_CHANNEL,
+                    uuid: VENDOR_SPP_UUID.to_string(),
+                    direction: "TX".to_string(),
+                    summary: "OPOv1 HELLO (0x0100)".to_string(),
+                    hex: format_hex(&hello),
+                });
                 super::macos_ffi::write(&hello, 2000)?;
-                let _ = super::macos_ffi::read(256, 800);
+                if let Ok(Some(rx)) = super::macos_ffi::read(256, 800) {
+                    self.push_trace_event(format_trace_rx_event(
+                        VENDOR_RFCOMM_CHANNEL,
+                        VENDOR_SPP_UUID,
+                        &rx,
+                    ));
+                }
                 let auth = build_opov1_frame(self.next_seq(), OPOV1_CMD_AUTH, OPOV1_AUTH_TOKEN);
+                self.push_trace_event(PassiveTraceEvent {
+                    timestamp_ms: now_epoch_ms(),
+                    channel: VENDOR_RFCOMM_CHANNEL,
+                    uuid: VENDOR_SPP_UUID.to_string(),
+                    direction: "TX".to_string(),
+                    summary: "OPOv1 AUTH (0x8500)".to_string(),
+                    hex: format_hex(&auth),
+                });
                 super::macos_ffi::write(&auth, 2000)?;
                 self.vendor_handshake_done = true;
             }
@@ -1373,21 +1395,30 @@ impl HeadsetTransport for RealmeDriver {
                 hex: format_hex(&frame),
             });
             super::macos_ffi::write(&frame, 2000)?;
-            match super::macos_ffi::read(512, 1000)? {
-                Some(rx) => {
-                    self.push_trace_event(format_trace_rx_event(
-                        VENDOR_RFCOMM_CHANNEL,
-                        VENDOR_SPP_UUID,
-                        &rx,
-                    ));
-                    for parsed in parse_opov1_frames(&rx) {
-                        if parsed.cmd == OPOV1_RSP_QUERY_GESTURES {
-                            return Ok(decode_opov1_gestures(&parsed.payload));
+            // Tolerate unsolicited 0x0204 broadcast packets arriving before 0x8108.
+            let mut saw_any = false;
+            for _ in 0..4 {
+                match super::macos_ffi::read(512, 850)? {
+                    Some(rx) if !rx.is_empty() => {
+                        saw_any = true;
+                        self.push_trace_event(format_trace_rx_event(
+                            VENDOR_RFCOMM_CHANNEL,
+                            VENDOR_SPP_UUID,
+                            &rx,
+                        ));
+                        for parsed in parse_opov1_frames(&rx) {
+                            if parsed.cmd == OPOV1_RSP_QUERY_GESTURES {
+                                return Ok(decode_opov1_gestures(&parsed.payload));
+                            }
                         }
                     }
-                    Err("No 0x8108 gesture response received from T310 ch.6".to_string())
+                    Some(_) | None => break,
                 }
-                None => Err("Timed out waiting for 0x8108 gesture response from T310 ch.6".to_string()),
+            }
+            if saw_any {
+                Err("No 0x8108 gesture response received from T310 ch.6".to_string())
+            } else {
+                Err("Timed out waiting for 0x8108 gesture response from T310 ch.6".to_string())
             }
         }
         #[cfg(not(target_os = "macos"))]
@@ -1430,9 +1461,31 @@ impl HeadsetTransport for RealmeDriver {
             }
             if !self.vendor_handshake_done {
                 let hello = build_opov1_frame(self.next_seq(), OPOV1_CMD_HELLO, &[]);
+                self.push_trace_event(PassiveTraceEvent {
+                    timestamp_ms: now_epoch_ms(),
+                    channel: VENDOR_RFCOMM_CHANNEL,
+                    uuid: VENDOR_SPP_UUID.to_string(),
+                    direction: "TX".to_string(),
+                    summary: "OPOv1 HELLO (0x0100)".to_string(),
+                    hex: format_hex(&hello),
+                });
                 super::macos_ffi::write(&hello, 2000)?;
-                let _ = super::macos_ffi::read(256, 800);
+                if let Ok(Some(rx)) = super::macos_ffi::read(256, 800) {
+                    self.push_trace_event(format_trace_rx_event(
+                        VENDOR_RFCOMM_CHANNEL,
+                        VENDOR_SPP_UUID,
+                        &rx,
+                    ));
+                }
                 let auth = build_opov1_frame(self.next_seq(), OPOV1_CMD_AUTH, OPOV1_AUTH_TOKEN);
+                self.push_trace_event(PassiveTraceEvent {
+                    timestamp_ms: now_epoch_ms(),
+                    channel: VENDOR_RFCOMM_CHANNEL,
+                    uuid: VENDOR_SPP_UUID.to_string(),
+                    direction: "TX".to_string(),
+                    summary: "OPOv1 AUTH (0x8500)".to_string(),
+                    hex: format_hex(&auth),
+                });
                 super::macos_ffi::write(&auth, 2000)?;
                 self.vendor_handshake_done = true;
             }
@@ -1448,31 +1501,41 @@ impl HeadsetTransport for RealmeDriver {
                 hex: format_hex(&frame),
             });
             super::macos_ffi::write(&frame, 2000)?;
-            match super::macos_ffi::read(256, 900) {
-                Ok(Some(rx)) => {
-                    self.push_trace_event(format_trace_rx_event(
-                        VENDOR_RFCOMM_CHANNEL,
-                        VENDOR_SPP_UUID,
-                        &rx,
-                    ));
-                    match parse_opov1_gesture_ack_status(&rx) {
-                        Some(0x00) => Ok(()),
-                        Some(status) => Err(format!(
-                            "T310 ch.6 rejected gesture remap (0x8401 status 0x{status:02x})"
-                        )),
-                        None => Err(
-                            "No 0x8401 gesture ACK received from T310 ch.6 — remap not confirmed"
-                                .to_string(),
-                        ),
+            // Tolerate unsolicited 0x0204 broadcast packets arriving before 0x8401 ACK.
+            let mut saw_any = false;
+            for _ in 0..4 {
+                match super::macos_ffi::read(256, 800) {
+                    Ok(Some(rx)) if !rx.is_empty() => {
+                        saw_any = true;
+                        self.push_trace_event(format_trace_rx_event(
+                            VENDOR_RFCOMM_CHANNEL,
+                            VENDOR_SPP_UUID,
+                            &rx,
+                        ));
+                        if let Some(status) = parse_opov1_gesture_ack_status(&rx) {
+                            return if status == 0x00 {
+                                Ok(())
+                            } else {
+                                Err(format!(
+                                    "T310 ch.6 rejected gesture remap (0x8401 status 0x{status:02x})"
+                                ))
+                            };
+                        }
+                    }
+                    Ok(Some(_)) | Ok(None) => break,
+                    Err(err) => {
+                        self.close_vendor_channel();
+                        return Err(format!("T310 ch.6 read failed: {err}"));
                     }
                 }
-                Ok(None) => Err(
-                    "No ACK received from T310 ch.6 — remap not confirmed".to_string(),
-                ),
-                Err(err) => {
-                    self.close_vendor_channel();
-                    Err(format!("T310 ch.6 read failed: {err}"))
-                }
+            }
+            if saw_any {
+                Err(
+                    "No 0x8401 gesture ACK received from T310 ch.6 — remap not confirmed"
+                        .to_string(),
+                )
+            } else {
+                Err("No ACK received from T310 ch.6 — remap not confirmed".to_string())
             }
         }
         #[cfg(not(target_os = "macos"))]
