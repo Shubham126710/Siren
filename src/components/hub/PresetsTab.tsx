@@ -9,6 +9,7 @@ export function PresetsTab() {
     device,
     eqBands,
     activeEqPresetId,
+    telemetryStale,
     selectedDspPresetId,
     setSelectedDspPresetId,
     customPresets,
@@ -143,7 +144,9 @@ export function PresetsTab() {
           <span>
             {isRealme && activeEqPresetId !== null ? (
               <>
-                <span className="text-[#f4f4f5]">Active on Buds (0x010F):</span>{" "}
+                <span className="text-[#f4f4f5]">
+                  Active on Buds (0x010F){telemetryStale ? " · CACHED" : ""}:
+                </span>{" "}
                 #{activeEqPresetId}
                 {liveHwPreset ? ` · ${liveHwPreset.label}` : ""}
                 {" · "}
@@ -152,7 +155,7 @@ export function PresetsTab() {
                 </span>
               </>
             ) : (
-              "Host DSP curves · live 0x010F readback awaiting connection"
+              "Host DSP curves · ch.6 offline (0x010F awaiting live readback)"
             )}
           </span>
           <span className="text-[#71717a]">Host DSP</span>
@@ -248,7 +251,9 @@ export function PresetsTab() {
                     }
                   >
                     {isLiveHwSlot
-                      ? "ACTIVE ON BUDS"
+                      ? telemetryStale
+                        ? "ACTIVE ON BUDS · CACHED"
+                        : "ACTIVE ON BUDS"
                       : isActive
                         ? "ACTIVE"
                         : isDspSelected

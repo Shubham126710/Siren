@@ -32,6 +32,7 @@ export function HubPage() {
     clearError,
     device,
     telemetryCodec,
+    telemetryStale,
     ancMode,
     charging,
     dualConnections,
@@ -261,8 +262,8 @@ export function HubPage() {
           <span className="truncate">
             {isConnected
               ? `${codecDisplay} · ${device?.model ?? "—"} · FW ${fwDisplay}${
-                  canMutate && isEqBypassed ? " · BYPASSED" : ""
-                }`
+                  telemetryStale ? " · STALE" : ""
+                }${canMutate && isEqBypassed ? " · BYPASSED" : ""}`
               : `OFFLINE · ${device?.model ?? "—"} · FW ${fwDisplay}`}
           </span>
         </div>

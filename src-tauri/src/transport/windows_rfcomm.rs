@@ -148,6 +148,8 @@ impl WindowsSoundcoreTransport {
                 active_eq_preset_id: None,
                 paired_hosts: Vec::new(),
                 touch_bindings: Vec::new(),
+                telemetry_stale: false,
+                last_opov1_error: None,
             },
         }
     }

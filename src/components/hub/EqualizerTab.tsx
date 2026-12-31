@@ -20,6 +20,7 @@ export function EqualizerTab() {
     device,
     eqBands,
     activeEqPresetId,
+    telemetryStale,
     selectedDspPresetId,
     setSelectedDspPresetId,
     customPresets,
@@ -269,7 +270,7 @@ export function EqualizerTab() {
                 {preset.label}
                 {isLiveHwSlot ? (
                   <span className="ml-1.5 px-1 py-0.5 border border-[#3f3f46] bg-[#0a0a0c] text-[8px] uppercase tracking-[0.08em] text-[#f4f4f5]">
-                    Active on Buds
+                    {telemetryStale ? "Active · Cached" : "Active on Buds"}
                   </span>
                 ) : (
                   !canMutate && (

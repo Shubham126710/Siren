@@ -51,6 +51,8 @@ export function DevicesTab() {
   const {
     device,
     telemetryCodec,
+    telemetryStale,
+    lastOpov1Error,
     primaryHost,
     selectedDeviceId,
     dualConnections,
@@ -148,7 +150,13 @@ export function DevicesTab() {
     device?.firmware && device.firmware !== "—" ? device.firmware : "—";
   const isUnverifiedControls = capabilities.controlsVerified === false;
   const isRealme = capabilities.vendorLabel === "REALME";
-  const isOpov1Live = isConnected && isOpov1LiveCodec(telemetryCodec);
+  const isOpov1Live = isConnected && isOpov1LiveCodec(telemetryCodec) && !telemetryStale;
+  const ch6ErrorText =
+    lastOpov1Error ??
+    (passiveTrace?.vendorStatus?.toLowerCase().includes("fail") ||
+    passiveTrace?.vendorStatus?.toLowerCase().includes("0xe00002bc")
+      ? passiveTrace.vendorStatus
+      : null);
   const effectiveBindings =
     liveBindings && liveBindings.length > 0
       ? liveBindings
@@ -365,45 +373,70 @@ export function DevicesTab() {
                     Dual Connectivity (Multipoint)
                   </h3>
                 </div>
-                <span className="font-mono text-[9px] uppercase tracking-[0.08em] text-[#52525b] shrink-0 tabular-nums">
-                  {pairedHosts.length > 0
-                    ? `${pairedHosts.filter((h) => h.connected).length} Active · ${pairedHosts.length} Paired`
-                    : "Not reported"}
+                <span className="font-mono text-[9px] uppercase tracking-[0.08em] text-[#52525b] shrink-0 tabular-nums flex items-center gap-1.5">
+                  {pairedHosts.length > 0 && telemetryStale && (
+                    <span className="px-1.5 py-0.5 border border-[#3f2a0f] bg-[#0a0702] text-[8px] text-[#fbbf24]">
+                      CACHED / STALE
+                    </span>
+                  )}
+                  <span>
+                    {pairedHosts.length > 0
+                      ? `${pairedHosts.filter((h) => h.connected).length} Active · ${pairedHosts.length} Paired`
+                      : "ch.6 offline"}
+                  </span>
                 </span>
               </div>
 
               {pairedHosts.length > 0 ? (
-                <div className="divide-y divide-[#141417] border border-[#1c1c1f] bg-black font-mono">
-                  {pairedHosts.map((host) => (
-                    <div
-                      key={`${host.name}-${host.isThisDevice ? "this" : "peer"}`}
-                      className="px-3 py-1 flex items-center justify-between gap-3 min-w-0"
-                    >
-                      <span className="inline-flex items-center gap-1.5 text-[10.5px] text-[#f4f4f5] min-w-0 truncate">
-                        <span
-                          className="w-1.5 h-1.5 shrink-0"
-                          style={{
-                            backgroundColor: host.connected ? "#f4f4f5" : "#3f3f46",
-                          }}
-                        />
-                        <span className="truncate">{host.name}</span>
+                <div className="space-y-1">
+                  <div className="divide-y divide-[#141417] border border-[#1c1c1f] bg-black font-mono">
+                    {pairedHosts.map((host) => (
+                      <div
+                        key={`${host.name}-${host.isThisDevice ? "this" : "peer"}`}
+                        className="px-3 py-1 flex items-center justify-between gap-3 min-w-0"
+                      >
+                        <span className="inline-flex items-center gap-1.5 text-[10.5px] text-[#f4f4f5] min-w-0 truncate">
+                          <span
+                            className="w-1.5 h-1.5 shrink-0"
+                            style={{
+                              backgroundColor: host.connected ? "#f4f4f5" : "#3f3f46",
+                            }}
+                          />
+                          <span className="truncate">{host.name}</span>
+                        </span>
+                        <span className="text-[9px] uppercase tracking-[0.08em] text-[#71717a] shrink-0 whitespace-nowrap">
+                          {host.connected
+                            ? host.isThisDevice
+                              ? "Active · This Host"
+                              : "Connected"
+                            : "Paired"}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                  {telemetryStale && (
+                    <div className="px-2.5 py-1 border border-[#3f2a0f] bg-[#0a0702] font-mono text-[9.5px] text-[#fbbf24] flex items-center justify-between gap-2">
+                      <span className="truncate">
+                        {ch6ErrorText ?? "ch.6 disconnected — showing last-known hosts"}
                       </span>
-                      <span className="text-[9px] uppercase tracking-[0.08em] text-[#71717a] shrink-0 whitespace-nowrap">
-                        {host.connected
-                          ? host.isThisDevice
-                            ? "Active · This Host"
-                            : "Connected"
-                          : "Paired"}
-                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void syncAll();
+                          void refreshPassiveTrace();
+                        }}
+                        className="h-5 px-2 border border-[#3f2a0f] hover:border-[#fbbf24] text-[9px] uppercase tracking-[0.06em] cursor-pointer shrink-0"
+                      >
+                        Retry ch.6
+                      </button>
                     </div>
-                  ))}
+                  )}
                 </div>
               ) : (
                 <div className="px-3 py-1.5 border border-[#1c1c1f] bg-[#050506] font-mono text-[10px] text-[#71717a] flex items-center justify-between gap-3">
                   <span className="truncate">
-                    {passiveTrace?.vendorStatus?.toLowerCase().includes("fail") ||
-                    passiveTrace?.vendorStatus?.toLowerCase().includes("0xe00002bc")
-                      ? `${passiveTrace.vendorStatus} — toggle BT reconnect on buds if stuck.`
+                    {ch6ErrorText
+                      ? `${ch6ErrorText} — toggle BT reconnect on buds if stuck.`
                       : "Waiting for OPOv1 0x0112 paired-host response…"}
                   </span>
                   <button
@@ -542,11 +575,16 @@ export function DevicesTab() {
                   <>
                     <button
                       type="button"
-                      disabled={gestureBusy}
+                      disabled={gestureBusy || !isOpov1Live}
+                      title={
+                        isOpov1Live
+                          ? "Query live gesture bindings via OPOv1 0x0108"
+                          : "ch.6 offline — reconnect buds or click Retry ch.6"
+                      }
                       onClick={() => void handleReadLiveGestures()}
-                      className="h-6 px-2 border border-[#27272a] hover:border-[#f4f4f5] font-mono text-[9px] uppercase tracking-[0.06em] text-[#d4d4d8] hover:text-[#f4f4f5] cursor-pointer disabled:opacity-40"
+                      className="h-6 px-2 border border-[#27272a] hover:border-[#f4f4f5] font-mono text-[9px] uppercase tracking-[0.06em] text-[#d4d4d8] hover:text-[#f4f4f5] cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
                     >
-                      {gestureBusy ? "…" : "Read Live (0x0108)"}
+                      {gestureBusy ? "…" : isOpov1Live ? "Read Live (0x0108)" : "ch.6 offline"}
                     </button>
                     {experimentalWrites ? (
                       <button
@@ -560,9 +598,14 @@ export function DevicesTab() {
                     ) : (
                       <button
                         type="button"
-                        disabled={gestureBusy}
+                        disabled={gestureBusy || !isOpov1Live}
+                        title={
+                          isOpov1Live
+                            ? "Unlock experimental 0x0401 gesture remapping"
+                            : "ch.6 offline — reconnect buds or click Retry ch.6"
+                        }
                         onClick={() => void handleUnlockAndRead()}
-                        className="h-6 px-2 border border-[#3f2a0f] bg-[#0a0702] font-mono text-[9px] uppercase tracking-[0.06em] text-[#fbbf24] hover:border-[#fbbf24] cursor-pointer disabled:opacity-40"
+                        className="h-6 px-2 border border-[#3f2a0f] bg-[#0a0702] font-mono text-[9px] uppercase tracking-[0.06em] text-[#fbbf24] hover:border-[#fbbf24] cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
                       >
                         Unlock to edit
                       </button>

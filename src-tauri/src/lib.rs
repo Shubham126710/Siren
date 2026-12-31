@@ -415,7 +415,9 @@ pub fn run() {
                 let mut last_trace_len: usize = 0;
                 loop {
                     std::thread::sleep(std::time::Duration::from_secs(15));
-                    let (tel_opt, trace_opt) = match transport_arc.lock() {
+                    // Use try_lock so background polls never pile up behind user actions
+                    // (Retry ch.6, Read Live 0x0108, ANC toggle, or DROP).
+                    let (tel_opt, trace_opt) = match transport_arc.try_lock() {
                         Ok(mut guard) => {
                             guard.ensure_live_session();
                             let tel = guard.get_headset_telemetry().ok();

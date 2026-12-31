@@ -97,6 +97,8 @@ static void run_on_main(dispatch_block_t block) {
 @property (nonatomic, strong) NSMutableData *rxBuffer;
 @property (nonatomic, strong) NSCondition *rxCond;
 @property (nonatomic, assign) BOOL closed;
+@property (nonatomic, assign) BOOL openComplete;
+@property (nonatomic, assign) IOReturn openStatus;
 @end
 
 @implementation SirenRfcommDelegate
@@ -107,8 +109,20 @@ static void run_on_main(dispatch_block_t block) {
         _rxBuffer = [[NSMutableData alloc] init];
         _rxCond = [[NSCondition alloc] init];
         _closed = NO;
+        _openComplete = NO;
+        _openStatus = kIOReturnError;
     }
     return self;
+}
+
+- (void)rfcommChannelOpenComplete:(IOBluetoothRFCOMMChannel *)rfcommChannel
+                           status:(IOReturn)error {
+    (void)rfcommChannel;
+    [self.rxCond lock];
+    self.openComplete = YES;
+    self.openStatus = error;
+    [self.rxCond broadcast];
+    [self.rxCond unlock];
 }
 
 - (void)rfcommChannelData:(IOBluetoothRFCOMMChannel *)rfcommChannel
@@ -127,11 +141,30 @@ static void run_on_main(dispatch_block_t block) {
     (void)rfcommChannel;
     [self.rxCond lock];
     self.closed = YES;
+    self.openComplete = YES;
     [self.rxCond broadcast];
     [self.rxCond unlock];
 }
 
 @end
+
+static NSString *io_return_label(IOReturn err) {
+    switch ((unsigned)err) {
+        case (unsigned)kIOReturnSuccess: return @"kIOReturnSuccess";
+        case (unsigned)kIOReturnError: return @"kIOReturnError · channel busy/held by OS or headset";
+        case (unsigned)kIOReturnNoMemory: return @"kIOReturnNoMemory";
+        case (unsigned)kIOReturnNoResources: return @"kIOReturnNoResources";
+        case (unsigned)kIOReturnIPCError: return @"kIOReturnIPCError";
+        case (unsigned)kIOReturnNotOpen: return @"kIOReturnNotOpen";
+        case (unsigned)kIOReturnNotReadable: return @"kIOReturnNotReadable";
+        case (unsigned)kIOReturnNotWritable: return @"kIOReturnNotWritable";
+        case (unsigned)kIOReturnBusy: return @"kIOReturnBusy";
+        case (unsigned)kIOReturnTimeout: return @"kIOReturnTimeout";
+        case (unsigned)kIOReturnNotResponding: return @"kIOReturnNotResponding";
+        case (unsigned)kIOReturnOffline: return @"kIOReturnOffline";
+        default: return @"IOBluetooth error";
+    }
+}
 
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 static IOBluetoothDevice *g_device = nil;
@@ -369,68 +402,9 @@ static int32_t open_rfcomm_on_main(
     return 0;
 }
 
-// Opens an explicit RFCOMM channel ID with SDP warmup and run-loop retries.
-static int32_t open_rfcomm_exact_on_main(
-    const char *address,
-    uint8_t channel_id,
-    int32_t timeout_ms,
-    char *err_buf,
-    size_t err_len
-) {
-    (void)timeout_ms;
-    pthread_mutex_lock(&g_lock);
-    close_locked();
-
-    NSString *addrStr = [NSString stringWithUTF8String:address];
-    IOBluetoothDevice *device = [IOBluetoothDevice deviceWithAddressString:addrStr];
-    if (!device) {
-        pthread_mutex_unlock(&g_lock);
-        write_err(err_buf, err_len, [NSString stringWithFormat:@"Device not found for address %@", addrStr]);
-        return -1;
-    }
-
-    if (![device isConnected]) {
-        [device openConnection:nil withPageTimeout:3000 authenticationRequired:NO];
-        CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.25, true);
-    }
-
-    // Refresh SDP record table once if empty so IOBluetooth resolves the RFCOMM DLC cleanly.
-    if (!device.services || device.services.count == 0) {
-        [device performSDPQuery:nil];
-        CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.25, true);
-    }
-
-    SirenRfcommDelegate *delegate = [[SirenRfcommDelegate alloc] init];
-    IOBluetoothRFCOMMChannel *channel = nil;
-    IOReturn openRes = kIOReturnError;
-    for (int attempt = 0; attempt < 3; attempt++) {
-        openRes = [device openRFCOMMChannelSync:&channel withChannelID:channel_id delegate:delegate];
-        if (openRes == kIOReturnSuccess && channel) break;
-        if (attempt == 0) {
-            [device performSDPQuery:nil];
-        }
-        if (attempt < 2) {
-            CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.4, true);
-        }
-    }
-    if (openRes != kIOReturnSuccess || !channel) {
-        pthread_mutex_unlock(&g_lock);
-        write_err(
-            err_buf,
-            err_len,
-            [NSString stringWithFormat:@"RFCOMM open failed on %@ ch.%u (IOReturn 0x%08x)",
-                addrStr, (unsigned)channel_id, (unsigned)openRes]
-        );
-        return -1;
-    }
-
-    g_device = device;
-    g_channel = channel;
-    g_delegate = delegate;
-    pthread_mutex_unlock(&g_lock);
-    return 0;
-}
-
+// Non-blocking async RFCOMM open: kicks off `openRFCOMMChannelAsync` on the main
+// queue (<1ms) and waits on `NSCondition` from the calling background worker thread
+// so AppKit/WKWebView UI never freezes when a channel is busy or returns 0xe00002bc.
 int32_t siren_bt_open_rfcomm_exact(
     const char *address,
     uint8_t channel_id,
@@ -446,13 +420,106 @@ int32_t siren_bt_open_rfcomm_exact(
         write_err(err_buf, err_len, @"RFCOMM channel ID must be > 0");
         return -1;
     }
-    __block int32_t rc = -1;
+
+    int32_t eff_timeout_ms = (timeout_ms > 0 && timeout_ms <= 8000) ? timeout_ms : 2500;
+    NSString *addrStr = [NSString stringWithUTF8String:address];
+    SirenRfcommDelegate *delegate = [[SirenRfcommDelegate alloc] init];
+    __block IOBluetoothDevice *device = nil;
+    __block IOBluetoothRFCOMMChannel *channel = nil;
+    __block IOReturn kickRes = kIOReturnError;
+    __block NSString *kickErr = nil;
+
     run_on_main(^{
         @autoreleasepool {
-            rc = open_rfcomm_exact_on_main(address, channel_id, timeout_ms, err_buf, err_len);
+            pthread_mutex_lock(&g_lock);
+            close_locked();
+            pthread_mutex_unlock(&g_lock);
+
+            device = [IOBluetoothDevice deviceWithAddressString:addrStr];
+            if (!device) {
+                kickErr = [NSString stringWithFormat:@"Device not found for address %@", addrStr];
+                return;
+            }
+            if (![device isConnected]) {
+                kickRes = kIOReturnOffline;
+                kickErr = [NSString stringWithFormat:@"Device %@ is not connected (IOReturn 0x%08x · %@)",
+                    addrStr, (unsigned)kickRes, io_return_label(kickRes)];
+                return;
+            }
+            kickRes = [device openRFCOMMChannelAsync:&channel withChannelID:channel_id delegate:delegate];
+            if (kickRes != kIOReturnSuccess || !channel) {
+                kickErr = [NSString stringWithFormat:@"RFCOMM open failed on %@ ch.%u (IOReturn 0x%08x · %@)",
+                    addrStr, (unsigned)channel_id, (unsigned)kickRes, io_return_label(kickRes)];
+                if (channel) {
+                    [channel setDelegate:nil];
+                    if ([channel isOpen]) [channel closeChannel];
+                    channel = nil;
+                }
+            }
         }
     });
-    return rc;
+
+    if (kickErr) {
+        write_err(err_buf, err_len, kickErr);
+        return -1;
+    }
+
+    NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:eff_timeout_ms / 1000.0];
+    BOOL onMain = [NSThread isMainThread];
+    BOOL completed = NO;
+    IOReturn finalStatus = kIOReturnTimeout;
+
+    while (YES) {
+        [delegate.rxCond lock];
+        if (delegate.openComplete) {
+            completed = YES;
+            finalStatus = delegate.closed ? kIOReturnNotOpen : delegate.openStatus;
+            [delegate.rxCond unlock];
+            break;
+        }
+        if ([deadline timeIntervalSinceNow] <= 0) {
+            [delegate.rxCond unlock];
+            break;
+        }
+        if (onMain) {
+            [delegate.rxCond unlock];
+            CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, true);
+        } else {
+            NSDate *slice = [NSDate dateWithTimeIntervalSinceNow:0.1];
+            if ([slice compare:deadline] == NSOrderedDescending) slice = deadline;
+            [delegate.rxCond waitUntilDate:slice];
+            [delegate.rxCond unlock];
+        }
+    }
+
+    if (!completed || finalStatus != kIOReturnSuccess) {
+        run_on_main(^{
+            @autoreleasepool {
+                if (channel) {
+                    [channel setDelegate:nil];
+                    if ([channel isOpen]) {
+                        [channel closeChannel];
+                    }
+                    channel = nil;
+                }
+            }
+        });
+        IOReturn errCode = completed ? finalStatus : kIOReturnTimeout;
+        write_err(
+            err_buf,
+            err_len,
+            [NSString stringWithFormat:@"RFCOMM open failed on %@ ch.%u (IOReturn 0x%08x · %@)",
+                addrStr, (unsigned)channel_id, (unsigned)errCode, io_return_label(errCode)]
+        );
+        return -1;
+    }
+
+    pthread_mutex_lock(&g_lock);
+    g_device = device;
+    g_channel = channel;
+    g_delegate = delegate;
+    pthread_mutex_unlock(&g_lock);
+    return 0;
 }
 
 int32_t siren_bt_open_rfcomm(

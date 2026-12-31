@@ -173,6 +173,8 @@ interface AppContextValue {
   pairedHosts: PairedHostEntry[];
   touchBindings: TouchBindingEntry[];
   activeEqPresetId: number | null;
+  telemetryStale: boolean;
+  lastOpov1Error: string | null;
   selectedDspPresetId: string;
   setSelectedDspPresetId: (id: string) => void;
   passiveTrace: PassiveTraceSnapshot | null;
@@ -405,6 +407,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [pairedHosts, setPairedHosts] = useState<PairedHostEntry[]>([]);
   const [touchBindings, setTouchBindings] = useState<TouchBindingEntry[]>([]);
   const [activeEqPresetId, setActiveEqPresetId] = useState<number | null>(null);
+  const [telemetryStale, setTelemetryStale] = useState(false);
+  const [lastOpov1Error, setLastOpov1Error] = useState<string | null>(null);
   const [selectedDspPresetId, setSelectedDspPresetId] = useState<string>(
     "realme-original-sound",
   );
@@ -554,7 +558,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setActiveEqPresetId(null);
         setPairedHosts([]);
         setTouchBindings([]);
+        setTelemetryStale(false);
+        setLastOpov1Error(null);
       } else {
+        setTelemetryStale(telemetry.telemetryStale === true);
+        setLastOpov1Error(telemetry.lastOpov1Error ?? null);
         if (typeof telemetry.activeEqPresetId === "number") {
           setActiveEqPresetId(telemetry.activeEqPresetId);
         }
@@ -703,7 +711,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
                 setActiveEqPresetId(null);
                 setPairedHosts([]);
                 setTouchBindings([]);
+                setTelemetryStale(false);
+                setLastOpov1Error(null);
               } else {
+                setTelemetryStale(telemetry.telemetryStale === true);
+                setLastOpov1Error(telemetry.lastOpov1Error ?? null);
                 if (typeof telemetry.activeEqPresetId === "number") {
                   setActiveEqPresetId(telemetry.activeEqPresetId);
                 }
@@ -1029,7 +1041,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setActiveEqPresetId(null);
         setPairedHosts([]);
         setTouchBindings([]);
+        setTelemetryStale(false);
+        setLastOpov1Error(null);
       } else {
+        setTelemetryStale(telemetry.telemetryStale === true);
+        setLastOpov1Error(telemetry.lastOpov1Error ?? null);
         if (typeof telemetry.activeEqPresetId === "number") {
           setActiveEqPresetId(telemetry.activeEqPresetId);
         }
@@ -1091,7 +1107,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setActiveEqPresetId(null);
         setPairedHosts([]);
         setTouchBindings([]);
+        setTelemetryStale(false);
+        setLastOpov1Error(null);
       } else {
+        setTelemetryStale(payload.telemetryStale === true);
+        setLastOpov1Error(payload.lastOpov1Error ?? null);
         if (typeof payload.activeEqPresetId === "number") {
           setActiveEqPresetId(payload.activeEqPresetId);
         }
@@ -1244,6 +1264,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setPairedHosts([]);
         setTouchBindings([]);
         setActiveEqPresetId(null);
+        setTelemetryStale(false);
+        setLastOpov1Error(null);
         pushTrace("disconnect_headset", "disconnected", performance.now() - t0, "ok");
       } else {
         let targetAddress = activeAddressRef.current ?? addressForProfile(selectedDeviceId);
@@ -1268,7 +1290,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
           setActiveEqPresetId(null);
           setPairedHosts([]);
           setTouchBindings([]);
+          setTelemetryStale(false);
+          setLastOpov1Error(null);
         } else {
+          setTelemetryStale(telemetry.telemetryStale === true);
+          setLastOpov1Error(telemetry.lastOpov1Error ?? null);
           if (typeof telemetry.activeEqPresetId === "number") {
             setActiveEqPresetId(telemetry.activeEqPresetId);
           }
@@ -1349,7 +1375,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
           setActiveEqPresetId(null);
           setPairedHosts([]);
           setTouchBindings([]);
+          setTelemetryStale(false);
+          setLastOpov1Error(null);
         } else {
+          setTelemetryStale(telemetry.telemetryStale === true);
+          setLastOpov1Error(telemetry.lastOpov1Error ?? null);
           if (typeof telemetry.activeEqPresetId === "number") {
             setActiveEqPresetId(telemetry.activeEqPresetId);
           }
@@ -1542,6 +1572,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     pairedHosts,
     touchBindings,
     activeEqPresetId,
+    telemetryStale,
+    lastOpov1Error,
     selectedDspPresetId,
     setSelectedDspPresetId,
     passiveTrace,

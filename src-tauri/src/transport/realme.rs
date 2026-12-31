@@ -647,18 +647,32 @@ pub struct RealmeDriver {
     vendor_channel_open: bool,
     vendor_handshake_done: bool,
     last_opov1_attempt_ms: u64,
+    consecutive_opov1_failures: u32,
     opov1_seq: u8,
     experimental_writes: bool,
     trace: PassiveTraceSnapshot,
 }
 
-const OPOV1_RETRY_COOLDOWN_MS: u64 = 10_000;
+const OPOV1_RETRY_BASE_MS: u64 = 10_000;
+const OPOV1_RETRY_MAX_MS: u64 = 60_000;
+
+/// Bounded exponential backoff: 10s → 20s → 40s → 60s cap.
+fn opov1_backoff_ms(consecutive_failures: u32) -> u64 {
+    if consecutive_failures <= 1 {
+        return OPOV1_RETRY_BASE_MS;
+    }
+    let shift = (consecutive_failures - 1).min(4);
+    OPOV1_RETRY_BASE_MS
+        .saturating_mul(1u64 << shift)
+        .min(OPOV1_RETRY_MAX_MS)
+}
 
 fn should_retry_opov1(
     linked: bool,
     vendor_open: bool,
     needs_hydration: bool,
     last_attempt_ms: u64,
+    consecutive_failures: u32,
     now_ms: u64,
 ) -> bool {
     if !linked {
@@ -667,7 +681,10 @@ fn should_retry_opov1(
     if vendor_open && !needs_hydration {
         return false;
     }
-    last_attempt_ms == 0 || now_ms.saturating_sub(last_attempt_ms) >= OPOV1_RETRY_COOLDOWN_MS
+    if last_attempt_ms == 0 {
+        return true;
+    }
+    now_ms.saturating_sub(last_attempt_ms) >= opov1_backoff_ms(consecutive_failures)
 }
 
 #[allow(dead_code)]
@@ -702,11 +719,14 @@ impl RealmeDriver {
                 active_eq_preset_id: None,
                 paired_hosts: Vec::new(),
                 touch_bindings: Vec::new(),
+                telemetry_stale: false,
+                last_opov1_error: None,
             },
             trace_channel_open: false,
             vendor_channel_open: false,
             vendor_handshake_done: false,
             last_opov1_attempt_ms: 0,
+            consecutive_opov1_failures: 0,
             opov1_seq: 0,
             experimental_writes: false,
             trace,
@@ -1056,6 +1076,7 @@ impl RealmeDriver {
             self.vendor_channel_open && self.vendor_handshake_done,
             needs_hydration,
             self.last_opov1_attempt_ms,
+            self.consecutive_opov1_failures,
             now_ms,
         ) {
             return;
@@ -1063,24 +1084,43 @@ impl RealmeDriver {
         self.sync_opov1_readonly_telemetry(&addr, false);
     }
 
+    fn has_cached_opov1_telemetry(&self) -> bool {
+        self.telemetry.firmware != "—"
+            || !self.telemetry.paired_hosts.is_empty()
+            || self.telemetry.active_eq_preset_id.is_some()
+            || !self.telemetry.touch_bindings.is_empty()
+    }
+
     fn log_opov1_error(&mut self, summary: String) {
-        eprintln!("[siren-opov1] {summary}");
+        self.consecutive_opov1_failures = self.consecutive_opov1_failures.saturating_add(1);
+        self.telemetry.last_opov1_error = Some(summary.clone());
+        self.telemetry.telemetry_stale = self.has_cached_opov1_telemetry();
         self.trace.vendor_status = summary.clone();
-        self.push_trace_event(PassiveTraceEvent {
-            timestamp_ms: now_epoch_ms(),
-            channel: VENDOR_RFCOMM_CHANNEL,
-            uuid: VENDOR_SPP_UUID.to_string(),
-            direction: "ERR".to_string(),
-            summary,
-            hex: String::new(),
-        });
+        // Dedupe identical consecutive errors so Diagnostics stays readable during backoff.
+        let is_dup = self
+            .trace
+            .events
+            .first()
+            .is_some_and(|ev| ev.direction == "ERR" && ev.channel == VENDOR_RFCOMM_CHANNEL && ev.summary == summary);
+        if !is_dup {
+            eprintln!("[siren-opov1] {summary}");
+            self.push_trace_event(PassiveTraceEvent {
+                timestamp_ms: now_epoch_ms(),
+                channel: VENDOR_RFCOMM_CHANNEL,
+                uuid: VENDOR_SPP_UUID.to_string(),
+                direction: "ERR".to_string(),
+                summary,
+                hex: String::new(),
+            });
+        }
     }
 
     fn sync_opov1_readonly_telemetry(&mut self, address: &str, force: bool) {
         let now_ms = now_epoch_ms();
+        let cooldown = opov1_backoff_ms(self.consecutive_opov1_failures);
         if !force
             && self.last_opov1_attempt_ms != 0
-            && now_ms.saturating_sub(self.last_opov1_attempt_ms) < OPOV1_RETRY_COOLDOWN_MS
+            && now_ms.saturating_sub(self.last_opov1_attempt_ms) < cooldown
         {
             return;
         }
@@ -1093,14 +1133,9 @@ impl RealmeDriver {
                 self.trace_channel_open = false;
             }
             if !self.vendor_channel_open {
-                let mut open_res =
-                    super::macos_ffi::open_rfcomm_exact(address, VENDOR_RFCOMM_CHANNEL, 3500);
-                if open_res.is_err() {
-                    // Brief backoff handles IOBluetooth releasing a prior SPP handle on restart.
-                    std::thread::sleep(std::time::Duration::from_millis(500));
-                    open_res =
-                        super::macos_ffi::open_rfcomm_exact(address, VENDOR_RFCOMM_CHANNEL, 3500);
-                }
+                // Non-blocking async open with strict 2.5s worker-thread timeout (zero UI stall).
+                let open_res =
+                    super::macos_ffi::open_rfcomm_exact(address, VENDOR_RFCOMM_CHANNEL, 2500);
                 match open_res {
                     Ok(()) => {
                         self.vendor_channel_open = true;
@@ -1112,8 +1147,8 @@ impl RealmeDriver {
                     Err(err) => {
                         self.vendor_channel_open = false;
                         self.vendor_handshake_done = false;
-                        // Preserve any already-hydrated telemetry; fall back to pmset only when missing.
-                        if self.telemetry.firmware == "—" && self.telemetry.paired_hosts.is_empty() {
+                        // Preserve any already-hydrated telemetry tagged stale; fall back to pmset only when missing.
+                        if !self.has_cached_opov1_telemetry() {
                             self.telemetry.codec = "Bluetooth Audio · pmset fallback".to_string();
                         }
                         self.log_opov1_error(format!("ch.6 open failed ({err})"));
@@ -1303,6 +1338,9 @@ impl RealmeDriver {
             }
             if got_any_reply {
                 self.vendor_handshake_done = true;
+                self.consecutive_opov1_failures = 0;
+                self.telemetry.telemetry_stale = false;
+                self.telemetry.last_opov1_error = None;
                 self.telemetry.codec = "OPOv1 · RFCOMM ch.6".to_string();
                 self.trace.vendor_status = format!(
                     "Live OPOv1 ch.6 · FW {} · L:{} R:{} · eq=#{} · hosts={}",
@@ -1363,6 +1401,7 @@ impl HeadsetTransport for RealmeDriver {
         self.close_vendor_channel();
         self.address = None;
         self.last_opov1_attempt_ms = 0;
+        self.consecutive_opov1_failures = 0;
         self.telemetry.battery = 0;
         self.telemetry.battery_reported = false;
         self.telemetry.battery_left = None;
@@ -1376,6 +1415,8 @@ impl HeadsetTransport for RealmeDriver {
         self.telemetry.active_eq_preset_id = None;
         self.telemetry.paired_hosts.clear();
         self.telemetry.touch_bindings.clear();
+        self.telemetry.telemetry_stale = false;
+        self.telemetry.last_opov1_error = None;
         Ok(())
     }
 
@@ -1919,10 +1960,18 @@ mod tests {
         driver.configure("realme Buds T310", "98-47-44-e9-22-a2", "T310");
         assert!(driver.query_touch_bindings().is_err());
         assert!(driver.set_touch_binding("left", "hold", 0x08).is_err());
-        assert!(!should_retry_opov1(false, false, true, 0, 1000));
-        assert!(should_retry_opov1(true, false, true, 0, 1000));
-        assert!(!should_retry_opov1(true, true, false, 1000, 20_000));
-        assert!(!should_retry_opov1(true, false, true, 10_000, 15_000));
-        assert!(should_retry_opov1(true, false, true, 10_000, 20_000));
+        assert!(!should_retry_opov1(false, false, true, 0, 0, 1000));
+        assert!(should_retry_opov1(true, false, true, 0, 0, 1000));
+        assert!(!should_retry_opov1(true, true, false, 1000, 0, 20_000));
+        assert!(!should_retry_opov1(true, false, true, 10_000, 1, 15_000));
+        assert!(should_retry_opov1(true, false, true, 10_000, 1, 20_000));
+        assert_eq!(opov1_backoff_ms(0), 10_000);
+        assert_eq!(opov1_backoff_ms(1), 10_000);
+        assert_eq!(opov1_backoff_ms(2), 20_000);
+        assert_eq!(opov1_backoff_ms(3), 40_000);
+        assert_eq!(opov1_backoff_ms(4), 60_000);
+        assert_eq!(opov1_backoff_ms(9), 60_000);
+        assert!(!should_retry_opov1(true, false, true, 10_000, 2, 25_000));
+        assert!(should_retry_opov1(true, false, true, 10_000, 2, 30_000));
     }
 }
