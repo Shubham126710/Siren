@@ -18,6 +18,7 @@ import {
   listPairedAudioDevices,
   loadOfflineProfiles,
   normalizeEqBands8,
+  refreshMultipointBridge,
   saveOfflineProfiles,
   setAncModeBridge,
   setDualConnectionsBridge,
@@ -172,6 +173,7 @@ interface AppContextValue {
   commitEq: (bands: number[], explicitPresetId?: string | null) => Promise<void>;
   toggleBypassEq: () => Promise<void>;
   toggleDualConnections: (next?: boolean) => Promise<void>;
+  refreshMultipoint: () => Promise<void>;
   toggleConnection: () => Promise<void>;
   switchDevice: (deviceId: DeviceProfileId) => Promise<void>;
   exportProfile: () => void;
@@ -717,17 +719,30 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const next = explicit ?? !dualConnections;
       const previous = dualConnections;
       setDualConnections(next);
+      // Never retain cached secondary "Connected" state across Dual Connections toggles.
+      setSecondaryDevice({ connected: false, name: null, known: false });
       setIsDualUpdating(true);
       setError(null);
       const t0 = performance.now();
       try {
         await setDualConnectionsBridge(next);
-        pushTrace(
-          "set_dual_connections",
-          next ? "enabled" : "disabled",
-          performance.now() - t0,
-          "ok",
-        );
+        if (next) {
+          const fresh = await refreshMultipointBridge();
+          setSecondaryDevice(fresh);
+          pushTrace(
+            "set_dual_connections",
+            `enabled · secondary=${fresh.connected ? fresh.name ?? "connected" : fresh.known ? "none" : "unknown"}`,
+            performance.now() - t0,
+            "ok",
+          );
+        } else {
+          pushTrace(
+            "set_dual_connections",
+            "disabled",
+            performance.now() - t0,
+            "ok",
+          );
+        }
       } catch (err) {
         const message = formatError(err);
         setDualConnections(previous);
@@ -739,6 +754,38 @@ export function AppProvider({ children }: { children: ReactNode }) {
     },
     [dualConnections, pushTrace],
   );
+
+  const multipointPollInFlightRef = useRef(false);
+  const refreshMultipoint = useCallback(async () => {
+    if (!isTauriRuntime() || multipointPollInFlightRef.current) return;
+    multipointPollInFlightRef.current = true;
+    try {
+      const fresh = await refreshMultipointBridge();
+      setSecondaryDevice(fresh);
+    } catch {
+      // Non-fatal background poll error; keep honest unknown state on transient failure.
+    } finally {
+      multipointPollInFlightRef.current = false;
+    }
+  }, []);
+
+  // Live multipoint polling while viewing 05 / DEVICES with Dual Connections ON.
+  useEffect(() => {
+    if (
+      !isTauriRuntime() ||
+      route !== "app" ||
+      activeTab !== "devices" ||
+      !device?.isConnected ||
+      !dualConnections
+    ) {
+      return;
+    }
+    void refreshMultipoint();
+    const id = window.setInterval(() => {
+      void refreshMultipoint();
+    }, 2800);
+    return () => window.clearInterval(id);
+  }, [activeTab, device?.isConnected, dualConnections, refreshMultipoint, route]);
 
   const toggleConnection = useCallback(async () => {
     setIsConnUpdating(true);
@@ -1006,6 +1053,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     commitEq,
     toggleBypassEq,
     toggleDualConnections,
+    refreshMultipoint,
     toggleConnection,
     switchDevice,
     exportProfile,

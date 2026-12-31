@@ -208,7 +208,18 @@ export async function setDualConnectionsBridge(enabled: boolean): Promise<void> 
   if (fallbackTelemetry.linkState !== "connected") {
     throw new Error("Headset is disconnected");
   }
-  fallbackTelemetry = { ...fallbackTelemetry, dualConnections: enabled };
+  fallbackTelemetry = {
+    ...fallbackTelemetry,
+    dualConnections: enabled,
+    secondaryDevice: { connected: false, name: null, known: true },
+  };
+}
+
+export async function refreshMultipointBridge(): Promise<SecondaryDeviceStatus> {
+  if (isTauriRuntime()) {
+    return invoke<SecondaryDeviceStatus>("refresh_multipoint");
+  }
+  return fallbackTelemetry.secondaryDevice ?? { connected: false, name: null, known: true };
 }
 
 export async function loadOfflineProfiles(): Promise<OfflineProfileStore> {

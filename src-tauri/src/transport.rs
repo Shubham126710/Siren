@@ -96,6 +96,7 @@ pub trait HeadsetTransport: Send {
     fn set_anc_mode(&mut self, mode: &str) -> Result<(), String>;
     fn set_eq_bands(&mut self, bands: [i8; EQ_BAND_COUNT]) -> Result<(), String>;
     fn set_dual_connections(&mut self, enabled: bool) -> Result<(), String>;
+    fn refresh_multipoint(&mut self) -> Result<SecondaryDeviceStatus, String>;
 }
 
 /// Managed Tauri state wrapping the active `HeadsetTransport`.
@@ -798,14 +799,55 @@ impl MacOsSoundcoreTransport {
         }
     }
 
+    fn drain_stale_rx(&mut self) {
+        // Flush any late/unsolicited buffered frames before issuing a fresh 0x0b 0x01 poll
+        // so stale multipoint responses can never be replayed.
+        for _ in 0..8 {
+            match macos_ffi::read(512, 25) {
+                Ok(Some(rx)) => {
+                    if bt_debug_enabled() {
+                        eprintln!(
+                            "[siren-rfcomm] drained stale RX ({} bytes): {}",
+                            rx.len(),
+                            format_hex(&rx)
+                        );
+                    }
+                    if let Some(parsed) = parse_soundcore_frame(&rx) {
+                        if parsed.group == 0x01 && parsed.cmd == 0x01 {
+                            self.apply_state_payload(&parsed.payload);
+                            self.refresh_macos_battery();
+                        }
+                    }
+                }
+                _ => break,
+            }
+        }
+    }
+
+    fn set_secondary_device_logged(&mut self, next: SecondaryDeviceStatus) {
+        if self.telemetry.secondary_device != next {
+            if bt_debug_enabled() {
+                eprintln!(
+                    "[siren-rfcomm] multipoint transition: {:?} -> {:?}",
+                    self.telemetry.secondary_device, next
+                );
+            }
+            self.telemetry.secondary_device = next;
+        }
+    }
+
     fn query_dual_connections_devices(&mut self) {
+        self.drain_stale_rx();
+
         let packet = build_soundcore_frame(0x0b, 0x01, &[]);
         log_bt_frame("TX", &packet);
         if macos_ffi::write(&packet, 2000).is_err() {
+            self.set_secondary_device_logged(SecondaryDeviceStatus::default());
             return;
         }
 
         let mut all_devices: Vec<DualConnectionEntry> = Vec::new();
+        let mut received_valid_reply = false;
         let deadline = std::time::Instant::now() + std::time::Duration::from_millis(2000);
         let mut expected_total: Option<u8> = None;
 
@@ -814,7 +856,7 @@ impl MacOsSoundcoreTransport {
                 .saturating_duration_since(std::time::Instant::now())
                 .as_millis() as i32;
             if remaining <= 0 {
-                if bt_debug_enabled() && all_devices.is_empty() {
+                if bt_debug_enabled() && !received_valid_reply {
                     eprintln!("[siren-rfcomm] RX timeout waiting for 0b 01");
                 }
                 break;
@@ -830,6 +872,7 @@ impl MacOsSoundcoreTransport {
                         }
                         if parsed.group == 0x0b && parsed.cmd == 0x01 {
                             if let Some(pkt) = parse_dual_connections_packet(&parsed.payload) {
+                                received_valid_reply = true;
                                 if bt_debug_enabled() {
                                     eprintln!(
                                         "[siren-rfcomm] 0b 01 packet {}/{}: {:?}",
@@ -857,9 +900,11 @@ impl MacOsSoundcoreTransport {
             }
         }
 
-        if !all_devices.is_empty() {
-            self.telemetry.secondary_device =
-                pick_secondary_device(&all_devices, self.local_mac);
+        if received_valid_reply {
+            let next = pick_secondary_device(&all_devices, self.local_mac);
+            self.set_secondary_device_logged(next);
+        } else {
+            self.set_secondary_device_logged(SecondaryDeviceStatus::default());
         }
     }
 
@@ -899,8 +944,8 @@ impl MacOsSoundcoreTransport {
                             self.refresh_macos_battery();
                         } else if parsed.group == 0x0b && parsed.cmd == 0x01 {
                             if let Some(pkt) = parse_dual_connections_packet(&parsed.payload) {
-                                self.telemetry.secondary_device =
-                                    pick_secondary_device(&pkt.devices, self.local_mac);
+                                let next = pick_secondary_device(&pkt.devices, self.local_mac);
+                                self.set_secondary_device_logged(next);
                             }
                         }
                         if parsed.group == expected_group && parsed.cmd == expected_cmd {
@@ -1078,11 +1123,29 @@ impl HeadsetTransport for MacOsSoundcoreTransport {
                     .to_string(),
             );
         }
+        // Reset cached secondary state immediately before toggling so UI never shows
+        // stale "Connected" status without a fresh live RFCOMM confirmation.
+        self.set_secondary_device_logged(SecondaryDeviceStatus::default());
+
         // OpenSCQ30 dual connections toggle command (group 0x0b, cmd 0x84).
         let packet = build_soundcore_frame(0x0b, 0x84, &[u8::from(enabled)]);
         self.send_and_trace(&packet, 0x0b, 0x84, 1200)?;
         self.telemetry.dual_connections = enabled;
+
+        if enabled {
+            std::thread::sleep(std::time::Duration::from_millis(250));
+            self.query_dual_connections_devices();
+        }
         Ok(())
+    }
+
+    fn refresh_multipoint(&mut self) -> Result<SecondaryDeviceStatus, String> {
+        if self.telemetry.link_state != "connected" || self.opened_channel.is_none() {
+            self.set_secondary_device_logged(SecondaryDeviceStatus::default());
+            return Ok(SecondaryDeviceStatus::default());
+        }
+        self.query_dual_connections_devices();
+        Ok(self.telemetry.secondary_device.clone())
     }
 }
 
@@ -1148,7 +1211,12 @@ impl HeadsetTransport for FallbackHeadsetTransport {
 
     fn set_dual_connections(&mut self, enabled: bool) -> Result<(), String> {
         self.telemetry.dual_connections = enabled;
+        self.telemetry.secondary_device = SecondaryDeviceStatus::default();
         Ok(())
+    }
+
+    fn refresh_multipoint(&mut self) -> Result<SecondaryDeviceStatus, String> {
+        Ok(self.telemetry.secondary_device.clone())
     }
 }
 

@@ -10,7 +10,9 @@ mod transport;
 use adapters::mock::MockSoundcoreAdapter;
 use adapters::{AdapterError, AncMode, DeviceInfo, HeadphoneAdapter, EQ_BAND_COUNT};
 use profiles::{load_profiles, save_profiles, OfflineProfileStore};
-use transport::{normalize_anc_mode, HeadsetTelemetry, PairedAudioDevice, SoundcoreState};
+use transport::{
+    normalize_anc_mode, HeadsetTelemetry, PairedAudioDevice, SecondaryDeviceStatus, SoundcoreState,
+};
 
 pub struct AppState {
     adapter: Arc<Mutex<Box<dyn HeadphoneAdapter + Send>>>,
@@ -155,6 +157,13 @@ async fn set_dual_connections(
     soundcore: State<'_, SoundcoreState>,
 ) -> Result<(), String> {
     with_transport(soundcore, move |t| t.set_dual_connections(enabled)).await
+}
+
+#[tauri::command]
+async fn refresh_multipoint(
+    soundcore: State<'_, SoundcoreState>,
+) -> Result<SecondaryDeviceStatus, String> {
+    with_transport(soundcore, |t| t.refresh_multipoint()).await
 }
 
 // ── Offline JSON profile persistence scoped strictly to app_data_dir() ──
@@ -337,6 +346,7 @@ pub fn run() {
             set_anc_mode,
             set_eq_bands,
             set_dual_connections,
+            refresh_multipoint,
             load_offline_profiles,
             save_offline_profiles,
             quit_app,
