@@ -19,6 +19,7 @@ impl GenericBtDriver {
             address: None,
             telemetry: HeadsetTelemetry {
                 battery: 0,
+                battery_reported: false,
                 charging: false,
                 anc_mode: "normal".to_string(),
                 eq_bands: [0; EQ_BAND_COUNT],
@@ -66,29 +67,49 @@ impl HeadsetTransport for GenericBtDriver {
         self.telemetry.secondary_device = SecondaryDeviceStatus::default();
         self.telemetry.primary_host_name = super::read_host_name_cross_platform();
         #[cfg(target_os = "macos")]
-        if let Some((pct, charging)) =
-            super::read_macos_accessory_battery(&self.telemetry.device_name)
         {
-            self.telemetry.battery = pct;
-            self.telemetry.charging = charging;
+            if let Some((pct, charging)) =
+                super::read_macos_accessory_battery(&self.telemetry.device_name)
+            {
+                self.telemetry.battery = pct;
+                self.telemetry.battery_reported = true;
+                self.telemetry.charging = charging;
+            } else {
+                self.telemetry.battery = 0;
+                self.telemetry.battery_reported = false;
+                self.telemetry.charging = false;
+            }
         }
         Ok(self.telemetry.clone())
     }
 
     fn disconnect_headset(&mut self) -> Result<(), String> {
         self.address = None;
+        self.telemetry.battery = 0;
+        self.telemetry.battery_reported = false;
+        self.telemetry.charging = false;
         self.telemetry.link_state = "disconnected".to_string();
         self.telemetry.secondary_device = SecondaryDeviceStatus::default();
         Ok(())
     }
 
     fn get_headset_telemetry(&self) -> Result<HeadsetTelemetry, String> {
-        #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
         let mut snapshot = self.telemetry.clone();
         #[cfg(target_os = "macos")]
         if let Some((pct, charging)) = super::read_macos_accessory_battery(&snapshot.device_name) {
             snapshot.battery = pct;
+            snapshot.battery_reported = true;
             snapshot.charging = charging;
+        } else {
+            snapshot.battery = 0;
+            snapshot.battery_reported = false;
+            snapshot.charging = false;
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            snapshot.battery = 0;
+            snapshot.battery_reported = false;
+            snapshot.charging = false;
         }
         Ok(snapshot)
     }

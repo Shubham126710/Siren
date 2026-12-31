@@ -55,9 +55,10 @@ export function HubPage() {
     telemetryCodec && !telemetryCodec.toLowerCase().includes("idle")
       ? telemetryCodec.split("·")[0]?.trim() || "Not reported"
       : "Not reported";
-  const batteryPercent = device
-    ? Math.round((device.batteryLeft + device.batteryRight) / 2)
-    : null;
+  const batteryPercent =
+    device && isConnected && device.batteryReported !== false
+      ? Math.round((device.batteryLeft + device.batteryRight) / 2)
+      : null;
   const isLowBattery =
     isConnected && !charging && batteryPercent !== null && batteryPercent <= 20;
   const lowTier: 10 | 20 | null = !isLowBattery

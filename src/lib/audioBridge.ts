@@ -24,6 +24,7 @@ export interface SecondaryDeviceStatus {
 
 export interface HeadsetTelemetry {
   battery: number;
+  batteryReported?: boolean;
   charging: boolean;
   ancMode: AncMode;
   eqBands: EqBands8;

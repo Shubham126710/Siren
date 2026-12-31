@@ -306,6 +306,7 @@ function telemetryToDeviceInfo(t: HeadsetTelemetry): DeviceInfo {
     batteryLeft: t.battery,
     batteryRight: t.battery,
     batteryCase: null,
+    batteryReported: t.batteryReported ?? true,
     isConnected: t.linkState === "connected",
     firmware: t.firmware,
   };
@@ -720,6 +721,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const changeAncMode = useCallback(
     async (nextMode: AncMode) => {
+      if (!supportsMutatingControls(getDeviceCapabilities(device?.model).supportStatus)) {
+        return;
+      }
       const previous = ancMode;
       setAncMode(nextMode);
       setIsAncUpdating(true);
@@ -737,17 +741,23 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setIsAncUpdating(false);
       }
     },
-    [ancMode, pushTrace],
+    [ancMode, device?.model, pushTrace, setError],
   );
 
   const cycleAncMode = useCallback(async () => {
+    if (!supportsMutatingControls(getDeviceCapabilities(device?.model).supportStatus)) {
+      return;
+    }
     const idx = ANC_CYCLE.indexOf(ancMode);
     const next = ANC_CYCLE[(idx + 1) % ANC_CYCLE.length];
     await changeAncMode(next);
-  }, [ancMode, changeAncMode]);
+  }, [ancMode, changeAncMode, device?.model]);
 
   const commitEq = useCallback(
     async (nextBands: number[], explicitPresetId?: string | null) => {
+      if (!supportsMutatingControls(getDeviceCapabilities(device?.model).supportStatus)) {
+        return;
+      }
       const prevBands = [...persistedEq];
       const prevPresetId = activePresetId;
       const knownPresets = [...BUILTIN_PRESETS, ...customPresets];
@@ -794,10 +804,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setIsEqUpdating(false);
       }
     },
-    [activePresetId, customPresets, persistedEq, pushTrace],
+    [activePresetId, customPresets, device?.model, persistedEq, pushTrace, setError],
   );
 
   const toggleBypassEq = useCallback(async () => {
+    if (!supportsMutatingControls(getDeviceCapabilities(device?.model).supportStatus)) {
+      return;
+    }
     setIsEqUpdating(true);
     setError(null);
     const t0 = performance.now();
@@ -823,7 +836,63 @@ export function AppProvider({ children }: { children: ReactNode }) {
     } finally {
       setIsEqUpdating(false);
     }
-  }, [activePresetId, bypassSnapshot, eqBands, pushTrace]);
+  }, [activePresetId, bypassSnapshot, device?.model, eqBands, pushTrace, setError]);
+
+  const telemetryPollInFlightRef = useRef(false);
+  const refreshLiveTelemetry = useCallback(async () => {
+    if (!isTauriRuntime() || telemetryPollInFlightRef.current) return;
+    telemetryPollInFlightRef.current = true;
+    try {
+      const telemetry = await getHeadsetTelemetry();
+      setDevice(telemetryToDeviceInfo(telemetry));
+      setTelemetryCodec(telemetry.codec);
+      setCharging(telemetry.charging);
+      if (telemetry.primaryHostName !== undefined) {
+        setPrimaryHost(telemetry.primaryHostName ?? null);
+      }
+      if (supportsMutatingControls(getDeviceCapabilities(telemetry.deviceModel).supportStatus)) {
+        setAncMode(telemetry.ancMode);
+        if (typeof telemetry.dualConnections === "boolean") {
+          setDualConnections(telemetry.dualConnections);
+        }
+        if (telemetry.secondaryDevice) {
+          setSecondaryDevice(telemetry.secondaryDevice);
+        }
+      }
+      const paired = await listPairedAudioDevices();
+      const activeNorm = normalizeAddr(activeAddressRef.current);
+      const match = activeNorm
+        ? paired.find((d) => normalizeAddr(d.address) === activeNorm)
+        : undefined;
+      if (match) {
+        setPairedRssi(isValidRssi(match.rssi) ? match.rssi : null);
+      }
+    } catch {
+      // Quiet background poll: never flash stale error banners during transient misses.
+    } finally {
+      telemetryPollInFlightRef.current = false;
+    }
+  }, []);
+
+  // Re-query live battery & accessory state on interval, window focus, and visibility change
+  // so OS pmset drops (e.g. 100% -> 80% -> unreported) reflect immediately without reload.
+  useEffect(() => {
+    if (!isTauriRuntime() || !device?.isConnected) return;
+
+    const handleRefresh = () => {
+      if (document.visibilityState === "hidden") return;
+      void refreshLiveTelemetry();
+    };
+
+    const id = window.setInterval(handleRefresh, 5000);
+    window.addEventListener("focus", handleRefresh);
+    document.addEventListener("visibilitychange", handleRefresh);
+    return () => {
+      window.clearInterval(id);
+      window.removeEventListener("focus", handleRefresh);
+      document.removeEventListener("visibilitychange", handleRefresh);
+    };
+  }, [device?.isConnected, refreshLiveTelemetry]);
 
   const toggleDualConnections = useCallback(
     async (explicit?: boolean) => {

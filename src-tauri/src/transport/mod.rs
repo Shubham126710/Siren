@@ -80,6 +80,8 @@ pub struct SecondaryDeviceStatus {
 #[serde(rename_all = "camelCase")]
 pub struct HeadsetTelemetry {
     pub battery: u8,
+    #[serde(default = "default_true")]
+    pub battery_reported: bool,
     pub charging: bool,
     pub anc_mode: String,
     pub eq_bands: [i8; EQ_BAND_COUNT],
@@ -708,8 +710,14 @@ pub fn apply_soundcore_state_payload(telemetry: &mut HeadsetTelemetry, payload: 
     //   [35]     ANC mode byte (0x00=ANC, 0x01=Transparency, 0x02=Normal)
     if let Some(&batt_raw) = payload.first() {
         telemetry.battery = match batt_raw {
-            0..=5 => batt_raw * 20,
-            6..=100 => batt_raw,
+            0..=5 => {
+                telemetry.battery_reported = true;
+                batt_raw * 20
+            }
+            6..=100 => {
+                telemetry.battery_reported = true;
+                batt_raw
+            }
             _ => telemetry.battery,
         };
     }
@@ -997,6 +1005,7 @@ impl MacOsSoundcoreTransport {
             local_mac: read_local_mac_address(),
             telemetry: HeadsetTelemetry {
                 battery: 0,
+                battery_reported: false,
                 charging: false,
                 anc_mode: "normal".to_string(),
                 eq_bands: [0; EQ_BAND_COUNT],
@@ -1019,6 +1028,7 @@ impl MacOsSoundcoreTransport {
     fn refresh_macos_battery(&mut self) {
         if let Some((pct, charging)) = read_macos_accessory_battery(&self.telemetry.device_name) {
             self.telemetry.battery = pct;
+            self.telemetry.battery_reported = true;
             self.telemetry.charging = charging;
         }
     }
@@ -1308,6 +1318,7 @@ impl HeadsetTransport for MacOsSoundcoreTransport {
         let mut snapshot = self.telemetry.clone();
         if let Some((pct, charging)) = read_macos_accessory_battery(&snapshot.device_name) {
             snapshot.battery = pct;
+            snapshot.battery_reported = true;
             snapshot.charging = charging;
         }
         Ok(snapshot)
@@ -1392,6 +1403,7 @@ impl FallbackHeadsetTransport {
         Self {
             telemetry: HeadsetTelemetry {
                 battery: 0,
+                battery_reported: false,
                 charging: false,
                 anc_mode: "normal".to_string(),
                 eq_bands: [0; EQ_BAND_COUNT],

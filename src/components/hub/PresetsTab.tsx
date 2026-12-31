@@ -2,13 +2,13 @@ import { useState, type FormEvent } from "react";
 import { EqCurveSvg } from "../EqCurveSvg";
 import { useApp } from "../../context/AppContext";
 import { getDeviceCapabilities, supportsMutatingControls } from "../../lib/deviceCapabilities";
-import { findMatchingPreset } from "../../lib/presets";
+import { findMatchingPreset, presetsForVendor } from "../../lib/presets";
 
 export function PresetsTab() {
   const {
     device,
     eqBands,
-    allPresets,
+    customPresets,
     isEqUpdating,
     commitEq,
     saveCustomPreset,
@@ -20,7 +20,8 @@ export function PresetsTab() {
   const caps = getDeviceCapabilities(device?.model);
   const canMutate = supportsMutatingControls(caps.supportStatus);
   const canWriteEq = isConnected && canMutate;
-  const activePreset = canMutate ? findMatchingPreset(eqBands, allPresets) : null;
+  const displayedPresets = presetsForVendor(caps.vendorLabel, customPresets);
+  const activePreset = canMutate ? findMatchingPreset(eqBands, displayedPresets) : null;
 
   const [showCreator, setShowCreator] = useState(false);
   const [name, setName] = useState("");
@@ -40,21 +41,32 @@ export function PresetsTab() {
       <div className="px-6 py-4 border-b border-[#1c1c1f] flex items-center justify-between gap-4">
         <div>
           <p className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#71717a] tabular-nums">
-            Local Library · {String(allPresets.length).padStart(2, "0")} Profiles
+            {canMutate ? "Local Library" : `${caps.vendorLabel} Reference`} ·{" "}
+            {String(displayedPresets.length).padStart(2, "0")} Profiles
           </p>
           <h2 className="mt-1 text-[20px] font-medium tracking-[-0.025em] text-[#f4f4f5]">
-            Presets
+            {canMutate ? "Presets" : "Presets (Reference Only)"}
           </h2>
         </div>
 
         <button
           type="button"
+          disabled={!canMutate}
           onClick={() => setShowCreator((open) => !open)}
-          className="h-8 px-3.5 bg-[#f4f4f5] text-black hover:bg-white font-mono text-[10.5px] uppercase tracking-[0.06em] font-medium transition-colors cursor-pointer"
+          className="h-8 px-3.5 bg-[#f4f4f5] text-black hover:bg-white font-mono text-[10.5px] uppercase tracking-[0.06em] font-medium transition-colors cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
         >
           {showCreator ? "Close" : "New Preset"}
         </button>
       </div>
+
+      {!canMutate && (
+        <div className="px-6 py-2 border-b border-[#1c1c1f] bg-[#050506] font-mono text-[10px] uppercase tracking-[0.08em] text-[#a1a1aa]">
+          Local profile only · hardware writes disabled
+          {caps.vendorLabel === "REALME"
+            ? " — use the realme Link app for EQ changes."
+            : "."}
+        </div>
+      )}
 
       {showCreator && (
         <form
@@ -112,7 +124,7 @@ export function PresetsTab() {
 
       {/* Hairline-collapsed grid (zero rounding, zero shadows) */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-px bg-[#1c1c1f] border-b border-[#1c1c1f]">
-        {allPresets.map((preset, idx) => {
+        {displayedPresets.map((preset, idx) => {
           const isActive = activePreset?.id === preset.id;
           return (
             <div
@@ -135,7 +147,7 @@ export function PresetsTab() {
                     {preset.isCustom ? " · CUSTOM" : ""}
                   </span>
                   <span className={isActive ? "text-[#f4f4f5]" : "text-[#52525b]"}>
-                    {isActive ? "ACTIVE" : ""}
+                    {isActive ? "ACTIVE" : !canMutate ? "REFERENCE" : ""}
                   </span>
                 </div>
 
@@ -176,6 +188,7 @@ export function PresetsTab() {
 
                 <button
                   type="button"
+                  disabled={!canMutate}
                   onClick={() =>
                     saveCustomPreset(
                       `${preset.label} Copy`,
@@ -183,7 +196,7 @@ export function PresetsTab() {
                       preset.bands,
                     )
                   }
-                  className="h-7 px-2.5 border border-[#1c1c1f] hover:border-[#3f3f46] font-mono text-[10px] uppercase text-[#71717a] hover:text-[#f4f4f5] cursor-pointer"
+                  className="h-7 px-2.5 border border-[#1c1c1f] hover:border-[#3f3f46] font-mono text-[10px] uppercase text-[#71717a] hover:text-[#f4f4f5] cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
                 >
                   Dup
                 </button>

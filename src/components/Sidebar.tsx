@@ -55,7 +55,7 @@ export function Sidebar() {
   const caps = getDeviceCapabilities(device?.model);
   const isProbeOnly = caps.supportStatus === "probe_only";
   const batteryAvg =
-    device && isConnected
+    device && isConnected && device.batteryReported !== false
       ? Math.round((device.batteryLeft + device.batteryRight) / 2)
       : null;
 

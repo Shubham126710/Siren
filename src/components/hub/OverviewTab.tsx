@@ -56,6 +56,8 @@ export function OverviewTab() {
   }
 
   const isConnected = device?.isConnected ?? false;
+  const batteryKnown =
+    isConnected && device !== null && device.batteryReported !== false;
   const hasPerBudBattery =
     device?.batteryCase !== null && device?.batteryCase !== undefined;
   const deviceMeta = MOCK_DEVICES.find((item) => item.id === selectedDeviceId);
@@ -64,15 +66,17 @@ export function OverviewTab() {
     ? Math.round((device.batteryLeft + device.batteryRight) / 2)
     : 0;
   const isLowBattery =
-    isConnected && !charging && device !== null && headlineBattery <= 20;
-  const listeningEstimate = formatListeningEstimate({
-    model: device?.model,
-    batteryPercent: headlineBattery,
-    ancMode,
-    isConnected,
-    charging,
-    dualConnections,
-  });
+    batteryKnown && !charging && headlineBattery <= 20;
+  const listeningEstimate = batteryKnown
+    ? formatListeningEstimate({
+        model: device?.model,
+        batteryPercent: headlineBattery,
+        ancMode,
+        isConnected,
+        charging,
+        dualConnections,
+      })
+    : "Not reported";
 
   const meterKey = `${selectedDeviceId}-${isConnected}`;
   const activePreset = findMatchingPreset(eqBands, allPresets);
@@ -147,10 +151,10 @@ export function OverviewTab() {
           <div className="flex items-end gap-3 flex-wrap">
             <div
               className={`text-[88px] leading-[0.9] font-light tracking-[-0.055em] tabular-nums ${
-                isConnected ? "text-[#f4f4f5]" : "text-[#52525b]"
+                batteryKnown ? "text-[#f4f4f5]" : "text-[#52525b]"
               }`}
             >
-              {isConnected ? (
+              {batteryKnown ? (
                 <>
                   {headlineBattery}
                   <span className="text-[44px] text-[#71717a] ml-1 font-light">%</span>
@@ -169,6 +173,7 @@ export function OverviewTab() {
 
           <p className="mt-4 text-[13.5px] text-[#a1a1aa] tracking-[-0.01em]">
             {formFactor === "Earbuds" ? "Earbuds" : "Headphones"} · {connectionLine}
+            {isConnected && !batteryKnown ? " · Battery not reported" : ""}
           </p>
         </div>
 
@@ -214,9 +219,9 @@ export function OverviewTab() {
           <>
             <TickBatteryMeter
               label="Battery"
-              percent={headlineBattery}
-              estimate={listeningEstimate}
-              muted={!isConnected}
+              percent={batteryKnown ? headlineBattery : 0}
+              estimate={batteryKnown ? listeningEstimate : "Not reported"}
+              muted={!batteryKnown}
               alert={isLowBattery}
               sequenceKey={meterKey}
             />
@@ -241,23 +246,27 @@ export function OverviewTab() {
           <div className="mt-4">
             <div
               className={`text-[28px] font-light tracking-[-0.03em] tabular-nums leading-none ${
-                isConnected ? "text-[#f4f4f5]" : "text-[#52525b]"
+                batteryKnown ? "text-[#f4f4f5]" : "text-[#52525b]"
               }`}
             >
-              {isConnected ? listeningEstimate : "—"}
+              {batteryKnown ? listeningEstimate : "—"}
             </div>
             <p className="mt-2 font-mono text-[10px] text-[#52525b]">
               {!isConnected
                 ? "Device offline"
-                : charging
-                  ? "Connected to power"
-                  : `Based on ${device?.model ?? "model"} · ${
-                      ancMode === "noiseCanceling"
-                        ? "ANC"
-                        : ancMode === "transparency"
-                          ? "Transparency"
-                          : "Normal"
-                    }${dualConnections ? " · Dual" : ""}`}
+                : !batteryKnown
+                  ? "Battery not reported"
+                  : charging
+                    ? "Connected to power"
+                    : `Based on ${device?.model ?? "model"} · ${
+                        canMutate
+                          ? ancMode === "noiseCanceling"
+                            ? "ANC"
+                            : ancMode === "transparency"
+                              ? "Transparency"
+                              : "Normal"
+                          : "rated normal"
+                      }${capabilities.supportsDualConnections && dualConnections ? " · Dual" : ""}`}
             </p>
           </div>
         </div>

@@ -76,17 +76,21 @@ export function AmbientTab() {
   const windActive = capabilities.supportsWindNoiseReduction && isConnected;
   const showTuningRows =
     capabilities.supportsAncStrength || capabilities.supportsWindNoiseReduction;
+  const batteryKnown =
+    isConnected && device !== null && device.batteryReported !== false;
   const batteryPercent = device
     ? Math.round((device.batteryLeft + device.batteryRight) / 2)
     : 0;
-  const estBatteryLeft = formatListeningEstimate({
-    model: device?.model,
-    batteryPercent,
-    ancMode,
-    isConnected,
-    charging,
-    dualConnections: capabilities.supportsDualConnections && dualConnections,
-  });
+  const estBatteryLeft = batteryKnown
+    ? formatListeningEstimate({
+        model: device?.model,
+        batteryPercent,
+        ancMode,
+        isConnected,
+        charging,
+        dualConnections: capabilities.supportsDualConnections && dualConnections,
+      })
+    : "Not reported";
   const ncControl = capabilities.controls.find(
     (ctrl) => ctrl.category === "Noise Control",
   );
@@ -103,14 +107,20 @@ export function AmbientTab() {
           </h2>
         </div>
 
-        <MacActionButton
-          label="Cycle Mode"
-          keycap="⌘⇧A"
-          keyActive={pressedKey === "⌘⇧A"}
-          disabled={!canControl || isAncUpdating}
-          className="h-8 px-3 text-[11px]"
-          onClick={() => void cycleAncMode()}
-        />
+        {canControl ? (
+          <MacActionButton
+            label="Cycle Mode"
+            keycap="⌘⇧A"
+            keyActive={pressedKey === "⌘⇧A"}
+            disabled={isAncUpdating}
+            className="h-8 px-3 text-[11px]"
+            onClick={() => void cycleAncMode()}
+          />
+        ) : (
+          <span className="h-7 px-2.5 border border-[#27272a] bg-[#0a0a0c] inline-flex items-center font-mono text-[9.5px] uppercase tracking-[0.1em] text-[#a1a1aa]">
+            Read-only · {capabilities.supportStatus === "probe_only" ? "Probe Only" : "Unavailable"}
+          </span>
+        )}
       </div>
 
       {/* Hairline-ruled mode matrix filtered by device capabilities */}
@@ -276,8 +286,12 @@ export function AmbientTab() {
                     ? ACTIVE_MODE_LABELS[ancMode]
                     : "Not reported"}
               </div>
-              <div className="mt-1 font-mono text-[10px] text-[#52525b] tabular-nums">
-                {isConnected ? `${device?.name ?? capabilities.displayName}` : "Headset offline"}
+              <div className="mt-1 font-mono text-[10px] text-[#52525b]">
+                {!isConnected
+                  ? "Headset offline"
+                  : !canControl && capabilities.vendorLabel === "REALME"
+                    ? "Unverified on T310 — use the realme Link app for ANC/Transparency changes"
+                    : `${device?.name ?? capabilities.displayName}`}
               </div>
             </div>
 
@@ -289,13 +303,15 @@ export function AmbientTab() {
                 {estBatteryLeft}
               </div>
               <div className="mt-1 font-mono text-[10px] text-[#52525b] tabular-nums">
-                {isConnected
-                  ? `${batteryPercent}%${
-                      capabilities.supportsDualConnections && dualConnections
-                        ? " · Dual ON"
-                        : ""
-                    } · ${capabilities.batteryHours[ancModeToCapability(ancMode)]}h rated`
-                  : "Reconnect to estimate"}
+                {!isConnected
+                  ? "Reconnect to estimate"
+                  : !batteryKnown
+                    ? "Battery not reported by OS"
+                    : `${batteryPercent}%${
+                        capabilities.supportsDualConnections && dualConnections
+                          ? " · Dual ON"
+                          : ""
+                      } · ${capabilities.batteryHours[ancModeToCapability(ancMode)]}h rated`}
               </div>
             </div>
 
@@ -323,7 +339,7 @@ export function AmbientTab() {
               </div>
               <div className="mt-1 font-mono text-[10px] text-[#52525b]">
                 {capabilities.controlsVerified === false
-                  ? "Unverified · no live write sync"
+                  ? "Unverified TWS reference · no live write sync"
                   : "Direct hardware toggle"}
               </div>
             </div>

@@ -5,6 +5,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { CommandPalette } from "./components/CommandPalette";
 import { ShortcutsModal } from "./components/ShortcutsModal";
 import { AppProvider, useApp } from "./context/AppContext";
+import { getDeviceCapabilities, supportsMutatingControls } from "./lib/deviceCapabilities";
 import { AuthPage } from "./pages/AuthPage";
 import { CoverPage } from "./pages/CoverPage";
 import { HubPage } from "./pages/HubPage";
@@ -26,6 +27,7 @@ function AppShell() {
   const {
     route,
     activeTab,
+    device,
     navigate,
     setActiveTab,
     toggleConnection,
@@ -201,6 +203,9 @@ function AppShell() {
       }
 
       if (meta && event.shiftKey && lower === "a") {
+        if (!supportsMutatingControls(getDeviceCapabilities(device?.model).supportStatus)) {
+          return;
+        }
         event.preventDefault();
         flashKey("⌘⇧A");
         void cycleAncMode();
@@ -208,6 +213,9 @@ function AppShell() {
       }
 
       if (meta && lower === "b") {
+        if (!supportsMutatingControls(getDeviceCapabilities(device?.model).supportStatus)) {
+          return;
+        }
         event.preventDefault();
         flashKey("⌘B");
         void toggleBypassEq();
@@ -235,6 +243,9 @@ function AppShell() {
       }
 
       if (meta && event.key === "0") {
+        if (!supportsMutatingControls(getDeviceCapabilities(device?.model).supportStatus)) {
+          return;
+        }
         event.preventDefault();
         flashKey("⌘0");
         void commitEq([...DEFAULT_EQ]);
@@ -282,6 +293,7 @@ function AppShell() {
     commandPaletteOpen,
     commitEq,
     cycleAncMode,
+    device?.model,
     flashKey,
     navigate,
     quitSiren,

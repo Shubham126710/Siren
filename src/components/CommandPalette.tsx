@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Keycap } from "./MacActionButton";
 import { useApp } from "../context/AppContext";
+import { getDeviceCapabilities, supportsMutatingControls } from "../lib/deviceCapabilities";
 import { DEFAULT_EQ } from "../types/audio";
 
 interface CommandItem {
@@ -15,6 +16,7 @@ export function CommandPalette() {
   const {
     commandPaletteOpen,
     setCommandPaletteOpen,
+    device,
     setActiveTab,
     navigate,
     cycleAncMode,
@@ -35,6 +37,10 @@ export function CommandPalette() {
   const [query, setQuery] = useState("");
   const [cursor, setCursor] = useState(0);
 
+  const canMutate = supportsMutatingControls(
+    getDeviceCapabilities(device?.model).supportStatus,
+  );
+
   const items = useMemo<CommandItem[]>(
     () => [
       { id: "nav-overview", group: "View", label: "Devices", hint: "⌘1", action: () => { navigate("app"); setActiveTab("overview"); } },
@@ -43,18 +49,23 @@ export function CommandPalette() {
       { id: "nav-presets", group: "View", label: "Profiles", hint: "⌘4", action: () => { navigate("app"); setActiveTab("presets"); } },
       { id: "nav-diag", group: "View", label: "Diagnostics", hint: "⌘5", action: () => { navigate("app"); setActiveModal("diagnostics"); } },
       { id: "nav-settings", group: "View", label: "Settings", hint: "⌘,", action: () => { navigate("app"); setActiveTab("settings"); } },
-      { id: "audio-anc", group: "Audio", label: "Cycle ANC / Transparency / Normal", hint: "⌘⇧A", action: () => void cycleAncMode() },
-      { id: "audio-bypass", group: "Audio", label: "Toggle Bypass EQ", hint: "⌘B", action: () => void toggleBypassEq() },
-      { id: "audio-flat", group: "Audio", label: "Reset EQ to Flat", hint: "⌘0", action: () => void commitEq([...DEFAULT_EQ]) },
+      ...(canMutate
+        ? [
+            { id: "audio-anc", group: "Audio", label: "Cycle ANC / Transparency / Normal", hint: "⌘⇧A", action: () => void cycleAncMode() },
+            { id: "audio-bypass", group: "Audio", label: "Toggle Bypass EQ", hint: "⌘B", action: () => void toggleBypassEq() },
+            { id: "audio-flat", group: "Audio", label: "Reset EQ to Flat", hint: "⌘0", action: () => void commitEq([...DEFAULT_EQ]) },
+          ]
+        : []),
       { id: "audio-conn", group: "Audio", label: "Connect / Disconnect Headphone", hint: "⌘N", action: () => void toggleConnection() },
       { id: "dev-q45", group: "Device", label: "Switch to Soundcore Space Q45", action: () => void switchDevice("space-q45") },
       { id: "dev-lib4", group: "Device", label: "Switch to Soundcore Liberty 4 NC", action: () => void switchDevice("liberty-4-nc") },
       { id: "dev-q30", group: "Device", label: "Switch to Soundcore Life Q30", action: () => void switchDevice("life-q30") },
       { id: "dev-q20i", group: "Device", label: "Switch to Soundcore Q20i", action: () => void switchDevice("q20i") },
+      { id: "dev-t310", group: "Device", label: "Switch to realme Buds T310", action: () => void switchDevice("realme-t310") },
       { id: "agent-cycle", group: "Stage", label: "Cycle Acoustic Stage", action: () => cycleStage() },
       { id: "agent-stage", group: "Stage", label: "Toggle Particle Stage", hint: "⌘P", action: () => toggleParticleStage() },
       { id: "agent-pause", group: "Stage", label: "Pause / Resume WebGL", action: () => toggleWebglPaused() },
-      { id: "prof-export", group: "Profiles", label: "Export Soundcore Profile JSON", action: () => exportProfile() },
+      { id: "prof-export", group: "Profiles", label: "Export Profile JSON", action: () => exportProfile() },
       { id: "docs-shortcuts", group: "Docs", label: "Keyboard Shortcuts", hint: "⌘/", action: () => setActiveModal("shortcuts") },
       { id: "docs-diag", group: "Docs", label: "Adapter Diagnostics", action: () => setActiveModal("diagnostics") },
       { id: "docs-codec", group: "Docs", label: "Sample Rate & Codec Info", action: () => setActiveModal("codec") },
@@ -63,6 +74,7 @@ export function CommandPalette() {
       { id: "sys-quit", group: "App", label: "Quit Siren", hint: "⌘Q", action: () => void quitSiren() },
     ],
     [
+      canMutate,
       commitEq,
       cycleAncMode,
       cycleStage,

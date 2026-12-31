@@ -161,7 +161,7 @@ export function AuthPage() {
                 value={
                   authCanMutate
                     ? "AAC"
-                    : device?.isConnected
+                    : device?.isConnected && device.batteryReported !== false
                       ? `${Math.round((device.batteryLeft + device.batteryRight) / 2)}%`
                       : "—"
                 }

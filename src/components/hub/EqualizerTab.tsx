@@ -3,7 +3,7 @@ import { EqCurveSvg } from "../EqCurveSvg";
 import { MacActionButton } from "../MacActionButton";
 import { useApp } from "../../context/AppContext";
 import { getDeviceCapabilities, supportsMutatingControls } from "../../lib/deviceCapabilities";
-import { findMatchingPreset } from "../../lib/presets";
+import { findMatchingPreset, presetsForVendor } from "../../lib/presets";
 import {
   DEFAULT_EQ,
   EQ_FREQUENCIES,
@@ -19,7 +19,7 @@ export function EqualizerTab() {
   const {
     device,
     eqBands,
-    allPresets,
+    customPresets,
     isEqUpdating,
     isEqBypassed,
     setEqDraft,
@@ -31,9 +31,12 @@ export function EqualizerTab() {
 
   const isConnected = device?.isConnected ?? false;
   const caps = getDeviceCapabilities(device?.model);
-  const canWriteEq =
-    isConnected && supportsMutatingControls(caps.supportStatus);
-  const activePreset = findMatchingPreset(eqBands, allPresets);
+  const canMutate = supportsMutatingControls(caps.supportStatus);
+  const canWriteEq = isConnected && canMutate;
+  const isRealme = caps.vendorLabel === "REALME";
+  const displayedPresets = presetsForVendor(caps.vendorLabel, customPresets);
+  const activePreset = canMutate ? findMatchingPreset(eqBands, displayedPresets) : null;
+  const displayedBands = canMutate ? eqBands : [0, 0, 0, 0, 0, 0, 0, 0];
 
   const [isSaving, setIsSaving] = useState(false);
   const [presetName, setPresetName] = useState("");
@@ -55,15 +58,17 @@ export function EqualizerTab() {
         <div>
           <p className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#71717a]">
             Parametric Surface ·{" "}
-            {!supportsMutatingControls(caps.supportStatus)
-              ? "READ-ONLY"
+            {!canMutate
+              ? isRealme
+                ? "REALME LINK REFERENCE · READ-ONLY"
+                : "READ-ONLY"
               : activePreset
                 ? activePreset.label
                 : "Custom"}
             {isEqUpdating ? " · SYNCING" : ""}
           </p>
           <h2 className="mt-1 text-[20px] font-medium tracking-[-0.025em] text-[#f4f4f5]">
-            8-Band Equalizer
+            {isRealme ? "Equalizer (Reference Only)" : "8-Band Equalizer"}
           </h2>
         </div>
 
@@ -89,14 +94,17 @@ export function EqualizerTab() {
             label={savedNotice ? "Saved" : "Save Preset"}
             keycap="⌘S"
             variant="primary"
+            disabled={!canWriteEq}
             className="h-8 px-3 text-[11px]"
-            onClick={() => setIsSaving((open) => !open)}
+            onClick={() => {
+              if (canWriteEq) setIsSaving((open) => !open);
+            }}
           />
         </div>
       </div>
 
       {/* Inline flat save bar */}
-      {isSaving && (
+      {isSaving && canWriteEq && (
         <div className="px-6 py-2.5 border-b border-[#1c1c1f] flex items-center gap-3 bg-[#050506]">
           <input
             type="text"
@@ -127,53 +135,67 @@ export function EqualizerTab() {
       )}
 
       {/* Flat underline preset strip */}
-      {isConnected && !supportsMutatingControls(caps.supportStatus) && (
+      {!canMutate && (
         <div className="px-6 py-2 border-b border-[#1c1c1f] bg-[#050506] font-mono text-[10px] uppercase tracking-[0.08em] text-[#a1a1aa]">
-          Probe only · Hardware EQ writes are disabled for {device?.name ?? caps.displayName}.
+          Local profile only · hardware writes disabled
+          {isRealme
+            ? " — use the realme Link app to change T310 EQ."
+            : ` for ${device?.name ?? caps.displayName}.`}
         </div>
       )}
       <div className="px-6 min-w-0 border-b border-[#1c1c1f] flex items-center gap-1 overflow-x-auto siren-scroll">
-        {allPresets.map((preset) => {
-          const isSelected = activePreset?.id === preset.id;
-          return (
-            <button
-              key={preset.id}
-              type="button"
-              disabled={!canWriteEq || isEqUpdating}
-              onClick={() => void commitEq([...preset.bands], preset.id)}
-              className={`relative h-10 px-3 font-mono text-[10.5px] whitespace-nowrap transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
-                isSelected ? "text-[#f4f4f5]" : "text-[#52525b] hover:text-[#a1a1aa]"
-              }`}
-            >
-              {preset.label}
-              <span
-                aria-hidden="true"
-                className="absolute left-0 right-0 bottom-0 h-px"
-                style={{
-                  backgroundColor: isSelected ? "#f4f4f5" : "transparent",
-                }}
-              />
-            </button>
-          );
-        })}
+        {displayedPresets.length === 0 ? (
+          <div className="h-10 flex items-center font-mono text-[10px] uppercase tracking-[0.08em] text-[#52525b]">
+            No vendor presets registered
+          </div>
+        ) : (
+          displayedPresets.map((preset) => {
+            const isSelected = activePreset?.id === preset.id;
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                disabled={!canWriteEq || isEqUpdating}
+                onClick={() => void commitEq([...preset.bands], preset.id)}
+                className={`relative h-10 px-3 font-mono text-[10.5px] whitespace-nowrap transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                  isSelected ? "text-[#f4f4f5]" : "text-[#52525b] hover:text-[#a1a1aa]"
+                }`}
+              >
+                {preset.label}
+                {!canMutate && (
+                  <span className="ml-1.5 text-[8.5px] uppercase tracking-[0.08em] text-[#3f3f46]">
+                    REF
+                  </span>
+                )}
+                <span
+                  aria-hidden="true"
+                  className="absolute left-0 right-0 bottom-0 h-px"
+                  style={{
+                    backgroundColor: isSelected ? "#f4f4f5" : "transparent",
+                  }}
+                />
+              </button>
+            );
+          })
+        )}
       </div>
 
       {/* Main hairline-ruled spline canvas */}
       <div
         className={`flex-1 min-h-[290px] px-6 py-6 flex flex-col justify-between transition-opacity ${
-          isConnected ? "opacity-100" : "opacity-40"
+          isConnected && canMutate ? "opacity-100" : "opacity-40"
         }`}
       >
         {/* Top dB values */}
         <div className="grid grid-cols-8 pl-8 mb-3">
-          {eqBands.map((value, idx) => (
+          {displayedBands.map((value, idx) => (
             <div
               key={idx}
               className={`text-center font-mono text-[11px] tabular-nums ${
-                value === 0 ? "text-[#52525b]" : "text-[#f4f4f5]"
+                !canMutate || value === 0 ? "text-[#52525b]" : "text-[#f4f4f5]"
               }`}
             >
-              {formatDb(value)}
+              {canMutate ? formatDb(value) : "—"}
             </div>
           ))}
         </div>
@@ -210,14 +232,14 @@ export function EqualizerTab() {
 
             <div className="pointer-events-none absolute inset-0">
               <EqCurveSvg
-                bands={eqBands}
+                bands={displayedBands}
                 width={800}
                 height={240}
                 paddingX={50}
                 paddingY={16}
                 showNodes={false}
                 strokeWidth={1.6}
-                muted={!isConnected}
+                muted={!isConnected || !canMutate}
               />
             </div>
 
@@ -226,7 +248,7 @@ export function EqualizerTab() {
                 <HairlineSliderColumn
                   key={freq}
                   frequency={freq}
-                  value={eqBands[index] ?? 0}
+                  value={displayedBands[index] ?? 0}
                   disabled={!canWriteEq}
                   onChange={(val) => {
                     const next = [...eqBands];

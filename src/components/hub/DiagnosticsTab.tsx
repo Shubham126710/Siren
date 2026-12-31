@@ -24,7 +24,7 @@ export function DiagnosticsTab() {
   const caps = getDeviceCapabilities(device?.model);
   const canMutate = supportsMutatingControls(caps.supportStatus);
   const channelMatch = telemetryCodec.match(/ch\.(\d+)/i);
-  const isReadOnlyProbe = telemetryCodec.toLowerCase().includes("read-only probe");
+  const isReadOnlyProbe = telemetryCodec.toLowerCase().includes("probe");
   const adapterLabel = isTauri
     ? isReadOnlyProbe
       ? "macOS pmset · Read-only probe"

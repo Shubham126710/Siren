@@ -130,6 +130,7 @@ impl WindowsSoundcoreTransport {
             link: None,
             telemetry: HeadsetTelemetry {
                 battery: 0,
+                battery_reported: false,
                 charging: false,
                 anc_mode: "normal".to_string(),
                 eq_bands: [0; EQ_BAND_COUNT],

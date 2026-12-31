@@ -123,6 +123,50 @@ export const ONBOARDING_PROFILES: readonly {
   },
 ] as const;
 
+export const REALME_REFERENCE_PRESETS: readonly EqPreset[] = [
+  {
+    id: "realme-original-sound",
+    label: "Original Sound",
+    description: "realme Link reference preset — read-only, not live-synced.",
+    bands: [0, 0, 0, 0, 0, 0, 0, 0],
+  },
+  {
+    id: "realme-clear-vocals",
+    label: "Clear Vocals",
+    description: "realme Link reference preset — read-only, not live-synced.",
+    bands: [-1, 0, 1, 3, 3, 2, 0, 0],
+  },
+  {
+    id: "realme-deep-bass",
+    label: "Deep Bass",
+    description: "realme Link reference preset — read-only, not live-synced.",
+    bands: [5, 4, 2, 0, 0, 0, 0, 0],
+  },
+  {
+    id: "realme-serenade",
+    label: "Serenade",
+    description: "realme Link reference preset — read-only, not live-synced.",
+    bands: [-1, -1, 0, 2, 3, 2, 1, 0],
+  },
+] as const;
+
+/**
+ * Scope displayed presets to the active vendor so Soundcore preset names
+ * never leak onto non-Soundcore hardware (e.g. `realme Buds T310`).
+ */
+export function presetsForVendor(
+  vendorLabel: string,
+  customPresets: readonly EqPreset[],
+): readonly EqPreset[] {
+  if (vendorLabel === "REALME") {
+    return REALME_REFERENCE_PRESETS;
+  }
+  if (vendorLabel === "SOUNDCORE") {
+    return [...BUILTIN_PRESETS, ...customPresets];
+  }
+  return customPresets;
+}
+
 export function findMatchingPreset(
   bands: readonly number[],
   presets: readonly EqPreset[],

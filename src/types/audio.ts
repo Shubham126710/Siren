@@ -22,6 +22,7 @@ export interface DeviceInfo {
   batteryLeft: number;
   batteryRight: number;
   batteryCase: number | null;
+  batteryReported?: boolean;
   isConnected: boolean;
   firmware: string;
 }

@@ -111,7 +111,7 @@ export function DevicesTab() {
       : activeMeta?.formFactor ?? "Over-Ear";
 
   const liveBattery =
-    device && isConnected
+    device && isConnected && device.batteryReported !== false
       ? Math.round((device.batteryLeft + device.batteryRight) / 2)
       : null;
   const liveFirmware =
