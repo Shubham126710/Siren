@@ -177,10 +177,12 @@ impl WindowsSoundcoreTransport {
         link.writer
             .WriteBytes(data)
             .map_err(|err| format!("RFCOMM write buffer failed: {err}"))?;
-        let store_op = link
+        let store_op: IAsyncOperation<u32> = link
             .writer
             .StoreAsync()
-            .map_err(|err| format!("RFCOMM StoreAsync failed: {err}"))?;
+            .map_err(|err| format!("RFCOMM StoreAsync failed: {err}"))?
+            .cast()
+            .map_err(|err| format!("RFCOMM StoreAsync cast failed: {err}"))?;
         let _ = wait_with_timeout(&store_op, Duration::from_millis(2000))?
             .ok_or_else(|| "RFCOMM write timed out".to_string())?;
         Ok(())
@@ -191,10 +193,12 @@ impl WindowsSoundcoreTransport {
             .link
             .as_ref()
             .ok_or_else(|| "No active Windows RFCOMM socket".to_string())?;
-        let load_op = link
+        let load_op: IAsyncOperation<u32> = link
             .reader
             .LoadAsync(max_len)
-            .map_err(|err| format!("RFCOMM LoadAsync failed: {err}"))?;
+            .map_err(|err| format!("RFCOMM LoadAsync failed: {err}"))?
+            .cast()
+            .map_err(|err| format!("RFCOMM LoadAsync cast failed: {err}"))?;
         let Some(read_count) =
             wait_with_timeout(&load_op, Duration::from_millis(timeout_ms.max(10) as u64))?
         else {
