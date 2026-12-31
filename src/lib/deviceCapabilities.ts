@@ -21,15 +21,35 @@ export interface DeviceBatteryHours {
   transparency: number;
 }
 
+export type SupportStatus = "verified" | "experimental" | "probe_only" | "fallback";
+
 export interface DeviceCapabilities {
   modelId: string;
   displayName: string;
+  supportStatus: SupportStatus;
   ancModes: CapabilityAncMode[];
   supportsAncStrength: boolean;
   supportsWindNoiseReduction: boolean;
   supportsDualConnections: boolean;
   batteryHours: DeviceBatteryHours;
   controls: HardwareControlShortcut[];
+}
+
+export function formatSupportBadge(status: SupportStatus): string {
+  switch (status) {
+    case "verified":
+      return "VERIFIED";
+    case "experimental":
+      return "EXPERIMENTAL";
+    case "probe_only":
+      return "PROBE ONLY";
+    case "fallback":
+      return "READ-ONLY";
+  }
+}
+
+export function supportsMutatingControls(status: SupportStatus): boolean {
+  return status === "verified" || status === "experimental";
 }
 
 /**
@@ -41,6 +61,7 @@ export const DEVICE_CAPABILITIES: Readonly<Record<string, DeviceCapabilities>> =
   A3004: {
     modelId: "A3004",
     displayName: "soundcore Q20i",
+    supportStatus: "verified",
     ancModes: ["anc", "transparency", "normal"],
     supportsAncStrength: false,
     supportsWindNoiseReduction: false,
@@ -74,6 +95,7 @@ export const DEVICE_CAPABILITIES: Readonly<Record<string, DeviceCapabilities>> =
   A3040: {
     modelId: "A3040",
     displayName: "Soundcore Space Q45",
+    supportStatus: "experimental",
     ancModes: ["anc", "transparency", "normal"],
     supportsAncStrength: true,
     supportsWindNoiseReduction: true,
@@ -113,6 +135,7 @@ export const DEVICE_CAPABILITIES: Readonly<Record<string, DeviceCapabilities>> =
   A3028: {
     modelId: "A3028",
     displayName: "Soundcore Life Q30",
+    supportStatus: "experimental",
     ancModes: ["anc", "transparency", "normal"],
     supportsAncStrength: true,
     supportsWindNoiseReduction: false,
@@ -136,6 +159,7 @@ export const DEVICE_CAPABILITIES: Readonly<Record<string, DeviceCapabilities>> =
   A3947: {
     modelId: "A3947",
     displayName: "Soundcore Liberty 4 NC",
+    supportStatus: "experimental",
     ancModes: ["anc", "transparency", "normal"],
     supportsAncStrength: true,
     supportsWindNoiseReduction: true,
@@ -146,6 +170,7 @@ export const DEVICE_CAPABILITIES: Readonly<Record<string, DeviceCapabilities>> =
   T310: {
     modelId: "T310",
     displayName: "realme Buds T310",
+    supportStatus: "probe_only",
     ancModes: ["normal"],
     supportsAncStrength: false,
     supportsWindNoiseReduction: false,
@@ -159,6 +184,7 @@ export const DEVICE_CAPABILITIES: Readonly<Record<string, DeviceCapabilities>> =
 const FALLBACK_CAPABILITIES: DeviceCapabilities = {
   modelId: "UNKNOWN",
   displayName: "Bluetooth Headset",
+  supportStatus: "fallback",
   ancModes: ["normal"],
   supportsAncStrength: false,
   supportsWindNoiseReduction: false,

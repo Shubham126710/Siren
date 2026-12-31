@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { EqCurveSvg } from "../EqCurveSvg";
 import { useApp } from "../../context/AppContext";
+import { getDeviceCapabilities, supportsMutatingControls } from "../../lib/deviceCapabilities";
 import { findMatchingPreset } from "../../lib/presets";
 
 export function PresetsTab() {
@@ -16,6 +17,8 @@ export function PresetsTab() {
   } = useApp();
 
   const isConnected = device?.isConnected ?? false;
+  const canWriteEq =
+    isConnected && supportsMutatingControls(getDeviceCapabilities(device?.model).supportStatus);
   const activePreset = findMatchingPreset(eqBands, allPresets);
 
   const [showCreator, setShowCreator] = useState(false);
@@ -159,7 +162,7 @@ export function PresetsTab() {
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  disabled={!isConnected || isEqUpdating || isActive}
+                  disabled={!canWriteEq || isEqUpdating || isActive}
                   onClick={() => void commitEq([...preset.bands], preset.id)}
                   className={`flex-1 h-7 border font-mono text-[10px] uppercase tracking-[0.08em] transition-colors cursor-pointer disabled:cursor-not-allowed ${
                     isActive

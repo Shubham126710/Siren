@@ -1,7 +1,11 @@
 import { MacActionButton } from "../MacActionButton";
 import { useApp } from "../../context/AppContext";
 import { formatListeningEstimate } from "../../lib/battery";
-import { ancModeToCapability, getDeviceCapabilities } from "../../lib/deviceCapabilities";
+import {
+  ancModeToCapability,
+  getDeviceCapabilities,
+  supportsMutatingControls,
+} from "../../lib/deviceCapabilities";
 import type { AncMode } from "../../types/audio";
 
 const MODES: readonly {
@@ -63,6 +67,7 @@ export function AmbientTab() {
 
   const isConnected = device?.isConnected ?? false;
   const capabilities = getDeviceCapabilities(device?.model);
+  const canControl = isConnected && supportsMutatingControls(capabilities.supportStatus);
   const visibleModes = MODES.filter((m) =>
     capabilities.ancModes.includes(ancModeToCapability(m.id)),
   );
@@ -102,7 +107,7 @@ export function AmbientTab() {
           label="Cycle Mode"
           keycap="⌘⇧A"
           keyActive={pressedKey === "⌘⇧A"}
-          disabled={!isConnected || isAncUpdating}
+          disabled={!canControl || isAncUpdating}
           className="h-8 px-3 text-[11px]"
           onClick={() => void cycleAncMode()}
         />
@@ -126,7 +131,7 @@ export function AmbientTab() {
             <button
               key={id}
               type="button"
-              disabled={!isConnected || isAncUpdating}
+              disabled={!canControl || isAncUpdating}
               onClick={() => {
                 if (!active) void changeAncMode(id);
               }}

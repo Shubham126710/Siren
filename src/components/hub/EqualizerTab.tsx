@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { EqCurveSvg } from "../EqCurveSvg";
 import { MacActionButton } from "../MacActionButton";
 import { useApp } from "../../context/AppContext";
+import { getDeviceCapabilities, supportsMutatingControls } from "../../lib/deviceCapabilities";
 import { findMatchingPreset } from "../../lib/presets";
 import {
   DEFAULT_EQ,
@@ -29,6 +30,8 @@ export function EqualizerTab() {
   } = useApp();
 
   const isConnected = device?.isConnected ?? false;
+  const canWriteEq =
+    isConnected && supportsMutatingControls(getDeviceCapabilities(device?.model).supportStatus);
   const activePreset = findMatchingPreset(eqBands, allPresets);
 
   const [isSaving, setIsSaving] = useState(false);
@@ -64,7 +67,7 @@ export function EqualizerTab() {
             keycap="⌘B"
             variant={isEqBypassed ? "primary" : "ghost"}
             keyActive={pressedKey === "⌘B"}
-            disabled={!isConnected}
+            disabled={!canWriteEq}
             className="h-8 px-3 text-[11px]"
             onClick={() => void toggleBypassEq()}
           />
@@ -72,7 +75,7 @@ export function EqualizerTab() {
             label="Flatten"
             keycap="⌘0"
             keyActive={pressedKey === "⌘0"}
-            disabled={!isConnected}
+            disabled={!canWriteEq}
             className="h-8 px-3 text-[11px]"
             onClick={() => void commitEq([...DEFAULT_EQ], "flat")}
           />
@@ -125,7 +128,7 @@ export function EqualizerTab() {
             <button
               key={preset.id}
               type="button"
-              disabled={!isConnected || isEqUpdating}
+              disabled={!canWriteEq || isEqUpdating}
               onClick={() => void commitEq([...preset.bands], preset.id)}
               className={`relative h-10 px-3 font-mono text-[10.5px] whitespace-nowrap transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
                 isSelected ? "text-[#f4f4f5]" : "text-[#52525b] hover:text-[#a1a1aa]"
@@ -213,7 +216,7 @@ export function EqualizerTab() {
                   key={freq}
                   frequency={freq}
                   value={eqBands[index] ?? 0}
-                  disabled={!isConnected}
+                  disabled={!canWriteEq}
                   onChange={(val) => {
                     const next = [...eqBands];
                     next[index] = val;

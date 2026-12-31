@@ -37,11 +37,14 @@ Siren is a monochrome, matte-black (`#000000`) **cross-platform** desktop acoust
 
 <h2 id="hardware">Supported Hardware & Drivers</h2>
 
-| Device / Category | Driver | macOS Status | Windows Status |
+| Device / Category | Driver | Support Status | macOS / Windows |
 | --- | --- | --- | --- |
-| **soundcore Q20i (`A3004`)** | `soundcore` (`0cf12d31-…`) | **Live** (`IOBluetooth` RFCOMM `ch.10`, `pmset` battery, FW, ANC/Normal/Transparency, `0x02 0x81` EQ, `0x0b 0x01`/`0x0b 0x84` Dual Connections) | **CI-built** (WinRT RFCOMM; live hardware verification pending) |
-| **realme Buds T310** | `realme` stub (`98:47:44`) | **In Progress** (registry detection + `realme-t310.png` + read-only SDP/BLE probe) | **In Progress** (registry detection; read-only stub) |
-| **Generic Bluetooth Headsets** | `generic_bt` | **Read-Only Fallback** (OS telemetry / battery where exposed; refuses mutating writes) | **Read-Only Fallback** (OS telemetry only; refuses mutating writes) |
+| **soundcore Q20i (`A3004`)** | `soundcore` (`0cf12d31-…`) | `VERIFIED` | **macOS:** Live `IOBluetooth` RFCOMM `ch.10` (`pmset` battery, FW, ANC/Normal/Transparency, `0x02 0x81` EQ, `0x0b 0x01`/`0x0b 0x84` Dual Connections) · **Windows:** WinRT RFCOMM CI-built, hardware verification pending |
+| **Soundcore Space Q45 (`A3040`)** | `soundcore` | `EXPERIMENTAL` | Unverified on live hardware |
+| **Soundcore Life Q30 (`A3028`)** | `soundcore` | `EXPERIMENTAL` | Unverified on live hardware |
+| **Soundcore Liberty 4 NC (`A3947`)** | `soundcore` | `EXPERIMENTAL` | Unverified on live hardware |
+| **realme Buds T310** | `realme` stub (`98:47:44`) | `PROBE ONLY` | Registry + `realme-t310.png` + read-only SDP/BLE probe (mutating writes disabled) |
+| **Generic Bluetooth Headsets** | `generic_bt` | `READ-ONLY` | OS telemetry / battery where exposed; refuses mutating writes |
 
 <p align="center">
   <img src="./.github/assets/cover.png" alt="Siren Cover Stage" width="100%" />

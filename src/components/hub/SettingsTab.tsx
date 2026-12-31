@@ -1,6 +1,7 @@
 import { SirenLogo } from "../SirenLogo";
 import { useApp } from "../../context/AppContext";
 import { isTauriRuntime } from "../../lib/audioBridge";
+import { formatSupportBadge, getDeviceCapabilities } from "../../lib/deviceCapabilities";
 import { MOCK_DEVICES } from "../../lib/presets";
 import { APP_VERSION } from "../../lib/version";
 
@@ -83,6 +84,7 @@ export function SettingsTab() {
                 ? `${meta.model} · FW ${device.firmware} · ${meta.formFactor}`
                 : `${meta.model} · ${isConnected && isLiveDevice ? "Connected" : "Not paired"} · ${meta.formFactor}`
               : `${meta.model} · FW ${meta.firmware} · ${meta.formFactor}`;
+            const caps = getDeviceCapabilities(meta.model);
             return (
               <button
                 key={meta.id}
@@ -93,16 +95,21 @@ export function SettingsTab() {
                   active ? "bg-[#0a0a0c]" : "bg-black hover:bg-[#050506]"
                 }`}
               >
-                <div className="flex items-center justify-between mb-1">
-                  <span className="text-[12.5px] font-medium text-[#f4f4f5]">
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <span className="text-[12.5px] font-medium text-[#f4f4f5] truncate">
                     {meta.name.replace("Soundcore ", "")}
                   </span>
-                  <span
-                    className="w-1.5 h-1.5"
-                    style={{
-                      backgroundColor: active ? "#f4f4f5" : "#27272a",
-                    }}
-                  />
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="px-1.5 py-0.5 border border-[#27272a] bg-[#070708] font-mono text-[8.5px] uppercase tracking-[0.1em] text-[#a1a1aa]">
+                      {formatSupportBadge(caps.supportStatus)}
+                    </span>
+                    <span
+                      className="w-1.5 h-1.5"
+                      style={{
+                        backgroundColor: active ? "#f4f4f5" : "#27272a",
+                      }}
+                    />
+                  </div>
                 </div>
                 <div className="font-mono text-[10px] text-[#52525b] tabular-nums">
                   {metaLine}

@@ -7,6 +7,7 @@ import {
   type PairedAudioDevice,
 } from "../../lib/audioBridge";
 import {
+  formatSupportBadge,
   getDeviceCapabilities,
   type HardwareControlCategory,
 } from "../../lib/deviceCapabilities";
@@ -187,7 +188,9 @@ export function DevicesTab() {
           </div>
 
           <div className="h-8 px-3 border border-[#1c1c1f] bg-[#070708] flex items-center justify-between font-mono text-[9.5px] uppercase tracking-[0.1em]">
-            <span className="text-[#f4f4f5]">Active Instrument</span>
+            <span className="text-[#f4f4f5]">
+              {formatSupportBadge(capabilities.supportStatus)}
+            </span>
             <span className="text-[#52525b] tabular-nums">
               {isConnected ? "LIVE" : "STANDBY"}
             </span>
