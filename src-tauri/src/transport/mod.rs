@@ -8,8 +8,8 @@ pub mod realme;
 pub mod registry;
 
 pub use realme::{
-    detect_host_dsp_status, HostDspStatus, Opov1ProbeReport, PairedHostEntry,
-    PassiveTraceSnapshot, TouchBindingEntry,
+    detect_host_dsp_status, diagnose_rfcomm_contention, HostDspStatus, Opov1ProbeReport,
+    PairedHostEntry, PassiveTraceSnapshot, RfcommContentionReport, TouchBindingEntry,
 };
 pub use registry::{all_driver_descriptors, detect_vendor, VendorDriverDescriptor, VendorKind};
 
@@ -167,6 +167,9 @@ pub trait HeadsetTransport: Send {
     fn set_dual_connections(&mut self, enabled: bool) -> Result<(), String>;
     fn refresh_multipoint(&mut self) -> Result<SecondaryDeviceStatus, String>;
     fn ensure_live_session(&mut self) {}
+    fn force_resdp_reopen(&mut self) -> Result<HeadsetTelemetry, String> {
+        Err("Force Re-SDP reopen is only available for realme OPOv1 devices".to_string())
+    }
     fn get_passive_trace_status(&mut self) -> PassiveTraceSnapshot {
         PassiveTraceSnapshot::default()
     }
@@ -357,6 +360,13 @@ impl HeadsetTransport for MultiVendorTransport {
     fn ensure_live_session(&mut self) {
         if self.active_vendor == VendorKind::Realme {
             self.realme.ensure_opov1_live();
+        }
+    }
+
+    fn force_resdp_reopen(&mut self) -> Result<HeadsetTelemetry, String> {
+        match self.active_vendor {
+            VendorKind::Realme => self.realme.force_resdp_reopen(),
+            _ => Err("Force Re-SDP reopen is only available for realme OPOv1 devices".to_string()),
         }
     }
 
@@ -940,6 +950,16 @@ mod macos_ffi {
             err_len: usize,
         ) -> i32;
 
+        fn siren_bt_reopen_rfcomm_with_sdp(
+            address: *const c_char,
+            uuid_hex_no_dash: *const c_char,
+            fallback_channel: u8,
+            timeout_ms: i32,
+            opened_channel: *mut u8,
+            err_buf: *mut c_char,
+            err_len: usize,
+        ) -> i32;
+
         fn siren_bt_open_rfcomm(
             address: *const c_char,
             preferred_channel: u8,
@@ -1047,6 +1067,35 @@ mod macos_ffi {
             return Err(read_c_err(&err));
         }
         Ok(())
+    }
+
+    pub fn reopen_rfcomm_with_sdp(
+        address: &str,
+        uuid_hex_no_dash: &str,
+        fallback_channel: u8,
+        timeout_ms: i32,
+    ) -> Result<u8, String> {
+        let c_addr =
+            CString::new(address).map_err(|_| "Bluetooth address contains null byte".to_string())?;
+        let c_uuid = CString::new(uuid_hex_no_dash)
+            .map_err(|_| "UUID contains null byte".to_string())?;
+        let mut opened: u8 = fallback_channel;
+        let mut err = vec![0u8; 512];
+        let rc = unsafe {
+            siren_bt_reopen_rfcomm_with_sdp(
+                c_addr.as_ptr(),
+                c_uuid.as_ptr(),
+                fallback_channel,
+                timeout_ms,
+                &mut opened,
+                err.as_mut_ptr() as *mut c_char,
+                err.len(),
+            )
+        };
+        if rc != 0 {
+            return Err(read_c_err(&err));
+        }
+        Ok(opened)
     }
 
     pub fn open_rfcomm(

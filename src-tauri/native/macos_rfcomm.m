@@ -2,6 +2,7 @@
 #import <IOBluetooth/IOBluetooth.h>
 #import <CoreBluetooth/CoreBluetooth.h>
 #import <pthread.h>
+#import <stdatomic.h>
 #import <stdint.h>
 #import <stdio.h>
 #import <stdlib.h>
@@ -158,7 +159,11 @@ static NSString *io_return_label(IOReturn err) {
         case (unsigned)kIOReturnNotOpen: return @"kIOReturnNotOpen";
         case (unsigned)kIOReturnNotReadable: return @"kIOReturnNotReadable";
         case (unsigned)kIOReturnNotWritable: return @"kIOReturnNotWritable";
-        case (unsigned)kIOReturnBusy: return @"kIOReturnBusy";
+        case (unsigned)kIOReturnUnsupported: return @"kIOReturnUnsupported";
+        case (unsigned)kIOReturnBadArgument: return @"kIOReturnBadArgument";
+        case (unsigned)kIOReturnExclusiveAccess: return @"kIOReturnExclusiveAccess";
+        case (unsigned)kIOReturnNotPermitted: return @"kIOReturnNotPermitted";
+        case (unsigned)kIOReturnBusy: return @"kIOReturnBusy · open already in flight";
         case (unsigned)kIOReturnTimeout: return @"kIOReturnTimeout";
         case (unsigned)kIOReturnNotResponding: return @"kIOReturnNotResponding";
         case (unsigned)kIOReturnOffline: return @"kIOReturnOffline";
@@ -167,6 +172,7 @@ static NSString *io_return_label(IOReturn err) {
 }
 
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
+static atomic_int g_open_in_flight = 0;
 static IOBluetoothDevice *g_device = nil;
 static IOBluetoothRFCOMMChannel *g_channel = nil;
 static SirenRfcommDelegate *g_delegate = nil;
@@ -421,6 +427,17 @@ int32_t siren_bt_open_rfcomm_exact(
         return -1;
     }
 
+    int expected = 0;
+    if (!atomic_compare_exchange_strong(&g_open_in_flight, &expected, 1)) {
+        write_err(
+            err_buf,
+            err_len,
+            [NSString stringWithFormat:@"RFCOMM open skipped on ch.%u (IOReturn 0x%08x · %@)",
+                (unsigned)channel_id, (unsigned)kIOReturnBusy, io_return_label(kIOReturnBusy)]
+        );
+        return -1;
+    }
+
     int32_t eff_timeout_ms = (timeout_ms > 0 && timeout_ms <= 8000) ? timeout_ms : 2500;
     NSString *addrStr = [NSString stringWithUTF8String:address];
     SirenRfcommDelegate *delegate = [[SirenRfcommDelegate alloc] init];
@@ -460,6 +477,7 @@ int32_t siren_bt_open_rfcomm_exact(
     });
 
     if (kickErr) {
+        atomic_store(&g_open_in_flight, 0);
         write_err(err_buf, err_len, kickErr);
         return -1;
     }
@@ -505,6 +523,7 @@ int32_t siren_bt_open_rfcomm_exact(
             }
         });
         IOReturn errCode = completed ? finalStatus : kIOReturnTimeout;
+        atomic_store(&g_open_in_flight, 0);
         write_err(
             err_buf,
             err_len,
@@ -519,7 +538,76 @@ int32_t siren_bt_open_rfcomm_exact(
     g_channel = channel;
     g_delegate = delegate;
     pthread_mutex_unlock(&g_lock);
+    atomic_store(&g_open_in_flight, 0);
     return 0;
+}
+
+// Explicit user-triggered recovery: refreshes SDP records to detect any changed RFCOMM
+// channel ID for the given UUID128 (e.g., `0000079a-d102-11e1-9b23-00025b00a5a5`),
+// then opens it via the single-flight async path.
+int32_t siren_bt_reopen_rfcomm_with_sdp(
+    const char *address,
+    const char *uuid_hex_no_dash,
+    uint8_t fallback_channel,
+    int32_t timeout_ms,
+    uint8_t *opened_channel,
+    char *err_buf,
+    size_t err_len
+) {
+    if (opened_channel) *opened_channel = fallback_channel;
+    if (!address || address[0] == '\0') {
+        write_err(err_buf, err_len, @"Bluetooth address is empty");
+        return -1;
+    }
+    NSString *addrStr = [NSString stringWithUTF8String:address];
+    NSString *targetUuid = uuid_hex_no_dash ? [[NSString stringWithUTF8String:uuid_hex_no_dash] lowercaseString] : @"";
+    __block uint8_t resolvedChannel = fallback_channel;
+    __block IOReturn sdpStatus = kIOReturnSuccess;
+    __block BOOL foundDevice = NO;
+
+    run_on_main(^{
+        @autoreleasepool {
+            pthread_mutex_lock(&g_lock);
+            close_locked();
+            pthread_mutex_unlock(&g_lock);
+
+            IOBluetoothDevice *dev = [IOBluetoothDevice deviceWithAddressString:addrStr];
+            if (!dev) return;
+            foundDevice = YES;
+            if (![dev isConnected]) {
+                sdpStatus = kIOReturnOffline;
+                return;
+            }
+            sdpStatus = [dev performSDPQuery:nil];
+            if (sdpStatus == kIOReturnSuccess && targetUuid.length > 0 && dev.services) {
+                for (IOBluetoothSDPServiceRecord *rec in dev.services) {
+                    BluetoothRFCOMMChannelID ch = 0;
+                    if ([rec getRFCOMMChannelID:&ch] != kIOReturnSuccess || ch == 0) continue;
+                    for (IOBluetoothSDPUUID *u in service_uuids(rec)) {
+                        if ([[uuid_hex(u) lowercaseString] isEqualToString:targetUuid]) {
+                            resolvedChannel = ch;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+    });
+
+    if (!foundDevice) {
+        write_err(err_buf, err_len, [NSString stringWithFormat:@"Device not found for address %@", addrStr]);
+        return -1;
+    }
+    if (sdpStatus == kIOReturnOffline) {
+        write_err(err_buf, err_len, [NSString stringWithFormat:@"Device %@ is offline (IOReturn 0x%08x · %@)", addrStr, (unsigned)sdpStatus, io_return_label(sdpStatus)]);
+        return -1;
+    }
+    if (opened_channel) *opened_channel = resolvedChannel;
+    if (bt_debug_on()) {
+        fprintf(stderr, "[siren-opov1] Force Re-SDP on %s -> sdpStatus=0x%08x resolved ch=%u\n",
+            addrStr.UTF8String, (unsigned)sdpStatus, (unsigned)resolvedChannel);
+    }
+    return siren_bt_open_rfcomm_exact(address, resolvedChannel, timeout_ms, err_buf, err_len);
 }
 
 int32_t siren_bt_open_rfcomm(

@@ -73,6 +73,15 @@ export interface Opov1ProbeReport {
   trace: PassiveTraceSnapshot;
 }
 
+export interface RfcommContentionReport {
+  checkedAtMs: number;
+  targetAddress?: string | null;
+  lingeringProcesses: string[];
+  bluetoothLinkSummary: string;
+  lastError?: string | null;
+  recoveryHint: string;
+}
+
 export interface HeadsetTelemetry {
   battery: number;
   batteryReported?: boolean;
@@ -342,6 +351,31 @@ export async function probeRealmeCh6(): Promise<Opov1ProbeReport> {
     return invoke<Opov1ProbeReport>("probe_realme_ch6");
   }
   throw new Error("ch.6 OPOv1 probe is only available in the macOS desktop app");
+}
+
+export async function forceRealmeResdpReopen(): Promise<HeadsetTelemetry> {
+  if (isTauriRuntime()) {
+    return invoke<HeadsetTelemetry>("force_realme_resdp_reopen");
+  }
+  throw new Error("Force Re-SDP reopen is only available in the macOS desktop app");
+}
+
+export async function checkRfcommContention(
+  address?: string | null,
+): Promise<RfcommContentionReport> {
+  if (isTauriRuntime()) {
+    return invoke<RfcommContentionReport>("check_rfcomm_contention", {
+      address: address ?? null,
+    });
+  }
+  return {
+    checkedAtMs: Date.now(),
+    targetAddress: address ?? null,
+    lingeringProcesses: [],
+    bluetoothLinkSummary: "Browser Preview",
+    lastError: null,
+    recoveryHint: "Contention checks run inside the macOS desktop app.",
+  };
 }
 
 export async function queryRealmeTouchBindings(): Promise<TouchBindingEntry[]> {

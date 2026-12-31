@@ -14,6 +14,7 @@ import {
   addressForProfile,
   connectHeadset,
   disconnectHeadset,
+  forceRealmeResdpReopen,
   getHeadsetTelemetry,
   getHostDspStatus,
   getPassiveTraceStatus,
@@ -175,6 +176,8 @@ interface AppContextValue {
   activeEqPresetId: number | null;
   telemetryStale: boolean;
   lastOpov1Error: string | null;
+  forceReopenCh6: () => Promise<void>;
+  isReopeningCh6: boolean;
   selectedDspPresetId: string;
   setSelectedDspPresetId: (id: string) => void;
   passiveTrace: PassiveTraceSnapshot | null;
@@ -409,6 +412,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [activeEqPresetId, setActiveEqPresetId] = useState<number | null>(null);
   const [telemetryStale, setTelemetryStale] = useState(false);
   const [lastOpov1Error, setLastOpov1Error] = useState<string | null>(null);
+  const [isReopeningCh6, setIsReopeningCh6] = useState(false);
+  const ch6ReopenInFlightRef = useRef(false);
   const [selectedDspPresetId, setSelectedDspPresetId] = useState<string>(
     "realme-original-sound",
   );
@@ -980,6 +985,44 @@ export function AppProvider({ children }: { children: ReactNode }) {
       // Non-fatal diagnostic poll
     }
   }, []);
+
+  const forceReopenCh6 = useCallback(async () => {
+    if (!isTauriRuntime() || ch6ReopenInFlightRef.current) return;
+    ch6ReopenInFlightRef.current = true;
+    setIsReopeningCh6(true);
+    const t0 = performance.now();
+    try {
+      const telemetry = await forceRealmeResdpReopen();
+      setDevice(telemetryToDeviceInfo(telemetry));
+      setTelemetryCodec(telemetry.codec);
+      setCharging(telemetry.charging);
+      setTelemetryStale(telemetry.telemetryStale === true);
+      setLastOpov1Error(telemetry.lastOpov1Error ?? null);
+      if (typeof telemetry.activeEqPresetId === "number") {
+        setActiveEqPresetId(telemetry.activeEqPresetId);
+      }
+      if (Array.isArray(telemetry.pairedHosts) && telemetry.pairedHosts.length > 0) {
+        setPairedHosts(telemetry.pairedHosts);
+      }
+      if (Array.isArray(telemetry.touchBindings) && telemetry.touchBindings.length > 0) {
+        setTouchBindings(telemetry.touchBindings);
+      }
+      pushTrace(
+        "force_resdp_reopen",
+        `${telemetry.codec} · FW ${telemetry.firmware}`,
+        performance.now() - t0,
+        "ok",
+      );
+    } catch (err) {
+      const message = formatError(err);
+      setLastOpov1Error(message);
+      pushTrace("force_resdp_reopen", message, performance.now() - t0, "error");
+    } finally {
+      ch6ReopenInFlightRef.current = false;
+      setIsReopeningCh6(false);
+      void refreshPassiveTrace();
+    }
+  }, [pushTrace, refreshPassiveTrace]);
 
   const togglePassiveTrace = useCallback(
     async (explicit?: boolean) => {
@@ -1574,6 +1617,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     activeEqPresetId,
     telemetryStale,
     lastOpov1Error,
+    forceReopenCh6,
+    isReopeningCh6,
     selectedDspPresetId,
     setSelectedDspPresetId,
     passiveTrace,

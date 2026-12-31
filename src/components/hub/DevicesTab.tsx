@@ -53,6 +53,8 @@ export function DevicesTab() {
     telemetryCodec,
     telemetryStale,
     lastOpov1Error,
+    forceReopenCh6,
+    isReopeningCh6,
     primaryHost,
     selectedDeviceId,
     dualConnections,
@@ -68,7 +70,6 @@ export function DevicesTab() {
     isConnUpdating,
     switchDevice,
     toggleConnection,
-    syncAll,
     refreshPassiveTrace,
   } = useApp();
 
@@ -421,13 +422,12 @@ export function DevicesTab() {
                       </span>
                       <button
                         type="button"
-                        onClick={() => {
-                          void syncAll();
-                          void refreshPassiveTrace();
-                        }}
-                        className="h-5 px-2 border border-[#3f2a0f] hover:border-[#fbbf24] text-[9px] uppercase tracking-[0.06em] cursor-pointer shrink-0"
+                        disabled={isReopeningCh6}
+                        title={ch6ErrorText ?? "Force Re-SDP and reopen OPOv1 ch.6"}
+                        onClick={() => void forceReopenCh6()}
+                        className="h-5 px-2 border border-[#3f2a0f] hover:border-[#fbbf24] text-[9px] uppercase tracking-[0.06em] cursor-pointer shrink-0 disabled:opacity-40"
                       >
-                        Retry ch.6
+                        {isReopeningCh6 ? "Retrying…" : "Retry ch.6"}
                       </button>
                     </div>
                   )}
@@ -441,13 +441,12 @@ export function DevicesTab() {
                   </span>
                   <button
                     type="button"
-                    onClick={() => {
-                      void syncAll();
-                      void refreshPassiveTrace();
-                    }}
-                    className="h-5 px-2 border border-[#27272a] hover:border-[#f4f4f5] text-[9px] uppercase tracking-[0.06em] text-[#d4d4d8] hover:text-[#f4f4f5] cursor-pointer shrink-0"
+                    disabled={isReopeningCh6}
+                    title={ch6ErrorText ?? "Force Re-SDP and reopen OPOv1 ch.6"}
+                    onClick={() => void forceReopenCh6()}
+                    className="h-5 px-2 border border-[#27272a] hover:border-[#f4f4f5] text-[9px] uppercase tracking-[0.06em] text-[#d4d4d8] hover:text-[#f4f4f5] cursor-pointer shrink-0 disabled:opacity-40"
                   >
-                    Retry ch.6
+                    {isReopeningCh6 ? "Retrying…" : "Retry ch.6"}
                   </button>
                 </div>
               )}

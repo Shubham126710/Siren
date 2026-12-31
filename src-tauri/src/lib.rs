@@ -11,10 +11,10 @@ use adapters::mock::MockSoundcoreAdapter;
 use adapters::{AdapterError, AncMode, DeviceInfo, HeadphoneAdapter, EQ_BAND_COUNT};
 use profiles::{load_profiles, save_profiles, OfflineProfileStore};
 use transport::{
-    all_driver_descriptors, detect_host_dsp_status, normalize_anc_mode,
+    all_driver_descriptors, detect_host_dsp_status, diagnose_rfcomm_contention, normalize_anc_mode,
     probe_bluetooth_device_readonly, HeadsetTelemetry, HostDspStatus, Opov1ProbeReport,
-    PairedAudioDevice, PassiveTraceSnapshot, SecondaryDeviceStatus, SoundcoreState,
-    TouchBindingEntry, VendorDriverDescriptor,
+    PairedAudioDevice, PassiveTraceSnapshot, RfcommContentionReport, SecondaryDeviceStatus,
+    SoundcoreState, TouchBindingEntry, VendorDriverDescriptor,
 };
 
 pub struct AppState {
@@ -201,6 +201,31 @@ async fn probe_realme_ch6(
     soundcore: State<'_, SoundcoreState>,
 ) -> Result<Opov1ProbeReport, String> {
     with_transport(soundcore, |t| t.probe_ch6_readonly()).await
+}
+
+#[tauri::command]
+async fn force_realme_resdp_reopen(
+    soundcore: State<'_, SoundcoreState>,
+) -> Result<HeadsetTelemetry, String> {
+    with_transport(soundcore, |t| t.force_resdp_reopen()).await
+}
+
+#[tauri::command]
+async fn check_rfcomm_contention(
+    address: Option<String>,
+    soundcore: State<'_, SoundcoreState>,
+) -> Result<RfcommContentionReport, String> {
+    let last_err = with_transport(soundcore, |t| {
+        Ok(t.get_headset_telemetry()
+            .ok()
+            .and_then(|tel| tel.last_opov1_error))
+    })
+    .await?;
+    async_runtime::spawn_blocking(move || {
+        diagnose_rfcomm_contention(address.as_deref(), last_err)
+    })
+    .await
+    .map_err(|err| format!("Contention check failed: {err}"))
 }
 
 #[tauri::command]
@@ -469,6 +494,8 @@ pub fn run() {
             set_passive_trace_enabled,
             set_experimental_writes,
             probe_realme_ch6,
+            force_realme_resdp_reopen,
+            check_rfcomm_contention,
             query_realme_touch_bindings,
             set_realme_touch_binding,
             get_host_dsp_status,

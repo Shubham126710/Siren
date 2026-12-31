@@ -1,6 +1,12 @@
 import { useState } from "react";
 import { useApp } from "../../context/AppContext";
-import { isTauriRuntime, probeRealmeCh6, type Opov1ProbeReport } from "../../lib/audioBridge";
+import {
+  checkRfcommContention,
+  isTauriRuntime,
+  probeRealmeCh6,
+  type Opov1ProbeReport,
+  type RfcommContentionReport,
+} from "../../lib/audioBridge";
 import { getDeviceCapabilities, supportsMutatingControls } from "../../lib/deviceCapabilities";
 
 /**
@@ -11,6 +17,10 @@ export function DiagnosticsTab() {
   const {
     device,
     telemetryCodec,
+    telemetryStale,
+    lastOpov1Error,
+    forceReopenCh6,
+    isReopeningCh6,
     ancMode,
     eqBands,
     runLog,
@@ -37,6 +47,21 @@ export function DiagnosticsTab() {
   const [probeReport, setProbeReport] = useState<Opov1ProbeReport | null>(null);
   const [probeBusy, setProbeBusy] = useState(false);
   const [probeError, setProbeError] = useState<string | null>(null);
+  const [contentionReport, setContentionReport] =
+    useState<RfcommContentionReport | null>(null);
+  const [contentionBusy, setContentionBusy] = useState(false);
+
+  const handleCheckContention = async () => {
+    setContentionBusy(true);
+    try {
+      const report = await checkRfcommContention(
+        passiveTrace?.deviceAddress ?? null,
+      );
+      setContentionReport(report);
+    } finally {
+      setContentionBusy(false);
+    }
+  };
 
   const handleRunCh6Probe = async () => {
     setProbeBusy(true);
@@ -286,6 +311,85 @@ export function DiagnosticsTab() {
           )}
           </>
         )
+      )}
+
+      {/* ch.6 Recovery & Contention Check (realme OPOv1) */}
+      {isReadOnlyProbe && (
+        <section className="border-b border-[#1c1c1f] bg-[#050506]">
+          <div className="px-6 py-2.5 border-b border-[#1c1c1f] flex items-center justify-between gap-4 flex-wrap font-mono text-[10px] uppercase tracking-[0.1em]">
+            <span className="text-[#f4f4f5] inline-flex items-center gap-2">
+              <span
+                className="w-1.5 h-1.5"
+                style={{
+                  backgroundColor: lastOpov1Error
+                    ? "#fbbf24"
+                    : isOpov1 && !telemetryStale
+                      ? "#f4f4f5"
+                      : "#52525b",
+                }}
+              />
+              ch.6 Recovery & Contention Check
+            </span>
+            <div className="flex items-center gap-2 flex-wrap">
+              <button
+                type="button"
+                disabled={isReopeningCh6}
+                title={lastOpov1Error ?? "Refresh SDP record and reopen OPOv1 ch.6"}
+                onClick={() => void forceReopenCh6()}
+                className="h-6 px-2.5 border border-[#3f2a0f] bg-[#0a0702] text-[#fbbf24] hover:border-[#fbbf24] text-[9.5px] uppercase tracking-[0.08em] cursor-pointer disabled:opacity-40"
+              >
+                {isReopeningCh6 ? "Reopening…" : "Force Re-SDP / Reopen"}
+              </button>
+              <button
+                type="button"
+                disabled={contentionBusy}
+                onClick={() => void handleCheckContention()}
+                className="h-6 px-2.5 border border-[#27272a] hover:border-[#f4f4f5] text-[#d4d4d8] hover:text-[#f4f4f5] text-[9.5px] uppercase tracking-[0.08em] cursor-pointer disabled:opacity-40"
+              >
+                {contentionBusy ? "Checking…" : "Check Contention"}
+              </button>
+            </div>
+          </div>
+
+          {lastOpov1Error && (
+            <div className="px-6 py-2 border-b border-[#1c1c1f] bg-[#0a0702] font-mono text-[10px] text-[#fbbf24]">
+              Last IOBluetooth error: {lastOpov1Error}
+            </div>
+          )}
+
+          {contentionReport ? (
+            <div className="px-6 py-3 space-y-2 font-mono text-[10px]">
+              <div className="text-[#d4d4d8]">
+                <span className="text-[#52525b] uppercase tracking-[0.08em]">OS Link: </span>
+                {contentionReport.bluetoothLinkSummary}
+              </div>
+              <div className="text-[#a1a1aa]">
+                <span className="text-[#52525b] uppercase tracking-[0.08em]">Processes: </span>
+                {contentionReport.lingeringProcesses.length > 0
+                  ? contentionReport.lingeringProcesses.join(" · ")
+                  : "None detected"}
+              </div>
+              <div className="text-[#71717a] leading-relaxed">
+                {contentionReport.recoveryHint}
+              </div>
+              <div className="text-[#52525b]">
+                Terminal check:{" "}
+                <code className="text-[#d4d4d8]">
+                  pgrep -lf &quot;siren|opov1|t310&quot;
+                </code>
+              </div>
+            </div>
+          ) : (
+            <div className="px-6 py-2.5 font-mono text-[10px] text-[#71717a] leading-relaxed">
+              If <code className="text-[#d4d4d8]">ch.6</code> fails with{" "}
+              <code className="text-[#d4d4d8]">0xe00002bc</code> or{" "}
+              <code className="text-[#d4d4d8]">0xe00002d6</code>, check lingering{" "}
+              <code className="text-[#d4d4d8]">siren</code>/<code className="text-[#d4d4d8]">opov1</code>{" "}
+              processes, disconnect multipoint peers (<span className="text-[#a1a1aa]">realme GT 6T</span>,{" "}
+              <span className="text-[#a1a1aa]">Shyama&apos;s F36</span>), or Forget &amp; Re-pair in macOS Bluetooth Settings.
+            </div>
+          )}
+        </section>
       )}
 
       {/* Execution trace / Run Log */}

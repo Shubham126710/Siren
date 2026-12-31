@@ -25,6 +25,115 @@ pub const FAST_PAIR_UUID: &str = "df21fe2c-2515-4fdb-8886-f12c4d67927c";
 /// Observed `realme Buds T310` vendor control SPP channel (kept unopened / write-gated).
 pub const VENDOR_RFCOMM_CHANNEL: u8 = 6;
 pub const VENDOR_SPP_UUID: &str = "0000079a-d102-11e1-9b23-00025b00a5a5";
+pub const VENDOR_SPP_UUID_NO_DASH: &str = "0000079ad10211e19b2300025b00a5a5";
+
+/// Lightweight host/process contention report surfaced in `06 / DIAGNOSTICS`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct RfcommContentionReport {
+    pub checked_at_ms: u64,
+    pub target_address: Option<String>,
+    pub lingering_processes: Vec<String>,
+    pub bluetooth_link_summary: String,
+    pub last_error: Option<String>,
+    pub recovery_hint: String,
+}
+
+pub fn recovery_hint_for_error(err: Option<&str>) -> String {
+    let lower = err.unwrap_or("").to_lowercase();
+    if lower.contains("0xe00002bc") || lower.contains("0xe00002d5") || lower.contains("busy") {
+        "ch.6 is held busy by macOS or a multipoint peer (e.g. realme GT 6T / Shyama's F36). Disconnect peer app/audio, drop buds in case for 2s, or toggle Disconnect → Connect in macOS Bluetooth Settings.".to_string()
+    } else if lower.contains("0xe00002d6") || lower.contains("timeout") {
+        "ch.6 timed out waiting for RFCOMM open ACK. Try Force Re-SDP / Reopen below, cycle buds in the case for 2s, or forget & re-pair in macOS Bluetooth Settings if SDP cached a stale channel.".to_string()
+    } else if lower.contains("0xe00002cd") || lower.contains("offline") {
+        "Headset link is not open on macOS Bluetooth. Reconnect realme Buds T310 first, then retry ch.6.".to_string()
+    } else {
+        "Check lingering Siren/probe PIDs below, confirm no phone app holds SPP on multipoint, or run Force Re-SDP / Reopen.".to_string()
+    }
+}
+
+pub fn diagnose_rfcomm_contention(
+    address: Option<&str>,
+    last_error: Option<String>,
+) -> RfcommContentionReport {
+    let mut lingering_processes = Vec::new();
+    #[cfg(target_os = "macos")]
+    {
+        let my_pid = std::process::id().to_string();
+        if let Ok(output) = std::process::Command::new("pgrep")
+            .args(["-lf", "siren|opov1|t310_probe|ch_check"])
+            .output()
+        {
+            let text = String::from_utf8_lossy(&output.stdout);
+            for line in text.lines() {
+                let trimmed = line.trim();
+                if trimmed.is_empty() || trimmed.contains("pgrep") {
+                    continue;
+                }
+                let pid = trimmed.split_whitespace().next().unwrap_or("");
+                if pid == my_pid {
+                    lingering_processes.push(format!("{trimmed} (this app)"));
+                } else {
+                    lingering_processes.push(trimmed.to_string());
+                }
+            }
+        }
+    }
+
+    let mut bluetooth_link_summary = "Not checked".to_string();
+    #[cfg(target_os = "macos")]
+    {
+        if let Ok(output) = std::process::Command::new("system_profiler")
+            .args(["SPBluetoothDataType"])
+            .output()
+        {
+            if output.status.success() {
+                let text = String::from_utf8_lossy(&output.stdout);
+                let needle = address
+                    .map(|a| a.to_lowercase().replace('-', ":"))
+                    .unwrap_or_else(|| "98:47:44:e9:22:a2".to_string());
+                let mut found = false;
+                let mut section = "Unknown";
+                let mut services = String::new();
+                for line in text.lines() {
+                    let t = line.trim();
+                    if t == "Connected:" {
+                        section = "Connected";
+                    } else if t == "Not Connected:" {
+                        section = "Not Connected";
+                    }
+                    if t.to_lowercase().contains(&needle) {
+                        found = true;
+                    } else if found && t.starts_with("Services:") {
+                        services = t.to_string();
+                        break;
+                    } else if found && t.ends_with(':') {
+                        break;
+                    }
+                }
+                bluetooth_link_summary = if found {
+                    if services.is_empty() {
+                        format!("{section} · {needle}")
+                    } else {
+                        format!("{section} · {needle} · {services}")
+                    }
+                } else {
+                    format!("Address {needle} not found in system_profiler")
+                };
+            }
+        }
+    }
+
+    let recovery_hint = recovery_hint_for_error(last_error.as_deref());
+    RfcommContentionReport {
+        checked_at_ms: now_epoch_ms(),
+        target_address: address.map(|s| s.to_string()),
+        lingering_processes,
+        bluetooth_link_summary,
+        last_error,
+        recovery_hint,
+    }
+}
 
 const MAX_TRACE_EVENTS: usize = 40;
 
@@ -1061,6 +1170,45 @@ impl RealmeDriver {
     /// real per-bud battery (L/R/Case), firmware (`1.1.0.45`), active EQ preset (`0x010F`),
     /// paired device list (`0x0112`), and touch bindings (`0x0108`).
     /// Zero `CMD_SET_*` writes are sent during handshake or hydration.
+    pub fn force_resdp_reopen(&mut self) -> Result<HeadsetTelemetry, String> {
+        let addr = self
+            .address
+            .clone()
+            .ok_or_else(|| "realme Buds T310 address is not configured".to_string())?;
+        self.close_passive_trace();
+        self.close_vendor_channel();
+        self.consecutive_opov1_failures = 0;
+        self.last_opov1_attempt_ms = now_epoch_ms();
+        #[cfg(target_os = "macos")]
+        {
+            match super::macos_ffi::reopen_rfcomm_with_sdp(
+                &addr,
+                VENDOR_SPP_UUID_NO_DASH,
+                VENDOR_RFCOMM_CHANNEL,
+                3000,
+            ) {
+                Ok(ch) => {
+                    self.vendor_channel_open = true;
+                    self.vendor_handshake_done = false;
+                    self.telemetry.codec = format!("OPOv1 · RFCOMM ch.{ch}");
+                    self.trace.vendor_status =
+                        format!("Force Re-SDP resolved ch.{ch} (hydrating telemetry)");
+                    self.sync_opov1_readonly_telemetry(&addr, true);
+                    Ok(self.telemetry.clone())
+                }
+                Err(err) => {
+                    self.log_opov1_error(format!("Force Re-SDP failed ({err})"));
+                    Err(err)
+                }
+            }
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = addr;
+            Err("Force Re-SDP reopen is currently implemented on macOS only".to_string())
+        }
+    }
+
     pub fn ensure_opov1_live(&mut self) {
         let addr = match self.address.clone() {
             Some(a) if !a.is_empty() => a,
@@ -1973,5 +2121,8 @@ mod tests {
         assert_eq!(opov1_backoff_ms(9), 60_000);
         assert!(!should_retry_opov1(true, false, true, 10_000, 2, 25_000));
         assert!(should_retry_opov1(true, false, true, 10_000, 2, 30_000));
+        assert!(recovery_hint_for_error(Some("IOReturn 0xe00002bc")).contains("multipoint peer"));
+        assert!(recovery_hint_for_error(Some("IOReturn 0xe00002d6")).contains("Force Re-SDP"));
+        assert!(recovery_hint_for_error(Some("IOReturn 0xe00002cd")).contains("not open"));
     }
 }
