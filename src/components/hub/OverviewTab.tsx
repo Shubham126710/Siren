@@ -44,6 +44,7 @@ export function OverviewTab() {
     isAncUpdating,
     cycleAncMode,
     setActiveTab,
+    openFindMyDevice,
     ambientPrefs,
     pressedKey,
   } = useApp();
@@ -154,6 +155,13 @@ export function OverviewTab() {
                 {supportBadge}
               </span>
             )}
+            <button
+              type="button"
+              onClick={openFindMyDevice}
+              className="px-1.5 py-0.5 border border-[#1c1c1f] hover:border-[#f4f4f5] bg-black text-[9px] tracking-[0.1em] text-[#a1a1aa] hover:text-[#f4f4f5] transition-colors cursor-pointer"
+            >
+              Locate
+            </button>
           </div>
 
           <div className="flex items-end gap-3 flex-wrap">

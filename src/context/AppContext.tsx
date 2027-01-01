@@ -194,6 +194,13 @@ interface AppContextValue {
   toggleSoundEnabled: (enabled?: boolean) => void;
   soundVolume: number;
   setSoundVolume: (vol: number) => void;
+  breadcrumbsEnabled: boolean;
+  toggleBreadcrumbsEnabled: () => void;
+  locationOptIn: boolean;
+  toggleLocationOptIn: () => void;
+  activeDeviceAddress: string;
+  focusFindMyCounter: number;
+  openFindMyDevice: () => void;
   hostDsp: HostDspStatus | null;
   isDualUpdating: boolean;
   isLoading: boolean;
@@ -464,6 +471,23 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [hapticsEnabled, setHapticsEnabledState] = useState(true);
   const [soundEnabled, setSoundEnabledState] = useState(true);
   const [soundVolume, setSoundVolumeState] = useState(55);
+  const [breadcrumbsEnabled, setBreadcrumbsEnabled] = useState(true);
+  const [locationOptIn, setLocationOptIn] = useState(false);
+  const [activeDeviceAddress, setActiveDeviceAddress] = useState<string>(
+    addressForProfile(initial.selectedDeviceId),
+  );
+  const [focusFindMyCounter, setFocusFindMyCounter] = useState(0);
+  const toggleBreadcrumbsEnabled = useCallback(() => {
+    setBreadcrumbsEnabled((prev) => !prev);
+  }, []);
+  const toggleLocationOptIn = useCallback(() => {
+    setLocationOptIn((prev) => !prev);
+  }, []);
+  const openFindMyDevice = useCallback(() => {
+    setRoute("app");
+    setActiveTab("devices");
+    setFocusFindMyCounter((c) => c + 1);
+  }, []);
   const [hostDsp, setHostDsp] = useState<HostDspStatus | null>(null);
   const [isDualUpdating, setIsDualUpdating] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
@@ -697,6 +721,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if (typeof offlineStore.autoSyncPresets === "boolean") {
           setAutoSyncPresets(offlineStore.autoSyncPresets);
         }
+        if (typeof offlineStore.breadcrumbsEnabled === "boolean") {
+          setBreadcrumbsEnabled(offlineStore.breadcrumbsEnabled);
+        }
+        if (typeof offlineStore.locationOptIn === "boolean") {
+          setLocationOptIn(offlineStore.locationOptIn);
+        }
 
         if (typeof offlineStore.dualConnections === "boolean") {
           setDualConnections(offlineStore.dualConnections);
@@ -755,6 +785,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           if (preferred) {
             setError(null);
             activeAddressRef.current = preferred.address;
+            setActiveDeviceAddress(preferred.address);
             setPairedRssi(isValidRssi(preferred.rssi) ? preferred.rssi : null);
             const inferredId = inferProfileId(preferred.name, preferred.model);
             setSelectedDeviceId(inferredId);
@@ -902,6 +933,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       soundEnabled,
       soundVolume,
       autoSyncPresets,
+      breadcrumbsEnabled,
+      locationOptIn,
       presets: allCustomPresetRecords.map((p) => ({
         id: p.id,
         label: p.label,
@@ -917,9 +950,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     activePresetId,
     allCustomPresetRecords,
     autoSyncPresets,
+    breadcrumbsEnabled,
     dualConnections,
     experimentalWrites,
     hapticsEnabled,
+    locationOptIn,
     soundEnabled,
     soundVolume,
     persistedEq,
@@ -1449,6 +1484,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           if (match) {
             targetAddress = match.address;
             activeAddressRef.current = match.address;
+            setActiveDeviceAddress(match.address);
             setPairedRssi(isValidRssi(match.rssi) ? match.rssi : null);
             setSelectedDeviceId(inferProfileId(match.name, match.model));
           }
@@ -1534,6 +1570,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           if (match) {
             targetAddress = match.address;
             activeAddressRef.current = match.address;
+            setActiveDeviceAddress(match.address);
             setPairedRssi(isValidRssi(match.rssi) ? match.rssi : null);
           }
         }
@@ -1591,6 +1628,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         const message = formatError(err);
         setSelectedDeviceId(deviceId);
         activeAddressRef.current = targetAddress;
+        setActiveDeviceAddress(targetAddress);
         setDevice((prev) =>
           prev
             ? { ...prev, isConnected: false }
@@ -1773,6 +1811,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
     toggleSoundEnabled,
     soundVolume,
     setSoundVolume,
+    breadcrumbsEnabled,
+    toggleBreadcrumbsEnabled,
+    locationOptIn,
+    toggleLocationOptIn,
+    activeDeviceAddress,
+    focusFindMyCounter,
+    openFindMyDevice,
     hostDsp,
     isDualUpdating,
     isLoading,

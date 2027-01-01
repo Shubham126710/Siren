@@ -14,12 +14,15 @@ mod volume;
 
 use adapters::mock::MockSoundcoreAdapter;
 use adapters::{AdapterError, AncMode, DeviceInfo, HeadphoneAdapter, EQ_BAND_COUNT};
-use profiles::{load_profiles, save_profiles, OfflineProfileStore};
+use profiles::{
+    get_last_seen, load_profiles, now_iso8601_utc, save_profiles, upsert_last_seen,
+    DeviceLastSeenRecord, DeviceLocationBreadcrumb, OfflineProfileStore,
+};
 use transport::{
     all_driver_descriptors, detect_host_dsp_status, diagnose_rfcomm_contention, normalize_anc_mode,
-    probe_bluetooth_device_readonly, HeadsetTelemetry, HostDspStatus, Opov1ProbeReport,
-    PairedAudioDevice, PassiveTraceSnapshot, RfcommContentionReport, SecondaryDeviceStatus,
-    SoundcoreState, TouchBindingEntry, VendorDriverDescriptor,
+    probe_bluetooth_device_readonly, HeadsetTelemetry, HostDspStatus, LocateResult,
+    Opov1ProbeReport, PairedAudioDevice, PassiveTraceSnapshot, RfcommContentionReport,
+    SecondaryDeviceStatus, SoundcoreState, TouchBindingEntry, VendorDriverDescriptor,
 };
 
 pub struct AppState {
@@ -115,17 +118,178 @@ async fn list_paired_audio_devices(
     with_transport(soundcore, |t| t.list_paired_audio_devices()).await
 }
 
-#[tauri::command]
-async fn connect_headset(
-    address: String,
-    soundcore: State<'_, SoundcoreState>,
-) -> Result<HeadsetTelemetry, String> {
-    with_transport(soundcore, move |t| t.connect_headset(&address)).await
+fn host_os_label() -> String {
+    std::env::consts::OS.to_string()
+}
+
+fn rssi_or_link_from_devices(
+    devices: &[PairedAudioDevice],
+    address: &str,
+    connected: bool,
+) -> Option<i16> {
+    let norm = transport::normalize_mac_address(address);
+    if let Some(dev) = devices
+        .iter()
+        .find(|d| transport::normalize_mac_address(&d.address) == norm)
+    {
+        if dev.rssi < 0 && dev.rssi > -120 {
+            return Some(dev.rssi);
+        }
+        return if dev.is_connected { Some(100) } else { None };
+    }
+    if connected { Some(100) } else { None }
 }
 
 #[tauri::command]
-async fn disconnect_headset(soundcore: State<'_, SoundcoreState>) -> Result<(), String> {
-    with_transport(soundcore, |t| t.disconnect_headset()).await
+async fn connect_headset(
+    app: AppHandle,
+    address: String,
+    soundcore: State<'_, SoundcoreState>,
+) -> Result<HeadsetTelemetry, String> {
+    let addr_for_connect = address.clone();
+    let (tel, transport_name, rfcomm_channel, rssi_pct) =
+        with_transport(soundcore, move |t| {
+            let tel = t.connect_headset(&addr_for_connect)?;
+            let (tr, ch) = t.active_transport_meta();
+            let devices = t.list_paired_audio_devices().unwrap_or_default();
+            let rssi_pct = rssi_or_link_from_devices(
+                &devices,
+                &addr_for_connect,
+                tel.link_state == "connected",
+            );
+            Ok((tel, tr.to_string(), ch, rssi_pct))
+        })
+        .await?;
+
+    let rec = DeviceLastSeenRecord {
+        device_id: address,
+        timestamp: now_iso8601_utc(),
+        connection_state: tel.link_state.clone(),
+        transport: transport_name,
+        rfcomm_channel,
+        rssi_or_link_pct: rssi_pct,
+        host_os: host_os_label(),
+        source: "connect".to_string(),
+        location: None,
+    };
+    let _ = async_runtime::spawn_blocking(move || upsert_last_seen(&app, rec, false)).await;
+    Ok(tel)
+}
+
+#[tauri::command]
+async fn disconnect_headset(
+    app: AppHandle,
+    soundcore: State<'_, SoundcoreState>,
+) -> Result<(), String> {
+    let (prev_addr, transport_name, rfcomm_channel) = with_transport(soundcore, |t| {
+        let (tr, ch) = t.active_transport_meta();
+        let model = t
+            .get_headset_telemetry()
+            .ok()
+            .map(|tel| tel.device_model)
+            .unwrap_or_default();
+        let matched_addr = t
+            .list_paired_audio_devices()
+            .ok()
+            .and_then(|list| {
+                list.into_iter()
+                    .find(|d| d.is_connected || (!model.is_empty() && d.model == model))
+                    .map(|d| d.address)
+            });
+        t.disconnect_headset()?;
+        Ok((matched_addr, tr.to_string(), ch))
+    })
+    .await?;
+
+    if let Some(device_id) = prev_addr {
+        let rec = DeviceLastSeenRecord {
+            device_id,
+            timestamp: now_iso8601_utc(),
+            connection_state: "disconnected".to_string(),
+            transport: transport_name,
+            rfcomm_channel,
+            rssi_or_link_pct: None,
+            host_os: host_os_label(),
+            source: "disconnect".to_string(),
+            location: None,
+        };
+        let _ = async_runtime::spawn_blocking(move || upsert_last_seen(&app, rec, false)).await;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn get_device_last_seen(
+    app: AppHandle,
+    device_id: String,
+) -> Result<Option<DeviceLastSeenRecord>, String> {
+    async_runtime::spawn_blocking(move || get_last_seen(&app, &device_id))
+        .await
+        .map_err(|err| format!("Last-seen lookup failed: {err}"))?
+}
+
+#[tauri::command]
+async fn record_device_breadcrumb(
+    app: AppHandle,
+    soundcore: State<'_, SoundcoreState>,
+    device_id: String,
+    source: String,
+    location: Option<DeviceLocationBreadcrumb>,
+) -> Result<Option<DeviceLastSeenRecord>, String> {
+    let valid_source = match source.trim().to_ascii_lowercase().as_str() {
+        "connect" => "connect",
+        "poll" => "poll",
+        "disconnect" => "disconnect",
+        "manual" => "manual",
+        _ => "manual",
+    }
+    .to_string();
+
+    let id_for_bt = device_id.clone();
+    let (connection_state, transport_name, rfcomm_channel, rssi_pct) =
+        with_transport(soundcore, move |t| {
+            let (tr, ch) = t.active_transport_meta();
+            let tel = t.get_headset_telemetry().ok();
+            let devices = t.list_paired_audio_devices().unwrap_or_default();
+            let connected = tel
+                .as_ref()
+                .map(|s| s.link_state == "connected")
+                .unwrap_or(false);
+            let rssi_pct = rssi_or_link_from_devices(&devices, &id_for_bt, connected);
+            let state = if connected {
+                "connected".to_string()
+            } else {
+                "disconnected".to_string()
+            };
+            Ok((state, tr.to_string(), ch, rssi_pct))
+        })
+        .await?;
+
+    let rec = DeviceLastSeenRecord {
+        device_id,
+        timestamp: now_iso8601_utc(),
+        connection_state,
+        transport: transport_name,
+        rfcomm_channel,
+        rssi_or_link_pct: rssi_pct,
+        host_os: host_os_label(),
+        source: valid_source,
+        location,
+    };
+    let allow_if_disabled = rec.source == "manual";
+    async_runtime::spawn_blocking(move || upsert_last_seen(&app, rec, allow_if_disabled))
+        .await
+        .map_err(|err| format!("Breadcrumb save failed: {err}"))?
+}
+
+#[tauri::command]
+async fn trigger_find_my_device(
+    device_id: String,
+    target: String,
+    soundcore: State<'_, SoundcoreState>,
+) -> Result<LocateResult, String> {
+    let _ = device_id;
+    with_transport(soundcore, move |t| t.trigger_find_my_device(&target)).await
 }
 
 #[tauri::command]
@@ -667,6 +831,18 @@ fn build_siren_menu<R: tauri::Runtime>(
         Some("CmdOrCtrl+B"),
     )?;
 
+    let audio_find_my_label = match state.active_device_name.as_deref() {
+        Some(name) if !name.trim().is_empty() => format!("Find My {name}"),
+        _ => "Find My Device".to_string(),
+    };
+    let audio_find_my = MenuItem::with_id(
+        app,
+        "audio:find-my",
+        audio_find_my_label,
+        state.active_device_name.is_some() || !state.devices.is_empty(),
+        None::<&str>,
+    )?;
+
     let audio_sample_rate =
         MenuItem::with_id(app, "audio:sample-rate", "Sample Rate & Output Info", true, None::<&str>)?;
     let audio_codec =
@@ -678,6 +854,7 @@ fn build_siren_menu<R: tauri::Runtime>(
         &[
             &audio_connect,
             &switch_device,
+            &audio_find_my,
             &PredefinedMenuItem::separator(app)?,
             &audio_anc,
             &audio_bypass,
@@ -892,6 +1069,9 @@ pub fn run() {
             list_paired_audio_devices,
             connect_headset,
             disconnect_headset,
+            get_device_last_seen,
+            record_device_breadcrumb,
+            trigger_find_my_device,
             get_headset_telemetry,
             set_anc_mode,
             set_eq_bands,

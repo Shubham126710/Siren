@@ -137,4 +137,8 @@ impl HeadsetTransport for GenericBtDriver {
     fn refresh_multipoint(&mut self) -> Result<SecondaryDeviceStatus, String> {
         Ok(SecondaryDeviceStatus::default())
     }
+
+    fn active_transport_meta(&self) -> (&'static str, Option<u8>) {
+        ("RFCOMM", None)
+    }
 }

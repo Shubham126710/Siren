@@ -153,6 +153,22 @@ pub fn estimate_listening_minutes(
     ((clamped / 100.0) * base_hours * dual_factor * 60.0).round() as u32
 }
 
+/// Result returned by `trigger_find_my_device` across all vendor drivers.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct LocateResult {
+    /// One of: `acked` | `unsupported_on_fw` | `channel_busy` | `unsupported` | `offline` | `error`.
+    pub status: String,
+    pub target: String,
+    pub message: String,
+    #[serde(default)]
+    pub raw_response_hex: Option<String>,
+    #[serde(default)]
+    pub opcode: Option<String>,
+    #[serde(default)]
+    pub rfcomm_channel: Option<u8>,
+}
+
 /// Trait abstracting platform-specific Bluetooth Classic RFCOMM transports.
 ///
 /// Implementations stay behind `SoundcoreState` so IOBluetooth packet I/O runs
@@ -166,6 +182,19 @@ pub trait HeadsetTransport: Send {
     fn set_eq_bands(&mut self, bands: [i8; EQ_BAND_COUNT]) -> Result<(), String>;
     fn set_dual_connections(&mut self, enabled: bool) -> Result<(), String>;
     fn refresh_multipoint(&mut self) -> Result<SecondaryDeviceStatus, String>;
+    fn active_transport_meta(&self) -> (&'static str, Option<u8>) {
+        ("RFCOMM", Some(10))
+    }
+    fn trigger_find_my_device(&mut self, target: &str) -> Result<LocateResult, String> {
+        Ok(LocateResult {
+            status: "unsupported".to_string(),
+            target: target.to_string(),
+            message: "Audio ring / locate is unavailable over standard desktop RFCOMM / A2DP for this model. Use last-seen timestamp and coordinates to locate it.".to_string(),
+            raw_response_hex: None,
+            opcode: None,
+            rfcomm_channel: self.active_transport_meta().1,
+        })
+    }
     fn ensure_live_session(&mut self) {}
     fn force_resdp_reopen(&mut self) -> Result<HeadsetTelemetry, String> {
         Err("Force Re-SDP reopen is only available for realme OPOv1 devices".to_string())
@@ -354,6 +383,22 @@ impl HeadsetTransport for MultiVendorTransport {
             VendorKind::Soundcore => self.soundcore.refresh_multipoint(),
             VendorKind::Realme => self.realme.refresh_multipoint(),
             VendorKind::GenericBt => self.generic.refresh_multipoint(),
+        }
+    }
+
+    fn active_transport_meta(&self) -> (&'static str, Option<u8>) {
+        match self.active_vendor {
+            VendorKind::Soundcore => ("RFCOMM", Some(10)),
+            VendorKind::Realme => ("OPOv1", Some(realme::VENDOR_RFCOMM_CHANNEL)),
+            VendorKind::GenericBt => ("RFCOMM", None),
+        }
+    }
+
+    fn trigger_find_my_device(&mut self, target: &str) -> Result<LocateResult, String> {
+        match self.active_vendor {
+            VendorKind::Soundcore => self.soundcore.trigger_find_my_device(target),
+            VendorKind::Realme => self.realme.trigger_find_my_device(target),
+            VendorKind::GenericBt => self.generic.trigger_find_my_device(target),
         }
     }
 

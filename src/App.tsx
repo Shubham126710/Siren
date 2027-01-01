@@ -51,6 +51,7 @@ function AppShell() {
     setActiveTab,
     toggleConnection,
     switchDevice,
+    openFindMyDevice,
     cycleAncMode,
     toggleBypassEq,
     commitEq,
@@ -274,6 +275,8 @@ function AppShell() {
       } else if (payload === "audio:device:discover") {
         navigate("app");
         setActiveTab("devices");
+      } else if (payload === "audio:find-my") {
+        openFindMyDevice();
       } else if (payload.startsWith("audio:device:")) {
         const raw = payload.replace("audio:device:", "");
         if (raw === "none") return;
@@ -341,6 +344,7 @@ function AppShell() {
     experimentalWrites,
     exportProfile,
     navigate,
+    openFindMyDevice,
     replayOnboarding,
     saveCustomPreset,
     setActiveModal,

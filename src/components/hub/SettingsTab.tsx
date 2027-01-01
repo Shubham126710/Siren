@@ -49,6 +49,10 @@ export function SettingsTab() {
     setSoundVolume,
     preferences,
     updatePreferences,
+    breadcrumbsEnabled,
+    toggleBreadcrumbsEnabled,
+    locationOptIn,
+    toggleLocationOptIn,
     replayOnboarding,
     signOut,
     quitSiren,
@@ -348,6 +352,65 @@ export function SettingsTab() {
             aria-label="Sound Effects Volume"
             className="hairline-range w-full"
           />
+        </div>
+      </section>
+
+      {/* Privacy & Location Breadcrumbs */}
+      <section className="px-6 py-5 space-y-4">
+        <div className="flex items-center justify-between gap-4">
+          <div className="min-w-0">
+            <h3 className="text-[13px] font-medium text-[#f4f4f5]">
+              Last-Seen Breadcrumbs (Local Only)
+            </h3>
+            <p className="font-mono text-[10.5px] text-[#52525b] mt-0.5">
+              Save timestamp, transport, and RFCOMM channel on connect/disconnect in profiles.json
+            </p>
+          </div>
+
+          <button
+            type="button"
+            role="switch"
+            aria-checked={breadcrumbsEnabled}
+            onClick={() => {
+              hapticGeneric();
+              toggleBreadcrumbsEnabled();
+            }}
+            className={`h-8 px-3.5 border font-mono text-[10.5px] uppercase tracking-[0.08em] transition-colors cursor-pointer shrink-0 ${
+              breadcrumbsEnabled
+                ? "bg-[#f4f4f5] text-black border-[#f4f4f5]"
+                : "bg-black text-[#71717a] border-[#1c1c1f] hover:border-[#3f3f46]"
+            }`}
+          >
+            {breadcrumbsEnabled ? "On" : "Off"}
+          </button>
+        </div>
+
+        <div className="pt-3 border-t border-[#1c1c1f] flex items-center justify-between gap-4">
+          <div className="min-w-0">
+            <h3 className="text-[13px] font-medium text-[#f4f4f5]">
+              Location Coordinates (Opt-In)
+            </h3>
+            <p className="font-mono text-[10.5px] text-[#52525b] mt-0.5">
+              Attach OS lat/lon on manual breadcrumbs only. Strictly local — never synced to Firestore.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            role="switch"
+            aria-checked={locationOptIn}
+            onClick={() => {
+              hapticGeneric();
+              toggleLocationOptIn();
+            }}
+            className={`h-8 px-3.5 border font-mono text-[10.5px] uppercase tracking-[0.08em] transition-colors cursor-pointer shrink-0 ${
+              locationOptIn
+                ? "bg-[#f4f4f5] text-black border-[#f4f4f5]"
+                : "bg-black text-[#71717a] border-[#1c1c1f] hover:border-[#3f3f46]"
+            }`}
+          >
+            {locationOptIn ? "On" : "Off"}
+          </button>
         </div>
       </section>
 

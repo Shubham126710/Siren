@@ -57,6 +57,8 @@ export interface DeviceCapabilities {
   supportsAncStrength: boolean;
   supportsWindNoiseReduction: boolean;
   supportsDualConnections: boolean;
+  supportsAudioLocate: boolean;
+  supportsPerBudRing: boolean;
   batteryHours: DeviceBatteryHours;
   controls: HardwareControlShortcut[];
   /** True when live hardware ANC switching is verified even if HW EQ remains host-DSP only. */
@@ -168,6 +170,8 @@ export const DEVICE_CAPABILITIES: Readonly<Record<string, DeviceCapabilities>> =
     supportsAncStrength: false,
     supportsWindNoiseReduction: false,
     supportsDualConnections: true,
+    supportsAudioLocate: false,
+    supportsPerBudRing: false,
     batteryHours: { normal: 60, anc: 40, transparency: 45 },
     controlsVerified: true,
     featureMatrix: [
@@ -212,6 +216,8 @@ export const DEVICE_CAPABILITIES: Readonly<Record<string, DeviceCapabilities>> =
     supportsAncStrength: true,
     supportsWindNoiseReduction: true,
     supportsDualConnections: true,
+    supportsAudioLocate: false,
+    supportsPerBudRing: false,
     batteryHours: { normal: 65, anc: 50, transparency: 55 },
     controlsVerified: true,
     featureMatrix: [
@@ -260,6 +266,8 @@ export const DEVICE_CAPABILITIES: Readonly<Record<string, DeviceCapabilities>> =
     supportsAncStrength: true,
     supportsWindNoiseReduction: false,
     supportsDualConnections: true,
+    supportsAudioLocate: false,
+    supportsPerBudRing: false,
     batteryHours: { normal: 60, anc: 40, transparency: 45 },
     controlsVerified: true,
     featureMatrix: [
@@ -292,6 +300,8 @@ export const DEVICE_CAPABILITIES: Readonly<Record<string, DeviceCapabilities>> =
     supportsAncStrength: true,
     supportsWindNoiseReduction: true,
     supportsDualConnections: true,
+    supportsAudioLocate: false,
+    supportsPerBudRing: false,
     batteryHours: { normal: 10, anc: 8, transparency: 9 },
     controls: [],
     controlsVerified: false,
@@ -306,6 +316,8 @@ export const DEVICE_CAPABILITIES: Readonly<Record<string, DeviceCapabilities>> =
     supportsAncStrength: false,
     supportsWindNoiseReduction: false,
     supportsDualConnections: false,
+    supportsAudioLocate: false,
+    supportsPerBudRing: false,
     batteryHours: { normal: 9, anc: 6, transparency: 7 },
     controlsVerified: false,
     featureMatrix: [
@@ -315,7 +327,7 @@ export const DEVICE_CAPABILITIES: Readonly<Record<string, DeviceCapabilities>> =
       { feature: "Multipoint Host List", level: "verified", note: "Live OPOv1 ch.6 0x0112 (paired/active)" },
       { feature: "Active EQ Preset ID", level: "verified", note: "Live OPOv1 ch.6 0x010F (read-only)" },
       { feature: "Custom EQ Curve", level: "host_dsp", note: "0 custom HW slots · Equalizer APO / AU guide" },
-      { feature: "Find My", level: "unsupported", note: "OPOv1 0x0400 gated off" },
+      { feature: "Find My", level: "unsupported", note: "OPOv1 0x0400 gated · probe via Find My" },
     ],
     controls: [
       {
@@ -374,6 +386,8 @@ const FALLBACK_CAPABILITIES: DeviceCapabilities = {
   supportsAncStrength: false,
   supportsWindNoiseReduction: false,
   supportsDualConnections: false,
+  supportsAudioLocate: false,
+  supportsPerBudRing: false,
   batteryHours: { normal: 40, anc: 30, transparency: 35 },
   controls: [],
   controlsVerified: false,
@@ -386,4 +400,22 @@ export function getDeviceCapabilities(modelId: string | undefined): DeviceCapabi
 
 export function ancModeToCapability(mode: AncMode): CapabilityAncMode {
   return mode === "noiseCanceling" ? "anc" : mode;
+}
+
+/** Validate finite geographic coordinates and build a safe HTTPS Google Maps URL. */
+export function buildSafeMapsUrl(lat: number, lon: number): string | null {
+  if (
+    !Number.isFinite(lat) ||
+    !Number.isFinite(lon) ||
+    lat < -90 ||
+    lat > 90 ||
+    lon < -180 ||
+    lon > 180
+  ) {
+    return null;
+  }
+  const url = new URL("https://www.google.com/maps/search/");
+  url.searchParams.set("api", "1");
+  url.searchParams.set("query", `${lat.toFixed(6)},${lon.toFixed(6)}`);
+  return url.toString();
 }

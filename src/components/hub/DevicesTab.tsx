@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { motion } from "motion/react";
 import { HardwareRender } from "../HardwareRender";
+import { FindMyDevicePanel } from "./FindMyDevicePanel";
 import { useApp } from "../../context/AppContext";
 import { hapticGeneric } from "../../lib/haptics";
 import { TAP_SCALE } from "../../lib/motion";
@@ -569,6 +570,7 @@ export function DevicesTab() {
           )}
 
           {/* Device-Specific Hardware Controls — compact 2-column grid, inner scroll only on short windows */}
+          <FindMyDevicePanel formFactor={formFactor} />
           <section className="px-4 py-2.5 flex-1 min-w-0 min-h-0 flex flex-col lg:overflow-hidden">
             <div className="shrink-0 flex items-center justify-between gap-3 mb-2">
               <div className="min-w-0">

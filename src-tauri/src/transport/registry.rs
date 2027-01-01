@@ -24,6 +24,8 @@ pub struct VendorDriverDescriptor {
     pub supports_eq: bool,
     pub supports_anc: bool,
     pub supports_dual_connections: bool,
+    pub supports_audio_locate: bool,
+    pub supports_per_bud_ring: bool,
     pub probe_hint: &'static str,
 }
 
@@ -91,6 +93,8 @@ pub fn descriptor_for(vendor: VendorKind) -> VendorDriverDescriptor {
             supports_eq: true,
             supports_anc: true,
             supports_dual_connections: true,
+            supports_audio_locate: false,
+            supports_per_bud_ring: false,
             probe_hint: "Uses vendor UUID128 0cf12d31-fac3-4553-bd80-d6832e7bXXXX over RFCOMM.",
         },
         VendorKind::Realme => VendorDriverDescriptor {
@@ -100,7 +104,9 @@ pub fn descriptor_for(vendor: VendorKind) -> VendorDriverDescriptor {
             supports_eq: false,
             supports_anc: true,
             supports_dual_connections: false,
-            probe_hint: "Live verified OPOv1 ch.6: L/R battery, FW 1.1.0.45, paired hosts, ANC 0x0404/0x8404.",
+            supports_audio_locate: false,
+            supports_per_bud_ring: false,
+            probe_hint: "Live verified OPOv1 ch.6: L/R battery, FW 1.1.0.45, paired hosts, ANC 0x0404/0x8404. Locate 0x0400 gated/unverified.",
         },
         VendorKind::GenericBt => VendorDriverDescriptor {
             vendor,
@@ -109,6 +115,8 @@ pub fn descriptor_for(vendor: VendorKind) -> VendorDriverDescriptor {
             supports_eq: false,
             supports_anc: false,
             supports_dual_connections: false,
+            supports_audio_locate: false,
+            supports_per_bud_ring: false,
             probe_hint: "No vendor control protocol registered — read-only OS telemetry only.",
         },
     }

@@ -375,6 +375,7 @@ pub const OPOV1_CMD_QUERY_ANC: u16 = 0x010c;
 pub const OPOV1_CMD_QUERY_FEATURES: u16 = 0x010d;
 pub const OPOV1_CMD_QUERY_EQ: u16 = 0x010f;
 pub const OPOV1_CMD_QUERY_DUAL_DEVICES: u16 = 0x0112;
+pub const OPOV1_CMD_FIND_MY: u16 = 0x0400;
 pub const OPOV1_CMD_SET_GESTURE: u16 = 0x0401;
 pub const OPOV1_CMD_SET_ANC: u16 = 0x0404;
 pub const OPOV1_CMD_AUTH: u16 = 0x8500;
@@ -386,6 +387,7 @@ pub const OPOV1_RSP_QUERY_GESTURES: u16 = 0x8108;
 pub const OPOV1_RSP_QUERY_ANC: u16 = 0x810c;
 pub const OPOV1_RSP_QUERY_EQ: u16 = 0x810f;
 pub const OPOV1_RSP_QUERY_DUAL_DEVICES: u16 = 0x8112;
+pub const OPOV1_RSP_ACK_FIND_MY: u16 = 0x8400;
 pub const OPOV1_RSP_ACK_GESTURE: u16 = 0x8401;
 pub const OPOV1_RSP_ACK_ANC: u16 = 0x8404;
 
@@ -755,6 +757,44 @@ pub fn decode_opov1_anc_summary(payload: &[u8]) -> Option<String> {
         other => return Some(format!("Unknown (0x{other:02x})")),
     };
     Some(name.to_string())
+}
+
+/// Build an experimental OPOv1 Find My / Ring frame (`0x0400`).
+/// Targets: `left` (0x01), `right` (0x02), `both` (0x03), `case` (0x04).
+pub fn build_opov1_find_my_frame(seq: u8, target: &str) -> Result<Vec<u8>, String> {
+    let target_byte = match target.trim().to_ascii_lowercase().as_str() {
+        "left" | "l" => 0x01,
+        "right" | "r" => 0x02,
+        "both" | "all" => 0x03,
+        "case" => 0x04,
+        other => return Err(format!("Unsupported locate target for earbuds: {other}")),
+    };
+    Ok(build_opov1_frame(
+        seq,
+        OPOV1_CMD_FIND_MY,
+        &[0x01, target_byte, 0x01],
+    ))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LocateAckClass {
+    Acked,
+    UnsupportedOnFirmware(u8),
+    NoResponse,
+}
+
+/// Classify an inbound OPOv1 response packet for `0x8400` Find My ACK status.
+pub fn classify_opov1_find_my_response(bytes: &[u8]) -> LocateAckClass {
+    for frame in parse_opov1_frames(bytes) {
+        if frame.cmd == OPOV1_RSP_ACK_FIND_MY {
+            return match frame.payload.first().copied() {
+                Some(0x00) => LocateAckClass::Acked,
+                Some(code) => LocateAckClass::UnsupportedOnFirmware(code),
+                None => LocateAckClass::NoResponse,
+            };
+        }
+    }
+    LocateAckClass::NoResponse
 }
 
 /// Inspect an inbound OPOv1 response packet for `0x8404` ANC ACK status (`0x00` = OK).
@@ -1808,6 +1848,190 @@ impl HeadsetTransport for RealmeDriver {
         Ok(self.telemetry.secondary_device.clone())
     }
 
+    fn active_transport_meta(&self) -> (&'static str, Option<u8>) {
+        ("OPOv1", Some(VENDOR_RFCOMM_CHANNEL))
+    }
+
+    fn trigger_find_my_device(&mut self, target: &str) -> Result<super::LocateResult, String> {
+        let normalized_target = target.trim().to_ascii_lowercase();
+        let frame = build_opov1_find_my_frame(self.next_seq(), &normalized_target)?;
+        if self.telemetry.link_state != "connected" {
+            return Ok(super::LocateResult {
+                status: "offline".to_string(),
+                target: normalized_target,
+                message: "realme Buds T310 is offline. Use last-seen timestamp and coordinates to locate it.".to_string(),
+                raw_response_hex: None,
+                opcode: Some("0x0400".to_string()),
+                rfcomm_channel: Some(VENDOR_RFCOMM_CHANNEL),
+            });
+        }
+        if !self.experimental_writes {
+            return Ok(super::LocateResult {
+                status: "unsupported".to_string(),
+                target: normalized_target,
+                message: "OPOv1 0x0400 audio ring is write-gated on realme Buds T310. Unlock Experimental Writes (ch.6) in Settings to probe firmware support.".to_string(),
+                raw_response_hex: None,
+                opcode: Some("0x0400".to_string()),
+                rfcomm_channel: Some(VENDOR_RFCOMM_CHANNEL),
+            });
+        }
+        let addr = match self.address.clone() {
+            Some(a) => a,
+            None => {
+                return Ok(super::LocateResult {
+                    status: "offline".to_string(),
+                    target: normalized_target,
+                    message: "No active Bluetooth address cached for realme Buds T310.".to_string(),
+                    raw_response_hex: None,
+                    opcode: Some("0x0400".to_string()),
+                    rfcomm_channel: Some(VENDOR_RFCOMM_CHANNEL),
+                });
+            }
+        };
+
+        #[cfg(target_os = "macos")]
+        {
+            if self.trace_channel_open {
+                super::macos_ffi::close();
+                self.trace_channel_open = false;
+            }
+            if !self.vendor_channel_open {
+                if let Err(err) =
+                    super::macos_ffi::open_rfcomm_exact(&addr, VENDOR_RFCOMM_CHANNEL, 3000)
+                {
+                    let status = if is_contention_error(&err) {
+                        "channel_busy"
+                    } else {
+                        "error"
+                    };
+                    self.telemetry.last_opov1_error = Some(err.clone());
+                    return Ok(super::LocateResult {
+                        status: status.to_string(),
+                        target: normalized_target,
+                        message: err,
+                        raw_response_hex: None,
+                        opcode: Some("0x0400".to_string()),
+                        rfcomm_channel: Some(VENDOR_RFCOMM_CHANNEL),
+                    });
+                }
+                self.vendor_channel_open = true;
+                self.vendor_handshake_done = false;
+            }
+            if !self.vendor_handshake_done {
+                let hello = build_opov1_frame(self.next_seq(), OPOV1_CMD_HELLO, &[]);
+                let _ = super::macos_ffi::write(&hello, 2000);
+                let _ = super::macos_ffi::read(256, 700);
+                let auth = build_opov1_frame(self.next_seq(), OPOV1_CMD_AUTH, OPOV1_AUTH_TOKEN);
+                let _ = super::macos_ffi::write(&auth, 2000);
+                let _ = super::macos_ffi::read(256, 700);
+                self.vendor_handshake_done = true;
+            }
+            self.push_trace_event(PassiveTraceEvent {
+                timestamp_ms: now_epoch_ms(),
+                channel: VENDOR_RFCOMM_CHANNEL,
+                uuid: VENDOR_SPP_UUID.to_string(),
+                direction: "TX".to_string(),
+                summary: format!("FIND MY (0x0400) target={normalized_target}"),
+                hex: format_hex(&frame),
+            });
+            if let Err(err) = super::macos_ffi::write(&frame, 2000) {
+                self.close_vendor_channel();
+                return Ok(super::LocateResult {
+                    status: if is_contention_error(&err) {
+                        "channel_busy"
+                    } else {
+                        "error"
+                    }
+                    .to_string(),
+                    target: normalized_target,
+                    message: format!("T310 ch.6 write failed: {err}"),
+                    raw_response_hex: None,
+                    opcode: Some("0x0400".to_string()),
+                    rfcomm_channel: Some(VENDOR_RFCOMM_CHANNEL),
+                });
+            }
+
+            let mut last_hex: Option<String> = None;
+            for _ in 0..4 {
+                match super::macos_ffi::read(256, 850) {
+                    Ok(Some(rx)) if !rx.is_empty() => {
+                        let hex = format_hex(&rx);
+                        last_hex = Some(hex.clone());
+                        self.push_trace_event(format_trace_rx_event(
+                            VENDOR_RFCOMM_CHANNEL,
+                            VENDOR_SPP_UUID,
+                            &rx,
+                        ));
+                        match classify_opov1_find_my_response(&rx) {
+                            LocateAckClass::Acked => {
+                                return Ok(super::LocateResult {
+                                    status: "acked".to_string(),
+                                    target: normalized_target.clone(),
+                                    message: format!(
+                                        "T310 ACKed OPOv1 0x0400 locate ({normalized_target}, 0x8400 status=0x00)."
+                                    ),
+                                    raw_response_hex: Some(hex),
+                                    opcode: Some("0x0400".to_string()),
+                                    rfcomm_channel: Some(VENDOR_RFCOMM_CHANNEL),
+                                });
+                            }
+                            LocateAckClass::UnsupportedOnFirmware(code) => {
+                                return Ok(super::LocateResult {
+                                    status: "unsupported_on_fw".to_string(),
+                                    target: normalized_target,
+                                    message: format!(
+                                        "UNSUPPORTED ON FIRMWARE: T310 FW {} rejected 0x0400 (0x8400 status=0x{code:02x}).",
+                                        self.telemetry.firmware
+                                    ),
+                                    raw_response_hex: Some(hex),
+                                    opcode: Some("0x0400".to_string()),
+                                    rfcomm_channel: Some(VENDOR_RFCOMM_CHANNEL),
+                                });
+                            }
+                            LocateAckClass::NoResponse => continue,
+                        }
+                    }
+                    Ok(Some(_)) | Ok(None) => break,
+                    Err(err) => {
+                        self.close_vendor_channel();
+                        return Ok(super::LocateResult {
+                            status: "error".to_string(),
+                            target: normalized_target,
+                            message: format!("T310 ch.6 read failed: {err}"),
+                            raw_response_hex: last_hex,
+                            opcode: Some("0x0400".to_string()),
+                            rfcomm_channel: Some(VENDOR_RFCOMM_CHANNEL),
+                        });
+                    }
+                }
+            }
+
+            Ok(super::LocateResult {
+                status: "unsupported_on_fw".to_string(),
+                target: normalized_target,
+                message: format!(
+                    "UNSUPPORTED ON FIRMWARE: no 0x8400 ACK received from T310 FW {} on ch.6.",
+                    self.telemetry.firmware
+                ),
+                raw_response_hex: last_hex,
+                opcode: Some("0x0400".to_string()),
+                rfcomm_channel: Some(VENDOR_RFCOMM_CHANNEL),
+            })
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = (addr, frame);
+            Ok(super::LocateResult {
+                status: "unsupported".to_string(),
+                target: normalized_target,
+                message: "OPOv1 0x0400 locate probe is currently implemented on macOS only.".to_string(),
+                raw_response_hex: None,
+                opcode: Some("0x0400".to_string()),
+                rfcomm_channel: Some(VENDOR_RFCOMM_CHANNEL),
+            })
+        }
+    }
+
     fn query_touch_bindings(&mut self) -> Result<Vec<TouchBindingEntry>, String> {
         if self.telemetry.link_state != "connected" {
             return Err("realme Buds T310 is not connected".to_string());
@@ -2242,5 +2466,44 @@ mod tests {
         assert!((340..=460).contains(&d0), "d0={d0}");
         assert!((850..=1150).contains(&d1), "d1={d1}");
         assert!((1870..=2530).contains(&d2), "d2={d2}");
+    }
+
+    #[test]
+    fn opov1_find_my_framing_classification_and_gating() {
+        let frame_left = build_opov1_find_my_frame(7, "left").unwrap();
+        let parsed = parse_opov1_frames(&frame_left);
+        assert_eq!(parsed.len(), 1);
+        assert_eq!(parsed[0].cmd, OPOV1_CMD_FIND_MY);
+        assert_eq!(parsed[0].seq, 7);
+        assert_eq!(parsed[0].payload, vec![0x01, 0x01, 0x01]);
+
+        let frame_both = build_opov1_find_my_frame(8, "both").unwrap();
+        assert_eq!(parse_opov1_frames(&frame_both)[0].payload, vec![0x01, 0x03, 0x01]);
+        assert!(build_opov1_find_my_frame(9, "headphone").is_err());
+
+        let ack_ok = build_opov1_frame(7, OPOV1_RSP_ACK_FIND_MY, &[0x00]);
+        assert_eq!(classify_opov1_find_my_response(&ack_ok), LocateAckClass::Acked);
+
+        let ack_nack = build_opov1_frame(7, OPOV1_RSP_ACK_FIND_MY, &[0x05]);
+        assert_eq!(
+            classify_opov1_find_my_response(&ack_nack),
+            LocateAckClass::UnsupportedOnFirmware(0x05)
+        );
+
+        let unrelated = build_opov1_frame(1, 0x0204, &[0x00]);
+        assert_eq!(
+            classify_opov1_find_my_response(&unrelated),
+            LocateAckClass::NoResponse
+        );
+
+        // Capability gating: offline returns offline, connected+locked returns unsupported.
+        let mut driver = RealmeDriver::new();
+        driver.configure("realme Buds T310", "98-47-44-e9-22-a2", "T310");
+        assert_eq!(driver.trigger_find_my_device("both").unwrap().status, "offline");
+        driver.telemetry.link_state = "connected".to_string();
+        assert_eq!(
+            driver.trigger_find_my_device("both").unwrap().status,
+            "unsupported"
+        );
     }
 }

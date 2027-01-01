@@ -143,6 +143,43 @@ export interface OfflinePreset {
   deletedAt?: string | null;
 }
 
+export type LocateTarget = "both" | "left" | "right" | "case" | "headphone";
+
+export interface DeviceLocationBreadcrumb {
+  lat: number;
+  lon: number;
+  accuracyM?: number | null;
+  placeLabel?: string | null;
+}
+
+export interface DeviceLastSeenRecord {
+  deviceId: string;
+  timestamp: string;
+  connectionState: string;
+  transport: string;
+  rfcommChannel?: number | null;
+  rssiOrLinkPct?: number | null;
+  hostOs: string;
+  source: string;
+  location?: DeviceLocationBreadcrumb | null;
+}
+
+export interface LocateResult {
+  status:
+    | "acked"
+    | "unsupported_on_fw"
+    | "channel_busy"
+    | "unsupported"
+    | "offline"
+    | "error"
+    | string;
+  target: string;
+  message: string;
+  rawResponseHex?: string | null;
+  opcode?: string | null;
+  rfcommChannel?: number | null;
+}
+
 export interface OfflineProfileStore {
   activeProfile: string;
   activePresetId?: string | null;
@@ -155,6 +192,9 @@ export interface OfflineProfileStore {
   soundEnabled?: boolean;
   soundVolume?: number;
   autoSyncPresets?: boolean;
+  breadcrumbsEnabled?: boolean;
+  locationOptIn?: boolean;
+  lastSeen?: Record<string, DeviceLastSeenRecord>;
 }
 
 const PROFILE_STORAGE_KEY = "siren:offline-profiles:v1";
@@ -475,8 +515,83 @@ export async function saveOfflineProfiles(store: OfflineProfileStore): Promise<v
     return;
   }
   try {
-    window.localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(store));
+    const raw = window.localStorage.getItem(PROFILE_STORAGE_KEY);
+    const existing = raw ? (JSON.parse(raw) as Partial<OfflineProfileStore>) : {};
+    const merged: OfflineProfileStore = {
+      ...store,
+      lastSeen: { ...(existing.lastSeen ?? {}), ...(store.lastSeen ?? {}) },
+    };
+    window.localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(merged));
   } catch {
     // Ignore storage quota issues in standalone browser fallback
   }
+}
+
+function normalizeBreadcrumbKey(raw: string): string {
+  return raw.trim().toLowerCase().replace(/[:\-\s]/g, "");
+}
+
+export async function getDeviceLastSeen(
+  deviceId: string,
+): Promise<DeviceLastSeenRecord | null> {
+  if (isTauriRuntime()) {
+    return invoke<DeviceLastSeenRecord | null>("get_device_last_seen", { deviceId });
+  }
+  const store = await loadOfflineProfiles();
+  const key = normalizeBreadcrumbKey(deviceId);
+  return store.lastSeen?.[key] ?? null;
+}
+
+export async function recordDeviceBreadcrumb(
+  deviceId: string,
+  source: "connect" | "poll" | "disconnect" | "manual",
+  location?: DeviceLocationBreadcrumb | null,
+): Promise<DeviceLastSeenRecord | null> {
+  if (isTauriRuntime()) {
+    return invoke<DeviceLastSeenRecord | null>("record_device_breadcrumb", {
+      deviceId,
+      source,
+      location: location ?? null,
+    });
+  }
+  const store = await loadOfflineProfiles();
+  if (store.breadcrumbsEnabled === false && source !== "manual") {
+    return null;
+  }
+  const safeLocation = store.locationOptIn ? location ?? null : null;
+  const record: DeviceLastSeenRecord = {
+    deviceId,
+    timestamp: new Date().toISOString(),
+    connectionState: fallbackTelemetry.linkState,
+    transport: deviceId.toLowerCase().includes("98:47:44") ? "OPOv1" : "RFCOMM",
+    rfcommChannel: deviceId.toLowerCase().includes("98:47:44") ? 6 : 10,
+    rssiOrLinkPct: fallbackTelemetry.linkState === "connected" ? 88 : null,
+    hostOs: "browser",
+    source,
+    location: safeLocation,
+  };
+  const key = normalizeBreadcrumbKey(deviceId);
+  await saveOfflineProfiles({
+    ...store,
+    lastSeen: { ...(store.lastSeen ?? {}), [key]: record },
+  });
+  return record;
+}
+
+export async function triggerFindMyDevice(
+  deviceId: string,
+  target: LocateTarget,
+): Promise<LocateResult> {
+  if (isTauriRuntime()) {
+    return invoke<LocateResult>("trigger_find_my_device", { deviceId, target });
+  }
+  return {
+    status: "unsupported",
+    target,
+    message:
+      "Browser preview cannot transmit RFCOMM / OPOv1 locate frames. Use the desktop app with hardware connected.",
+    rawResponseHex: null,
+    opcode: null,
+    rfcommChannel: null,
+  };
 }
