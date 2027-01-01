@@ -12,7 +12,7 @@
     <img src="https://img.shields.io/badge/React_19-000000?style=flat-square&color=000000&labelColor=161618" alt="React 19" />&nbsp;
     <img src="https://img.shields.io/badge/TypeScript-000000?style=flat-square&color=000000&labelColor=161618" alt="TypeScript" />&nbsp;
     <img src="https://img.shields.io/badge/Tailwind-000000?style=flat-square&color=000000&labelColor=161618" alt="Tailwind CSS" />&nbsp;
-    <img src="https://img.shields.io/badge/v0.3.0--alpha-000000?style=flat-square&color=000000&labelColor=161618" alt="v0.3.0-alpha" />
+    <img src="https://img.shields.io/badge/v0.3.1--alpha-000000?style=flat-square&color=000000&labelColor=161618" alt="v0.3.1-alpha" />
   </p>
 
   <p align="center">
@@ -91,10 +91,10 @@ Framing (matching [`samiifound/Earshot`](https://github.com/samiifound/Earshot))
 
 <h2 id="download">Download & Install</h2>
 
-- **macOS (Apple Silicon `arm64`, macOS 11.0+):** Download `Siren_0.3.0-alpha_aarch64.dmg` from **[GitHub Releases](https://github.com/Shubham126710/Siren/releases)** and drag **Siren.app** into **Applications**.
-- **Windows (x64):** NSIS (`.exe`) installers—and MSI (`.msi`) on numeric `X.Y.Z` versions—are built via **[GitHub Actions (`windows-latest`)](https://github.com/Shubham126710/Siren/actions/workflows/windows-build.yml)** and attached to `v0.3.0-alpha` and subsequent `v*` releases.
+- **macOS (Apple Silicon `arm64`, macOS 11.0+):** Download `Siren_0.3.1-alpha_aarch64.dmg` from **[GitHub Releases](https://github.com/Shubham126710/Siren/releases)** and drag **Siren.app** into **Applications**.
+- **Windows (x64):** NSIS (`.exe`) installers—and MSI (`.msi`) on numeric `X.Y.Z` versions—are built via **[GitHub Actions (`windows-latest`)](https://github.com/Shubham126710/Siren/actions/workflows/windows-build.yml)** and attached to `v0.3.1-alpha` and subsequent `v*` releases.
 
-> **macOS first-launch note (unsigned preview):** `v0.3.0-alpha` is not notarized with an Apple Developer certificate, so macOS Gatekeeper may block the first open. Use either option:
+> **macOS first-launch note (unsigned preview):** `v0.3.1-alpha` is not notarized with an Apple Developer certificate, so macOS Gatekeeper may block the first open. Use either option:
 > 1. Right-click `/Applications/Siren.app` in Finder → **Open** → **Open**.
 > 2. Or clear the quarantine flag in Terminal:
 >    ```bash

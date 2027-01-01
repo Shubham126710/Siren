@@ -440,14 +440,17 @@
       const TARGET_KEY = "siren_oauth_target";
       const STATE_KEY = "siren_oauth_state";
 
-      // Use hosting domain as authDomain so redirect auth stays first-party across Safari/Chrome/Arc.
+      // Load Firebase Web config dynamically from Firebase Hosting's built-in endpoint
+      // so zero API keys or project IDs need to be hardcoded in git.
+      const cfgResp = await fetch("/__/firebase/init.json");
+      if (!cfgResp.ok) {
+        throw new Error("Could not load Firebase Hosting config (/__/firebase/init.json).");
+      }
+      const fetchedConfig = await cfgResp.json();
+      // Keep authDomain on the hosting origin so redirect auth stays first-party across Safari/Chrome/Arc.
       const firebaseConfig = {
-        apiKey: "AIzaSyCT8TjGZeHIXTmMwg2j6io1wm0PLVkV5BY",
-        authDomain: "siren-audio-hub.web.app",
-        projectId: "siren-audio-hub",
-        storageBucket: "siren-audio-hub.firebasestorage.app",
-        messagingSenderId: "387035375509",
-        appId: "1:387035375509:web:7c62518f48855e80deb89c",
+        ...fetchedConfig,
+        authDomain: window.location.hostname || fetchedConfig.authDomain,
       };
 
       const statusLine = document.getElementById("status-line");

@@ -13,6 +13,9 @@ src-tauri/gen/
 *.dmg
 *.app
 
+# Firebase CLI cache
+.firebase/
+
 # Environment variables
 .env*
 !.env.example
