@@ -44,7 +44,7 @@ export function CoverPage() {
     pressedKey,
     flashKey,
   } = useApp();
-  const { enterGuestMode } = useAuth();
+  const { enterGuestMode, isAuthenticated, isLoading } = useAuth();
 
   const activeCaps = getDeviceCapabilities(
     device?.model ?? (selectedDeviceId === "realme-t310" ? "T310" : undefined),
@@ -223,7 +223,17 @@ export function CoverPage() {
     setAmbientSoundOn(next ? started : false);
   };
 
-  // Return -> Get Started, Left/Right or 1–4 -> switch cover section & particle state
+  const handlePrimaryAction = () => {
+    if (isLoading) return;
+    if (isAuthenticated) {
+      setActiveTab("overview");
+      navigate("app");
+    } else {
+      navigate("auth");
+    }
+  };
+
+  // Return -> Get Started / Open Hub, Left/Right or 1–4 -> switch cover section & particle state
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (commandPaletteOpen || activeModal) return;
@@ -237,8 +247,9 @@ export function CoverPage() {
 
       if (event.key === "Enter") {
         event.preventDefault();
+        if (isLoading) return;
         flashKey("⏎");
-        navigate("auth");
+        handlePrimaryAction();
       } else if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
         event.preventDefault();
         const delta = event.key === "ArrowRight" ? 1 : -1;
@@ -261,8 +272,11 @@ export function CoverPage() {
     activeModal,
     commandPaletteOpen,
     flashKey,
+    isAuthenticated,
+    isLoading,
     navigate,
     sectionIndex,
+    setActiveTab,
   ]);
 
   const toggleFullscreen = async () => {
@@ -523,22 +537,32 @@ export function CoverPage() {
 
           <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
             <MacActionButton
-              label="Get Started"
-              keycap="⏎"
+              label={
+                isLoading
+                  ? "Checking…"
+                  : isAuthenticated
+                    ? "Open Hub"
+                    : "Get Started"
+              }
+              keycap={isLoading ? undefined : "⏎"}
+              disabled={isLoading}
               variant="primary"
               keyActive={pressedKey === "⏎"}
               className="h-9 px-4"
-              onClick={() => navigate("auth")}
+              onClick={handlePrimaryAction}
             />
 
-            <MacActionButton
-              label="Explore as Guest"
-              className="h-9 px-4"
-              onClick={() => {
-                enterGuestMode();
-                continueAsGuest();
-              }}
-            />
+            {!isAuthenticated && (
+              <MacActionButton
+                label="Explore as Guest"
+                disabled={isLoading}
+                className="h-9 px-4"
+                onClick={() => {
+                  enterGuestMode();
+                  continueAsGuest();
+                }}
+              />
+            )}
           </div>
         </div>
       </main>

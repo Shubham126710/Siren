@@ -77,7 +77,7 @@ function AppShell() {
     if (lastSyncedUserIdRef.current === user.uid) return;
     lastSyncedUserIdRef.current = user.uid;
 
-    if (route === "auth" || route === "cover") {
+    if (route === "auth") {
       signIn({
         email: user.email ?? "",
         name: getAuthDisplayName(user, false),
