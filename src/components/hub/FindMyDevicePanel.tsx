@@ -105,7 +105,7 @@ export function FindMyDevicePanel({ formFactor }: FindMyDevicePanelProps) {
 
   const [lastSeen, setLastSeen] = useState<DeviceLastSeenRecord | null>(null);
   const [target, setTarget] = useState<LocateTarget>(isEarbuds ? "both" : "headphone");
-  const [toneProfile, setToneProfile] = useState<LocatorToneProfile>("standard");
+  const [toneProfile, setToneProfile] = useState<LocatorToneProfile>("high");
   const [toneSecondsLeft, setToneSecondsLeft] = useState<number | null>(null);
   const [isDropping, setIsDropping] = useState(false);
   const [isRinging, setIsRinging] = useState(false);

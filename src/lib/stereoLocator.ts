@@ -61,8 +61,8 @@ export function startStereoLocator(options: {
   const masterGain = ctx.createGain();
   masterGain.gain.setValueAtTime(0.0001, ctx.currentTime);
   masterGain.gain.linearRampToValueAtTime(
-    options.tone === "high" ? 0.22 : 0.18,
-    ctx.currentTime + 1.2,
+    options.tone === "high" ? 0.65 : 0.42,
+    ctx.currentTime + (options.tone === "high" ? 0.9 : 1.1),
   );
   panner.connect(masterGain);
   masterGain.connect(ctx.destination);
@@ -72,29 +72,50 @@ export function startStereoLocator(options: {
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
     const env = ctx.createGain();
-    osc.type = options.tone === "high" ? "triangle" : "sine";
 
     if (options.tone === "high") {
-      osc.frequency.setValueAtTime(step % 2 === 0 ? 2480 : 3120, now);
+      // 3.4–4.2 kHz sits right at peak human ear sensitivity for finding lost buds.
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(step % 2 === 0 ? 3400 : 4200, now);
+
+      const overtone = ctx.createOscillator();
+      const overGain = ctx.createGain();
+      overtone.type = "sine";
+      overtone.frequency.setValueAtTime(step % 2 === 0 ? 6800 : 5200, now);
+      overGain.gain.setValueAtTime(0.28, now);
+      overtone.connect(overGain);
+      overGain.connect(env);
+      overtone.start(now);
+      overtone.stop(now + 0.24);
+
+      env.gain.setValueAtTime(0.0001, now);
+      env.gain.linearRampToValueAtTime(0.95, now + 0.02);
+      env.gain.exponentialRampToValueAtTime(0.0001, now + 0.22);
+
+      osc.connect(env);
+      env.connect(panner);
+      osc.start(now);
+      osc.stop(now + 0.24);
     } else {
-      osc.frequency.setValueAtTime(step % 2 === 0 ? 880 : 1174.66, now);
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(step % 2 === 0 ? 1480 : 1975.53, now);
+
+      env.gain.setValueAtTime(0.0001, now);
+      env.gain.linearRampToValueAtTime(0.92, now + 0.025);
+      env.gain.exponentialRampToValueAtTime(0.0001, now + 0.28);
+
+      osc.connect(env);
+      env.connect(panner);
+      osc.start(now);
+      osc.stop(now + 0.32);
     }
     step += 1;
-
-    env.gain.setValueAtTime(0.0001, now);
-    env.gain.linearRampToValueAtTime(0.9, now + 0.03);
-    env.gain.exponentialRampToValueAtTime(0.0001, now + 0.28);
-
-    osc.connect(env);
-    env.connect(panner);
-    osc.start(now);
-    osc.stop(now + 0.32);
   };
 
   emitPulse();
   const pulseTimer = window.setInterval(
     emitPulse,
-    options.tone === "high" ? 420 : 620,
+    options.tone === "high" ? 320 : 500,
   );
 
   let remaining = LOCATOR_MAX_SECONDS;
