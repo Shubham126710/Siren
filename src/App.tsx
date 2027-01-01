@@ -352,7 +352,7 @@ function AppShell() {
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.13, ease: [0.22, 1, 0.36, 1] }}
-          className="h-full w-full overflow-hidden"
+          className="h-full w-full max-w-full min-w-0 overflow-hidden"
         >
           {route === "cover" && <CoverPage />}
           {route === "auth" && <AuthPage />}

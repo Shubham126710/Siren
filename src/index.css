@@ -68,6 +68,7 @@
 }
 
 .siren-scroll-stable {
+  overflow-y: scroll;
   scrollbar-gutter: stable;
 }
 

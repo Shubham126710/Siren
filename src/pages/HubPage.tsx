@@ -195,10 +195,10 @@ export function HubPage() {
       </header>
 
       {/* Sidebar & main content sit cleanly beneath the full-width titlebar */}
-      <div className="flex-1 min-h-0 min-w-0 flex overflow-hidden">
+      <div className="flex-1 min-h-0 min-w-0 w-full max-w-full flex overflow-hidden">
         <Sidebar />
 
-        <main className="siren-scroll siren-scroll-stable flex-1 min-w-0 overflow-x-hidden overflow-y-auto bg-black">
+        <main className="siren-scroll siren-scroll-stable flex-1 min-w-0 w-full max-w-full overflow-x-hidden overflow-y-scroll bg-black">
           {error && (
             <div
               role="alert"
@@ -242,24 +242,26 @@ export function HubPage() {
             </div>
           )}
 
-          <AnimatePresence mode="wait" initial={false}>
-            <motion.div
-              key={activeTab}
-              initial={{ opacity: 0, y: 4 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -3 }}
-              transition={TAB_TRANSITION}
-              className="w-full min-w-0 min-h-full"
-            >
-              {activeTab === "overview" && <OverviewTab />}
-              {activeTab === "equalizer" && <EqualizerTab />}
-              {activeTab === "ambient" && <AmbientTab />}
-              {activeTab === "presets" && <PresetsTab />}
-              {activeTab === "devices" && <DevicesTab />}
-              {activeTab === "diagnostics" && <DiagnosticsTab />}
-              {activeTab === "settings" && <SettingsTab />}
-            </motion.div>
-          </AnimatePresence>
+          <div className="w-full max-w-full min-w-0 overflow-x-hidden">
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.div
+                key={activeTab}
+                initial={{ opacity: 0, y: 4 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -3 }}
+                transition={TAB_TRANSITION}
+                className="w-full max-w-full min-w-0 min-h-full overflow-x-hidden"
+              >
+                {activeTab === "overview" && <OverviewTab />}
+                {activeTab === "equalizer" && <EqualizerTab />}
+                {activeTab === "ambient" && <AmbientTab />}
+                {activeTab === "presets" && <PresetsTab />}
+                {activeTab === "devices" && <DevicesTab />}
+                {activeTab === "diagnostics" && <DiagnosticsTab />}
+                {activeTab === "settings" && <SettingsTab />}
+              </motion.div>
+            </AnimatePresence>
+          </div>
         </main>
       </div>
 
