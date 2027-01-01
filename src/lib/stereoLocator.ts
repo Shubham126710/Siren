@@ -58,14 +58,23 @@ export function startStereoLocator(options: {
   panner.pan.value =
     options.channel === "left" ? -1 : options.channel === "right" ? 1 : 0;
 
+  // Brickwall limiter so maximum loudness stays clean with zero digital clipping.
+  const limiter = ctx.createDynamicsCompressor();
+  limiter.threshold.value = -1.5;
+  limiter.knee.value = 0;
+  limiter.ratio.value = 20;
+  limiter.attack.value = 0.002;
+  limiter.release.value = 0.05;
+
   const masterGain = ctx.createGain();
   masterGain.gain.setValueAtTime(0.0001, ctx.currentTime);
   masterGain.gain.linearRampToValueAtTime(
-    options.tone === "high" ? 0.65 : 0.42,
-    ctx.currentTime + (options.tone === "high" ? 0.9 : 1.1),
+    options.tone === "high" ? 1.0 : 0.72,
+    ctx.currentTime + (options.tone === "high" ? 0.6 : 0.9),
   );
   panner.connect(masterGain);
-  masterGain.connect(ctx.destination);
+  masterGain.connect(limiter);
+  limiter.connect(ctx.destination);
 
   let step = 0;
   const emitPulse = () => {
@@ -74,40 +83,42 @@ export function startStereoLocator(options: {
     const env = ctx.createGain();
 
     if (options.tone === "high") {
-      // 3.4–4.2 kHz sits right at peak human ear sensitivity for finding lost buds.
-      osc.type = "triangle";
-      osc.frequency.setValueAtTime(step % 2 === 0 ? 3400 : 4200, now);
+      // Piercing square + overtone chirp tuned to maximum earbud driver projection (4.0–4.8 kHz).
+      osc.type = "square";
+      osc.frequency.setValueAtTime(step % 2 === 0 ? 4000 : 4800, now);
 
       const overtone = ctx.createOscillator();
       const overGain = ctx.createGain();
-      overtone.type = "sine";
-      overtone.frequency.setValueAtTime(step % 2 === 0 ? 6800 : 5200, now);
-      overGain.gain.setValueAtTime(0.28, now);
+      overtone.type = "sawtooth";
+      overtone.frequency.setValueAtTime(step % 2 === 0 ? 6000 : 7200, now);
+      overGain.gain.setValueAtTime(0.45, now);
       overtone.connect(overGain);
       overGain.connect(env);
       overtone.start(now);
-      overtone.stop(now + 0.24);
+      overtone.stop(now + 0.22);
 
       env.gain.setValueAtTime(0.0001, now);
-      env.gain.linearRampToValueAtTime(0.95, now + 0.02);
+      env.gain.linearRampToValueAtTime(1.0, now + 0.01);
+      env.gain.setValueAtTime(1.0, now + 0.16);
       env.gain.exponentialRampToValueAtTime(0.0001, now + 0.22);
 
       osc.connect(env);
       env.connect(panner);
       osc.start(now);
-      osc.stop(now + 0.24);
+      osc.stop(now + 0.22);
     } else {
-      osc.type = "sine";
-      osc.frequency.setValueAtTime(step % 2 === 0 ? 1480 : 1975.53, now);
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(step % 2 === 0 ? 1975.53 : 2637.02, now);
 
       env.gain.setValueAtTime(0.0001, now);
-      env.gain.linearRampToValueAtTime(0.92, now + 0.025);
-      env.gain.exponentialRampToValueAtTime(0.0001, now + 0.28);
+      env.gain.linearRampToValueAtTime(1.0, now + 0.015);
+      env.gain.setValueAtTime(0.95, now + 0.18);
+      env.gain.exponentialRampToValueAtTime(0.0001, now + 0.29);
 
       osc.connect(env);
       env.connect(panner);
       osc.start(now);
-      osc.stop(now + 0.32);
+      osc.stop(now + 0.31);
     }
     step += 1;
   };
@@ -115,7 +126,7 @@ export function startStereoLocator(options: {
   emitPulse();
   const pulseTimer = window.setInterval(
     emitPulse,
-    options.tone === "high" ? 320 : 500,
+    options.tone === "high" ? 260 : 440,
   );
 
   let remaining = LOCATOR_MAX_SECONDS;
