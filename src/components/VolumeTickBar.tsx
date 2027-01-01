@@ -10,7 +10,9 @@ import {
 import { uiAudio } from "../lib/uiAudio";
 
 const POLL_MS = 1800;
-const DRAG_COOLDOWN_MS = 500;
+const DRAG_COOLDOWN_MS = 320;
+const WRITE_THROTTLE_MS = 33;
+const DETENT_MIN_DELTA = 3;
 const DETENT_MIN_GAP_MS = 34;
 
 export interface VolumeTickBarProps {
@@ -40,8 +42,10 @@ export function VolumeTickBar({ ticks = 28 }: VolumeTickBarProps) {
   const draggingRef = useRef(false);
   const rectRef = useRef<DOMRect | null>(null);
   const lastDragEndRef = useRef(0);
-  const lastTickIdxRef = useRef(-1);
+  const lastTickPercentRef = useRef(-10);
   const lastDetentAtRef = useRef(0);
+  const lastWriteStartRef = useRef(0);
+  const throttleTimerRef = useRef<number | null>(null);
 
   // Single-flight coalesced CoreAudio write queue (drops stale intermediate moves).
   const inFlightWriteRef = useRef(false);
@@ -51,8 +55,21 @@ export function VolumeTickBar({ ticks = 28 }: VolumeTickBarProps) {
     if (inFlightWriteRef.current) return;
     const next = queuedVolumeRef.current;
     if (next === null) return;
+
+    const elapsed = performance.now() - lastWriteStartRef.current;
+    if (elapsed < WRITE_THROTTLE_MS && next !== 0 && next !== 100) {
+      if (throttleTimerRef.current === null) {
+        throttleTimerRef.current = window.setTimeout(() => {
+          throttleTimerRef.current = null;
+          flushWriteQueue();
+        }, Math.max(4, WRITE_THROTTLE_MS - elapsed));
+      }
+      return;
+    }
+
     queuedVolumeRef.current = null;
     inFlightWriteRef.current = true;
+    lastWriteStartRef.current = performance.now();
 
     void setSystemVolume(next)
       .catch(() => {
@@ -64,6 +81,14 @@ export function VolumeTickBar({ ticks = 28 }: VolumeTickBarProps) {
           flushWriteQueue();
         }
       });
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (throttleTimerRef.current !== null) {
+        window.clearTimeout(throttleTimerRef.current);
+      }
+    };
   }, []);
 
   const enqueueVolumeWrite = useCallback(
@@ -118,11 +143,10 @@ export function VolumeTickBar({ ticks = 28 }: VolumeTickBarProps) {
       }));
 
       if (feedback) {
-        const tickIdx = Math.round((clamped / 100) * ticks);
-        if (tickIdx !== lastTickIdxRef.current) {
-          lastTickIdxRef.current = tickIdx;
+        if (Math.abs(clamped - lastTickPercentRef.current) >= DETENT_MIN_DELTA || clamped === 0 || clamped === 100) {
           const now = performance.now();
           if (now - lastDetentAtRef.current >= DETENT_MIN_GAP_MS) {
+            lastTickPercentRef.current = clamped;
             lastDetentAtRef.current = now;
             uiAudio.playTick();
             if (clamped === 0 || clamped === 100) {
@@ -136,7 +160,7 @@ export function VolumeTickBar({ ticks = 28 }: VolumeTickBarProps) {
 
       enqueueVolumeWrite(clamped);
     },
-    [enqueueVolumeWrite, ticks],
+    [enqueueVolumeWrite],
   );
 
   const percentFromClientX = useCallback((clientX: number): number => {
@@ -151,7 +175,7 @@ export function VolumeTickBar({ ticks = 28 }: VolumeTickBarProps) {
     rectRef.current = e.currentTarget.getBoundingClientRect();
     draggingRef.current = true;
     setIsDragging(true);
-    lastTickIdxRef.current = -1;
+    lastTickPercentRef.current = -10;
     uiAudio.unlock();
     e.currentTarget.setPointerCapture(e.pointerId);
     const val = percentFromClientX(e.clientX);
@@ -212,7 +236,7 @@ export function VolumeTickBar({ ticks = 28 }: VolumeTickBarProps) {
 
   return (
     <div
-      className={`py-3.5 flex items-center justify-between gap-6 ${
+      className={`py-2.5 flex items-center justify-between gap-6 ${
         state.available ? "" : "opacity-50"
       }`}
     >

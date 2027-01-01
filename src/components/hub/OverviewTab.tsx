@@ -139,11 +139,11 @@ export function OverviewTab() {
       : deviceMeta?.signalLabel.split("·")[1]?.trim() ?? "—";
 
   return (
-    <div className="min-h-full flex flex-col bg-black">
+    <div className="h-full min-h-0 flex flex-col bg-black overflow-hidden">
       {/* Monumental Typography Hero + Studio Hardware Render */}
-      <section className="grid grid-cols-12 items-center border-b border-[#1c1c1f] px-6 py-7 min-h-[290px] min-w-0">
+      <section className="grid grid-cols-12 items-center border-b border-[#1c1c1f] px-6 py-4 flex-1 min-h-[228px] max-h-[270px] min-w-0">
         <div className="col-span-6 min-w-0 flex flex-col justify-center">
-          <div className="font-mono text-[10.5px] uppercase tracking-[0.12em] text-[#71717a] mb-3 inline-flex items-center gap-2 flex-wrap">
+          <div className="font-mono text-[10.5px] uppercase tracking-[0.12em] text-[#71717a] mb-2.5 inline-flex items-center gap-2 flex-wrap">
             <span
               className="w-1.5 h-1.5"
               style={{ backgroundColor: isConnected ? "#f4f4f5" : "#3f3f46" }}
@@ -179,24 +179,24 @@ export function OverviewTab() {
             )}
           </div>
 
-          <p className="mt-4 text-[13.5px] text-[#a1a1aa] tracking-[-0.01em]">
+          <p className="mt-3 text-[13px] text-[#a1a1aa] tracking-[-0.01em]">
             {formFactor === "Earbuds" ? "Earbuds" : "Headphones"} · {connectionLine}
             {isConnected && !batteryKnown ? " · Battery not reported" : ""}
           </p>
         </div>
 
-        <div className="col-span-6 min-w-0 h-[240px] flex items-center justify-center bg-black overflow-hidden">
+        <div className="col-span-6 min-w-0 h-[200px] flex items-center justify-center bg-black overflow-hidden">
           <HardwareRender
             deviceId={selectedDeviceId}
             name={device?.name ?? "Bluetooth Headset"}
             formFactor={formFactor}
-            className="w-full h-full max-w-[320px]"
+            className="w-full h-full max-w-[300px]"
           />
         </div>
       </section>
 
-      {/* Segmented Precision Battery Meter (sharp 2px vertical ticks) */}
-      <section className="px-6 py-3 border-b border-[#1c1c1f] divide-y divide-[#141417]">
+      {/* Segmented Precision Battery, Link & Volume Meters (sharp 2px vertical ticks) */}
+      <section className="shrink-0 px-6 py-1.5 border-b border-[#1c1c1f] divide-y divide-[#141417]">
         {hasPerBudBattery ? (
           <>
             <TickBatteryMeter
@@ -248,9 +248,9 @@ export function OverviewTab() {
       </section>
 
       {/* Clean 3-Column Bottom Telemetry Strip */}
-      <section className="flex-1 grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-[#1c1c1f]">
+      <section className="shrink-0 grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-[#1c1c1f]">
         {/* Cell 1: Listening Time Left */}
-        <div className="px-6 py-6 flex flex-col justify-between bg-black">
+        <div className="px-6 py-4 flex flex-col justify-between bg-black min-h-[124px]">
           <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#71717a]">
             Listening Time Left
           </span>
@@ -287,7 +287,7 @@ export function OverviewTab() {
           type="button"
           disabled={!isConnected || !canAnc || isAncUpdating}
           onClick={() => void cycleAncMode()}
-          className="px-6 py-6 flex flex-col justify-between text-left bg-black hover:bg-[#050506] transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+          className="px-6 py-4 flex flex-col justify-between text-left bg-black hover:bg-[#050506] transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed min-h-[124px]"
         >
           <div className="flex items-center justify-between gap-2 w-full">
             <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#71717a]">
@@ -319,7 +319,7 @@ export function OverviewTab() {
         <button
           type="button"
           onClick={() => setActiveTab("equalizer")}
-          className="px-6 py-6 flex flex-col justify-between text-left bg-black hover:bg-[#050506] transition-colors cursor-pointer"
+          className="px-6 py-4 flex flex-col justify-between text-left bg-black hover:bg-[#050506] transition-colors cursor-pointer min-h-[124px]"
         >
           <div className="flex items-center justify-between gap-2 w-full">
             <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#71717a]">

@@ -27,7 +27,7 @@ export function TickBatteryMeter({
   const filledCount = Math.round((clamped / 100) * ticks);
 
   return (
-    <div className="py-3.5 flex items-center justify-between gap-6">
+    <div className="py-2.5 flex items-center justify-between gap-6">
       <span className="w-28 shrink-0 font-mono text-[10.5px] uppercase tracking-[0.1em] text-[#71717a]">
         {label}
       </span>
