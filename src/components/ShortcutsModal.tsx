@@ -13,7 +13,7 @@ const TABS: readonly { id: Exclude<DocsModalKind, null>; label: string }[] = [
 
 const SHORTCUT_ROWS: readonly [string, string][] = [
   ["Devices / EQ / Isolation / Profiles / Diag", "⌘1–⌘5"],
-  ["Acoustic Stage Switch (Cover / Setup)", "1–7"],
+  ["Cover Section Switch", "1–4"],
   ["Quick Command Palette", "⌘K"],
   ["Cycle ANC / Transparency / Normal", "⌘⇧A"],
   ["Bypass / Restore EQ", "⌘B"],

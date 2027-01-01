@@ -1,20 +1,28 @@
 import { useEffect, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { AnimatePresence, motion } from "motion/react";
 import { Maximize2, Minimize2, Pause, Play, Volume2, VolumeX } from "lucide-react";
 import { AmbientConstellation } from "../components/AmbientConstellation";
 import { Keycap, MacActionButton } from "../components/MacActionButton";
 import { ParticleAgent } from "../components/ParticleAgent";
 import { SirenLogo } from "../components/SirenLogo";
 import { useApp } from "../context/AppContext";
-import { getStageById, SIREN_STAGES } from "../data/sirenStages";
+import {
+  COVER_SECTIONS,
+  getCoverSectionById,
+  type CoverSectionId,
+} from "../data/sirenStages";
 import { getDeviceCapabilities } from "../lib/deviceCapabilities";
+import { INDICATOR_SPRING, TAB_TRANSITION } from "../lib/motion";
 import { uiAudio } from "../lib/uiAudio";
 import { APP_VERSION } from "../lib/version";
 
 export function CoverPage() {
   const {
     navigate,
+    setActiveTab,
     continueAsGuest,
+    completeOnboarding,
     device,
     selectedDeviceId,
     activeStageId,
@@ -45,10 +53,28 @@ export function CoverPage() {
       ? "Precision acoustic control for desktop."
       : "Multi-vendor audio hub for desktop.";
 
-  const stage = getStageById(activeStageId);
-  const stageIndex = SIREN_STAGES.findIndex((item) => item.id === stage.id);
+  const [coverSectionId, setCoverSectionId] = useState<CoverSectionId>(() =>
+    COVER_SECTIONS.some((s) => s.id === activeStageId)
+      ? (activeStageId as CoverSectionId)
+      : "spatial",
+  );
+  const section = getCoverSectionById(coverSectionId);
+  const sectionIndex = COVER_SECTIONS.findIndex((item) => item.id === section.id);
   const [ambientSoundOn, setAmbientSoundOn] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
+
+  const selectCoverSection = (id: CoverSectionId) => {
+    setCoverSectionId(id);
+    if (id === "spatial") setActiveStageId("spatial");
+    else if (id === "devices") setActiveStageId("connect");
+    else if (id === "dsp") setActiveStageId("eq");
+    else setActiveStageId("codec");
+  };
+
+  const openHubDevices = () => {
+    completeOnboarding("Studio Reference");
+    setActiveTab("devices");
+  };
 
   // Fade ambient soundscape cleanly when unmounting CoverPage (e.g. entering Auth / Hub),
   // while leaving global tactile UI sounds active across the rest of the app.
@@ -65,7 +91,7 @@ export function CoverPage() {
     setAmbientSoundOn(next ? started : false);
   };
 
-  // Return -> Get Started, Left/Right or 1–7 -> switch Siren acoustic stage
+  // Return -> Get Started, Left/Right or 1–4 -> switch cover section & particle state
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (commandPaletteOpen || activeModal) return;
@@ -85,15 +111,15 @@ export function CoverPage() {
         event.preventDefault();
         const delta = event.key === "ArrowRight" ? 1 : -1;
         const next =
-          SIREN_STAGES[(stageIndex + delta + SIREN_STAGES.length) % SIREN_STAGES.length];
+          COVER_SECTIONS[(sectionIndex + delta + COVER_SECTIONS.length) % COVER_SECTIONS.length];
         flashKey(event.key === "ArrowRight" ? "→" : "←");
-        setActiveStageId(next.id);
-      } else if (["1", "2", "3", "4", "5", "6", "7"].includes(event.key)) {
+        selectCoverSection(next.id);
+      } else if (["1", "2", "3", "4"].includes(event.key)) {
         event.preventDefault();
-        const next = SIREN_STAGES[Number(event.key) - 1];
+        const next = COVER_SECTIONS[Number(event.key) - 1];
         if (next) {
           flashKey(event.key);
-          setActiveStageId(next.id);
+          selectCoverSection(next.id);
         }
       }
     };
@@ -104,8 +130,7 @@ export function CoverPage() {
     commandPaletteOpen,
     flashKey,
     navigate,
-    setActiveStageId,
-    stageIndex,
+    sectionIndex,
   ]);
 
   const toggleFullscreen = async () => {
@@ -134,7 +159,7 @@ export function CoverPage() {
           </div>
           <span className="h-3 w-px bg-[#1c1c1f]" aria-hidden="true" />
           <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#71717a] tabular-nums">
-            {stage.index} · {stage.label}
+            {section.index} · {section.label}
           </span>
         </div>
 
@@ -217,9 +242,9 @@ export function CoverPage() {
 
           {showParticleStage ? (
             <ParticleAgent
-              state={stage.shaderState}
+              state={section.shaderState}
               paused={webglPaused}
-              followCursor={stage.id === "connect"}
+              followCursor={section.id === "spatial"}
               occludeBackdrop
               className="relative z-10 h-full w-full translate-y-7"
             />
@@ -233,14 +258,82 @@ export function CoverPage() {
         </div>
 
         <div className="relative z-20 w-full max-w-[680px] shrink-0 px-6 pb-8 pt-3 flex flex-col items-center text-center">
-          <p className="text-[14.5px] font-normal text-[#d4d4d8] tracking-[-0.01em] leading-snug">
-            {heroSubtitle}
-          </p>
-          <p className="mt-2 font-mono text-[10.5px] uppercase tracking-[0.16em] text-[#8f8f96] tabular-nums">
-            MACOS · {vendorLabel} · V{APP_VERSION.toUpperCase()}
-          </p>
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.div
+              key={section.id}
+              initial={{ opacity: 0, y: 4 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -3 }}
+              transition={TAB_TRANSITION}
+              className="w-full flex flex-col items-center min-h-[64px] justify-end"
+            >
+              {section.id === "spatial" && (
+                <>
+                  <p className="text-[14.5px] font-normal text-[#d4d4d8] tracking-[-0.01em] leading-snug">
+                    {heroSubtitle}
+                  </p>
+                  <p className="mt-2 font-mono text-[10.5px] uppercase tracking-[0.16em] text-[#8f8f96] tabular-nums">
+                    MACOS · {vendorLabel} · V{APP_VERSION.toUpperCase()}
+                  </p>
+                </>
+              )}
 
-          <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+              {section.id === "devices" && (
+                <div className="w-full max-w-[560px] border border-[#1c1c1f] bg-[#050506] px-4 py-2.5 flex items-center justify-between gap-4 text-left">
+                  <div className="min-w-0 font-mono text-[10px] space-y-1">
+                    <div className="text-[#f4f4f5] truncate">
+                      realme Buds T310 <span className="text-[#71717a]">· OPOv1 ch.6 live telemetry &amp; ANC</span>
+                    </div>
+                    <div className="text-[#a1a1aa] truncate">
+                      soundcore Q20i <span className="text-[#52525b]">· A3004 RFCOMM ch.10 · 8-band EQ</span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={openHubDevices}
+                    className="h-7 px-2.5 border border-[#27272a] hover:border-[#f4f4f5] font-mono text-[9.5px] uppercase tracking-[0.06em] text-[#f4f4f5] shrink-0 cursor-pointer"
+                  >
+                    Open Hub
+                  </button>
+                </div>
+              )}
+
+              {section.id === "dsp" && (
+                <div className="w-full max-w-[560px] border border-[#1c1c1f] bg-[#050506] px-4 py-2.5 text-left font-mono text-[10px] space-y-1">
+                  <div className="text-[#f4f4f5] uppercase tracking-[0.08em]">
+                    Host DSP &amp; Config Export
+                  </div>
+                  <div className="text-[#a1a1aa] leading-relaxed">
+                    Export <span className="text-[#f4f4f5]">Equalizer APO</span> profiles on Windows, or route{" "}
+                    <span className="text-[#f4f4f5]">BlackHole 2ch + AU Lab</span> on macOS when headsets expose zero custom HW EQ slots.
+                  </div>
+                </div>
+              )}
+
+              {section.id === "about" && (
+                <div className="w-full max-w-[560px] border border-[#1c1c1f] bg-[#050506] px-4 py-2.5 flex items-center justify-between gap-4 text-left font-mono text-[10px]">
+                  <div className="min-w-0 space-y-1">
+                    <div className="text-[#f4f4f5] truncate">
+                      Shubham Upadhyay <span className="text-[#71717a]">· Siren v{APP_VERSION}</span>
+                    </div>
+                    <div className="text-[#71717a] truncate">
+                      github.com/Shubham126710/Siren · ⌘K Commands · ← → Switch
+                    </div>
+                  </div>
+                  <a
+                    href="https://github.com/Shubham126710/Siren"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="h-7 px-2.5 border border-[#27272a] hover:border-[#f4f4f5] inline-flex items-center text-[9.5px] uppercase tracking-[0.06em] text-[#d4d4d8] hover:text-[#f4f4f5] shrink-0"
+                  >
+                    GitHub
+                  </a>
+                </div>
+              )}
+            </motion.div>
+          </AnimatePresence>
+
+          <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
             <MacActionButton
               label="Get Started"
               keycap="⏎"
@@ -259,14 +352,14 @@ export function CoverPage() {
         </div>
       </main>
 
-      {/* Siren 7-stage acoustic workflow rail */}
+      {/* Purposeful 4-section cover navigation rail */}
       <footer className="h-11 shrink-0 border-t border-[#1c1c1f] bg-black px-4 overflow-x-auto siren-scroll">
         <nav
-          aria-label="Siren acoustic workflow"
+          aria-label="Siren cover sections"
           className="h-full flex items-center justify-center gap-1 min-w-max mx-auto"
         >
-          {SIREN_STAGES.map((item, idx) => {
-            const active = item.id === stage.id;
+          {COVER_SECTIONS.map((item, idx) => {
+            const active = item.id === section.id;
             return (
               <div key={item.id} className="flex items-center gap-1">
                 <button
@@ -274,14 +367,22 @@ export function CoverPage() {
                   aria-pressed={active}
                   onClick={() => {
                     uiAudio.playTick();
-                    setActiveStageId(item.id);
+                    selectCoverSection(item.id);
                   }}
-                  className={`h-7 px-2.5 flex items-center gap-1.5 font-mono text-[10.5px] tracking-[0.04em] border transition-colors cursor-pointer ${
+                  className={`relative h-7 px-2.5 flex items-center gap-1.5 font-mono text-[10.5px] tracking-[0.04em] border transition-colors cursor-pointer ${
                     active
-                      ? "text-[#f4f4f5] border-[#f4f4f5]"
+                      ? "text-[#f4f4f5] border-transparent"
                       : "text-[#52525b] border-transparent hover:text-[#a1a1aa]"
                   }`}
                 >
+                  {active && (
+                    <motion.span
+                      layoutId="cover-section-indicator"
+                      transition={INDICATOR_SPRING}
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 border border-[#f4f4f5]"
+                    />
+                  )}
                   <span
                     className={`text-[9.5px] tabular-nums ${
                       active ? "text-[#a1a1aa]" : "text-[#3f3f46]"
@@ -291,7 +392,7 @@ export function CoverPage() {
                   </span>
                   <span>{item.label}</span>
                 </button>
-                {idx < SIREN_STAGES.length - 1 && (
+                {idx < COVER_SECTIONS.length - 1 && (
                   <span aria-hidden="true" className="text-[#27272a] font-mono text-[10px]">
                     →
                   </span>
@@ -302,7 +403,7 @@ export function CoverPage() {
           <span className="ml-3 flex items-center gap-1">
             <Keycap active={pressedKey === "←"}>←</Keycap>
             <Keycap active={pressedKey === "→"}>→</Keycap>
-            <Keycap>1–7</Keycap>
+            <Keycap>1–4</Keycap>
           </span>
         </nav>
       </footer>

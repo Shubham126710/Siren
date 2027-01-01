@@ -82,3 +82,49 @@ export const SIREN_STAGES: readonly SirenStage[] = [
 export function getStageById(id: SirenStageId): SirenStage {
   return SIREN_STAGES.find((stage) => stage.id === id) ?? SIREN_STAGES[0];
 }
+
+export type CoverSectionId = "spatial" | "devices" | "dsp" | "about";
+
+export interface CoverSection {
+  id: CoverSectionId;
+  index: string;
+  label: string;
+  summary: string;
+  /** Distinct ParticleAgent shader state mapped to each cover section. */
+  shaderState: ParticleAgentState;
+}
+
+export const COVER_SECTIONS: readonly CoverSection[] = [
+  {
+    id: "spatial",
+    index: "01",
+    label: "Spatial",
+    summary: "Live Bluetooth telemetry, verified ANC switching, and tactile desktop control.",
+    shaderState: "thinking",
+  },
+  {
+    id: "devices",
+    index: "02",
+    label: "Devices",
+    summary: "Multi-vendor driver registry for native macOS & Windows audio hardware.",
+    shaderState: "listening",
+  },
+  {
+    id: "dsp",
+    index: "03",
+    label: "DSP & Export",
+    summary: "Honest host-side EQ path when buds expose no custom hardware EQ slots.",
+    shaderState: "analyse",
+  },
+  {
+    id: "about",
+    index: "04",
+    label: "About",
+    summary: "Built by Shubham Upadhyay · Tauri v2, Rust, React 19, and monochrome craft.",
+    shaderState: "review",
+  },
+] as const;
+
+export function getCoverSectionById(id: CoverSectionId): CoverSection {
+  return COVER_SECTIONS.find((sec) => sec.id === id) ?? COVER_SECTIONS[0];
+}

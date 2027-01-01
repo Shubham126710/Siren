@@ -443,7 +443,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const [showParticleStage, setShowParticleStage] = useState(true);
   const [webglPaused, setWebglPaused] = useState(false);
-  const [activeStageId, setActiveStageId] = useState<SirenStageId>("connect");
+  const [activeStageId, setActiveStageId] = useState<SirenStageId>("spatial");
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [activeModal, setActiveModal] = useState<DocsModalKind>(null);
   const [pressedKey, setPressedKey] = useState<string | null>(null);
