@@ -11,7 +11,7 @@ import { isTauriRuntime } from "../../lib/audioBridge";
 import {
   HapticPattern,
   hapticGeneric,
-  isSupported as isHapticsSupported,
+  probeSupport as probeHapticsSupport,
   performNow,
 } from "../../lib/haptics";
 import { syncPresetsToCloud } from "../../lib/firebase";
@@ -63,6 +63,8 @@ export function SettingsTab() {
   const accountProvider = isAuthenticated
     ? getAuthProviderLabel(user, false)
     : authSession?.provider ?? "guest";
+  const accountPhoto = isAuthenticated ? user?.photoURL ?? null : null;
+  const [accountAvatarBroken, setAccountAvatarBroken] = useState(false);
   const accountInitial = (accountName || accountEmail || "G").trim().charAt(0).toUpperCase();
 
   const handleCloudSync = async () => {
@@ -105,8 +107,13 @@ export function SettingsTab() {
   const isConnected = device?.isConnected ?? false;
   const isTauri = isTauriRuntime();
   const [hapticsSupported, setHapticsSupported] = useState<boolean | null>(null);
+  const [hapticsDetail, setHapticsDetail] = useState<string>("Checking…");
+  const [lastHapticResult, setLastHapticResult] = useState<string>("No test fired yet");
   useEffect(() => {
-    void isHapticsSupported().then((ok) => setHapticsSupported(ok));
+    void probeHapticsSupport().then((info) => {
+      setHapticsSupported(info.supported);
+      setHapticsDetail(info.detail);
+    });
   }, []);
   const activeCaps = getDeviceCapabilities(device?.model);
   const adapterDescription = isTauri
@@ -267,17 +274,6 @@ export function SettingsTab() {
           <div className="flex items-center gap-2 shrink-0 flex-wrap justify-end">
             <button
               type="button"
-              data-fx="custom"
-              onPointerDown={() => {
-                performNow(HapticPattern.LevelChange, true);
-                uiAudio.playToggle(true);
-              }}
-              className="h-8 px-2.5 border border-[#27272a] hover:border-[#f4f4f5] font-mono text-[9.5px] uppercase tracking-[0.08em] text-[#d4d4d8] hover:text-[#f4f4f5] cursor-pointer"
-            >
-              Test Vibration
-            </button>
-            <button
-              type="button"
               role="switch"
               data-fx="custom"
               aria-checked={hapticsEnabled}
@@ -290,6 +286,42 @@ export function SettingsTab() {
             >
               {hapticsEnabled ? "On" : "Off"}
             </button>
+          </div>
+        </div>
+
+        {/* Dedicated Test Trackpad Haptic diagnostics row */}
+        <div className="border border-[#1c1c1f] bg-[#050506] px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="min-w-0 font-mono text-[10px] space-y-1">
+            <div className="text-[#a1a1aa] uppercase tracking-[0.08em]">
+              Test Trackpad Haptic{" "}
+              <span className="text-[#52525b]">· isSupported={String(hapticsSupported)}</span>
+            </div>
+            <div className="text-[#71717a] truncate">{hapticsDetail}</div>
+            <div className="text-[#d4d4d8] truncate">Last call: {lastHapticResult}</div>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
+            {(
+              [
+                ["Generic", HapticPattern.Generic],
+                ["Alignment", HapticPattern.Alignment],
+                ["LevelChange", HapticPattern.LevelChange],
+              ] as const
+            ).map(([label, pattern]) => (
+              <button
+                key={label}
+                type="button"
+                data-fx="custom"
+                onPointerDown={() => {
+                  performNow(pattern, true, (detail) => {
+                    setLastHapticResult(detail);
+                  });
+                }}
+                className="h-7 px-2.5 border border-[#27272a] hover:border-[#f4f4f5] font-mono text-[9.5px] uppercase tracking-[0.06em] text-[#d4d4d8] hover:text-[#f4f4f5] cursor-pointer"
+              >
+                {label}
+              </button>
+            ))}
           </div>
         </div>
 
@@ -374,12 +406,22 @@ export function SettingsTab() {
       {/* Session & Testing */}
       <section className="px-6 py-5 flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3 min-w-0">
-          <span
-            aria-hidden="true"
-            className="w-9 h-9 shrink-0 border border-[#27272a] bg-[#0a0a0c] font-mono text-[13px] font-medium text-[#f4f4f5] inline-flex items-center justify-center"
-          >
-            {accountInitial}
-          </span>
+          {accountPhoto && !accountAvatarBroken ? (
+            <img
+              src={accountPhoto}
+              alt={accountName}
+              referrerPolicy="no-referrer"
+              onError={() => setAccountAvatarBroken(true)}
+              className="w-9 h-9 shrink-0 border border-[#27272a] object-cover grayscale contrast-110"
+            />
+          ) : (
+            <span
+              aria-hidden="true"
+              className="w-9 h-9 shrink-0 border border-[#27272a] bg-[#0a0a0c] font-mono text-[13px] font-medium text-[#f4f4f5] inline-flex items-center justify-center"
+            >
+              {accountInitial}
+            </span>
+          )}
           <div className="min-w-0">
             <h3 className="text-[13px] font-medium text-[#f4f4f5] flex items-center gap-2 flex-wrap">
               <span className="truncate">{accountName}</span>

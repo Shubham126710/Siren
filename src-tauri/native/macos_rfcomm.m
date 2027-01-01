@@ -973,15 +973,18 @@ int32_t siren_bt_probe_device(
 // Immediate main-thread macOS Taptic Engine feedback (`NSHapticFeedbackPerformanceTimeNow`).
 // Called directly from Rust without awaiting plugin capability lookups so physical
 // trackpad clicks fire inside the user's pointerdown gesture window.
-void siren_haptic_perform(uint64_t pattern) {
+int siren_haptic_perform_diag(uint64_t pattern) {
     NSHapticFeedbackPattern p = NSHapticFeedbackPatternGeneric;
     switch (pattern) {
         case 0: p = NSHapticFeedbackPatternAlignment; break;
         case 1: p = NSHapticFeedbackPatternLevelChange; break;
         default: p = NSHapticFeedbackPatternGeneric; break;
     }
+    __block int flags = 0;
     dispatch_block_t fire = ^{
         @autoreleasepool {
+            if ([NSApp isActive]) flags |= 1;
+            if ([NSApp keyWindow] != nil) flags |= 2;
             [[NSHapticFeedbackManager defaultPerformer]
                 performFeedbackPattern:p
                        performanceTime:NSHapticFeedbackPerformanceTimeNow];
@@ -990,6 +993,11 @@ void siren_haptic_perform(uint64_t pattern) {
     if ([NSThread isMainThread]) {
         fire();
     } else {
-        dispatch_async(dispatch_get_main_queue(), fire);
+        dispatch_sync(dispatch_get_main_queue(), fire);
     }
+    return flags;
+}
+
+void siren_haptic_perform(uint64_t pattern) {
+    (void)siren_haptic_perform_diag(pattern);
 }

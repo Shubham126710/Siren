@@ -291,19 +291,31 @@ async fn save_offline_profiles(
 
 #[cfg(target_os = "macos")]
 extern "C" {
-    fn siren_haptic_perform(pattern: u64);
+    fn siren_haptic_perform_diag(pattern: u64) -> i32;
 }
 
 /// Immediate main-thread macOS Taptic Engine trigger (no-op on Windows/Linux).
+/// Returns a concise diagnostic readout describing timing and AppKit active/key state.
 #[tauri::command]
-fn trigger_haptic_now(pattern: u64) {
+fn trigger_haptic_now(pattern: u64) -> Result<String, String> {
+    let label = match pattern {
+        0 => "Alignment",
+        1 => "LevelChange",
+        2 => "Generic",
+        _ => return Err(format!("Unknown haptic pattern: {pattern}")),
+    };
     #[cfg(target_os = "macos")]
-    unsafe {
-        siren_haptic_perform(pattern);
+    {
+        let flags = unsafe { siren_haptic_perform_diag(pattern) };
+        let app_active = (flags & 1) != 0;
+        let has_key = (flags & 2) != 0;
+        Ok(format!(
+            "ok · {label} · Now (active={app_active}, keyWindow={has_key})"
+        ))
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = pattern;
+        Ok(format!("no-op · {label} (non-macOS)"))
     }
 }
 

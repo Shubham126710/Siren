@@ -270,6 +270,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [bringWindowToFront],
   );
 
+  // Persist displayName/profile in Firestore once per signed-in UID.
+  const syncedProfileUidRef = useRef<string | null>(null);
+
   // Restore persisted Firebase Auth session & listen for auth state transitions.
   useEffect(() => {
     if (!auth) {
@@ -283,6 +286,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setIsGuest(false);
         writeStoredGuest(false);
         setAuthError(null);
+        if (syncedProfileUidRef.current !== nextUser.uid) {
+          syncedProfileUidRef.current = nextUser.uid;
+          void upsertCloudProfile(nextUser).catch(() => {
+            // Non-blocking profile sync
+          });
+        }
+      } else {
+        syncedProfileUidRef.current = null;
       }
       setIsLoading(false);
     });

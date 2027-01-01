@@ -21,8 +21,14 @@ export const PerformanceTime = {
 export type PerformanceTimeValue =
   (typeof PerformanceTime)[keyof typeof PerformanceTime];
 
+export interface HapticSupportInfo {
+  supported: boolean;
+  detail: string;
+}
+
 let hapticsEnabledFlag = true;
 let supportCache: boolean | null = null;
+let supportDetail = "Unchecked";
 let supportProbe: Promise<boolean> | null = null;
 
 export function setHapticsEnabled(enabled: boolean): void {
@@ -33,20 +39,32 @@ export function isHapticsEnabled(): boolean {
   return hapticsEnabledFlag;
 }
 
-/** Check platform Taptic Engine availability (always false outside macOS Tauri). */
+/** Check platform Taptic Engine availability (surfaces real errors instead of swallowing). */
+export async function probeSupport(): Promise<HapticSupportInfo> {
+  if (!isTauriRuntime()) {
+    return { supported: false, detail: "Browser preview (no native Taptic Engine)" };
+  }
+  try {
+    const ok = await invoke<boolean>("plugin:tauri-macos-haptics|is_supported");
+    supportCache = ok === true;
+    supportDetail = supportCache
+      ? "true (macOS NSHapticFeedbackManager available)"
+      : "false (platform reported unsupported)";
+    return { supported: supportCache, detail: supportDetail };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    supportCache = null;
+    supportDetail = `plugin check error: ${msg}`;
+    console.warn("[siren-haptics] is_supported failed:", msg);
+    return { supported: false, detail: supportDetail };
+  }
+}
+
 export async function isSupported(): Promise<boolean> {
   if (!isTauriRuntime()) return false;
   if (supportCache !== null) return supportCache;
   if (!supportProbe) {
-    supportProbe = invoke<boolean>("plugin:tauri-macos-haptics|is_supported")
-      .then((ok) => {
-        supportCache = ok === true;
-        return supportCache;
-      })
-      .catch(() => {
-        supportCache = false;
-        return false;
-      });
+    supportProbe = probeSupport().then((info) => info.supported);
   }
   return supportProbe;
 }
@@ -59,18 +77,36 @@ export async function isSupported(): Promise<boolean> {
 export function performNow(
   pattern: HapticPatternValue,
   overrideEnabled = false,
+  onResult?: (result: string) => void,
 ): void {
-  if ((!overrideEnabled && !hapticsEnabledFlag) || !isTauriRuntime()) return;
-  if (supportCache === false) return;
+  if (!overrideEnabled && !hapticsEnabledFlag) return;
+  if (!isTauriRuntime()) {
+    onResult?.("skipped (browser preview)");
+    return;
+  }
 
-  // Fire native main-thread AppKit command immediately (no awaiting isSupported()).
-  void invoke<void>("trigger_haptic_now", { pattern }).catch(() => {
-    // Fallback to tauri-macos-haptics plugin command if custom command unavailable.
-    void invoke<void>("plugin:tauri-macos-haptics|perform", {
-      pattern,
-      performanceTime: PerformanceTime.Now,
-    }).catch(() => {});
-  });
+  // Fire native main-thread AppKit command immediately (never gate behind async isSupported()).
+  void invoke<string>("trigger_haptic_now", { pattern })
+    .then((detail) => {
+      onResult?.(detail);
+    })
+    .catch((err) => {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.warn("[siren-haptics] trigger_haptic_now failed:", msg);
+      // Fallback to tauri-macos-haptics plugin command with Now timing.
+      void invoke<void>("plugin:tauri-macos-haptics|perform", {
+        pattern,
+        performanceTime: PerformanceTime.Now,
+      })
+        .then(() => {
+          onResult?.(`ok · plugin fallback (pattern=${pattern}, Now)`);
+        })
+        .catch((pluginErr) => {
+          const pMsg = pluginErr instanceof Error ? pluginErr.message : String(pluginErr);
+          console.warn("[siren-haptics] plugin perform failed:", pMsg);
+          onResult?.(`error · ${msg} | fallback: ${pMsg}`);
+        });
+    });
 }
 
 /** Backwards-compatible async API that always defaults to immediate `Now` timing. */
@@ -88,8 +124,8 @@ export async function perform(
       pattern,
       performanceTime,
     });
-  } catch {
-    // Safe no-op on non-macOS or unsupported hardware.
+  } catch (err) {
+    console.warn("[siren-haptics] perform failed:", err);
   }
 }
 

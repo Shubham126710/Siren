@@ -1,3 +1,4 @@
+import { useState } from "react";
 import {
   Activity,
   Bookmark,
@@ -59,6 +60,8 @@ export function Sidebar() {
   const { user, isAuthenticated, signOut: authSignOut } = useAuth();
   const userName = isAuthenticated ? getAuthDisplayName(user, false) : null;
   const userEmail = isAuthenticated ? user?.email ?? null : null;
+  const userPhoto = isAuthenticated ? user?.photoURL ?? null : null;
+  const [avatarBroken, setAvatarBroken] = useState(false);
   const userInitial = (userName ?? userEmail ?? "S").trim().charAt(0).toUpperCase();
 
   const handleSignOut = async () => {
@@ -208,16 +211,29 @@ export function Sidebar() {
             collapsed ? "justify-center px-0" : "px-3 gap-2"
           }`}
         >
-          <span
-            aria-hidden="true"
-            className="w-5 h-5 shrink-0 border border-[#27272a] bg-[#0a0a0c] font-mono text-[9.5px] font-medium text-[#f4f4f5] inline-flex items-center justify-center"
-          >
-            {userInitial}
-          </span>
+          {userPhoto && !avatarBroken ? (
+            <img
+              src={userPhoto}
+              alt={userName ?? "Account"}
+              referrerPolicy="no-referrer"
+              onError={() => setAvatarBroken(true)}
+              className="w-5 h-5 shrink-0 border border-[#27272a] object-cover grayscale contrast-110"
+            />
+          ) : (
+            <span
+              aria-hidden="true"
+              className="w-5 h-5 shrink-0 border border-[#27272a] bg-[#0a0a0c] font-mono text-[9.5px] font-medium text-[#f4f4f5] inline-flex items-center justify-center"
+            >
+              {userInitial}
+            </span>
+          )}
           {!collapsed && (
             <>
-              <span className="min-w-0 flex-1 font-mono text-[10px] text-[#a1a1aa] truncate">
-                {userEmail ?? userName}
+              <span
+                title={userEmail ?? userName ?? undefined}
+                className="min-w-0 flex-1 text-[11.5px] font-medium text-[#e4e4e7] truncate"
+              >
+                {userName ?? userEmail}
               </span>
               <button
                 type="button"
