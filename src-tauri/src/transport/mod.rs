@@ -281,6 +281,7 @@ pub struct MultiVendorTransport {
     realme: realme::RealmeDriver,
     generic: generic_bt::GenericBtDriver,
     active_vendor: VendorKind,
+    active_address: Option<String>,
 }
 
 impl MultiVendorTransport {
@@ -290,6 +291,7 @@ impl MultiVendorTransport {
             realme: realme::RealmeDriver::new(),
             generic: generic_bt::GenericBtDriver::new(),
             active_vendor: VendorKind::Soundcore,
+            active_address: None,
         }
     }
 
@@ -339,6 +341,7 @@ impl HeadsetTransport for MultiVendorTransport {
             self.disconnect_active();
             self.active_vendor = vendor;
         }
+        self.active_address = Some(trimmed.to_string());
 
         match vendor {
             VendorKind::Soundcore => self.soundcore.connect_headset(trimmed),
@@ -354,6 +357,7 @@ impl HeadsetTransport for MultiVendorTransport {
     }
 
     fn disconnect_headset(&mut self) -> Result<(), String> {
+        self.active_address = None;
         match self.active_vendor {
             VendorKind::Soundcore => self.soundcore.disconnect_headset(),
             VendorKind::Realme => self.realme.disconnect_headset(),
@@ -367,22 +371,28 @@ impl HeadsetTransport for MultiVendorTransport {
             VendorKind::Realme => self.realme.get_headset_telemetry()?,
             VendorKind::GenericBt => self.generic.get_headset_telemetry()?,
         };
-        if self.active_vendor == VendorKind::Realme {
-            if let Some(target_addr) = self.realme.active_address() {
-                let target_norm = normalize_mac_address(target_addr);
-                if let Ok(list) = self.soundcore.list_paired_audio_devices() {
-                    if let Some(dev) = list
-                        .into_iter()
-                        .find(|d| normalize_mac_address(&d.address) == target_norm)
-                    {
-                        if !dev.is_connected {
-                            snapshot.link_state = "disconnected".to_string();
-                            snapshot.battery = 0;
-                            snapshot.battery_reported = false;
-                            snapshot.charging = false;
-                        } else {
-                            snapshot.link_state = "connected".to_string();
+        let target_addr_opt = self
+            .active_address
+            .as_deref()
+            .or_else(|| self.realme.active_address());
+        if let Some(target_addr) = target_addr_opt {
+            let target_norm = normalize_mac_address(target_addr);
+            if let Ok(list) = self.soundcore.list_paired_audio_devices() {
+                if let Some(dev) = list
+                    .into_iter()
+                    .find(|d| normalize_mac_address(&d.address) == target_norm)
+                {
+                    if !dev.is_connected {
+                        snapshot.link_state = "disconnected".to_string();
+                        snapshot.battery = 0;
+                        snapshot.battery_reported = false;
+                        snapshot.charging = false;
+                        snapshot.secondary_device = SecondaryDeviceStatus::default();
+                        if self.active_vendor == VendorKind::Soundcore {
+                            snapshot.codec = "RFCOMM / SPP (idle)".to_string();
                         }
+                    } else if self.active_vendor == VendorKind::Realme {
+                        snapshot.link_state = "connected".to_string();
                     }
                 }
             }
@@ -439,6 +449,20 @@ impl HeadsetTransport for MultiVendorTransport {
     }
 
     fn ensure_live_session(&mut self) {
+        if let Some(target_addr) = self.active_address.clone() {
+            let target_norm = normalize_mac_address(&target_addr);
+            if let Ok(list) = self.soundcore.list_paired_audio_devices() {
+                if let Some(dev) = list
+                    .into_iter()
+                    .find(|d| normalize_mac_address(&d.address) == target_norm)
+                {
+                    if !dev.is_connected && self.active_vendor == VendorKind::Soundcore {
+                        let _ = self.soundcore.disconnect_headset();
+                        return;
+                    }
+                }
+            }
+        }
         if self.active_vendor == VendorKind::Realme {
             self.realme.ensure_opov1_live();
         }
@@ -1669,10 +1693,16 @@ impl HeadsetTransport for MacOsSoundcoreTransport {
 
     fn get_headset_telemetry(&self) -> Result<HeadsetTelemetry, String> {
         let mut snapshot = self.telemetry.clone();
-        if let Some((pct, charging)) = read_macos_accessory_battery(&snapshot.device_name) {
-            snapshot.battery = pct;
-            snapshot.battery_reported = true;
-            snapshot.charging = charging;
+        if snapshot.link_state == "connected" {
+            if let Some((pct, charging)) = read_macos_accessory_battery(&snapshot.device_name) {
+                snapshot.battery = pct;
+                snapshot.battery_reported = true;
+                snapshot.charging = charging;
+            }
+        } else {
+            snapshot.battery = 0;
+            snapshot.battery_reported = false;
+            snapshot.charging = false;
         }
         Ok(snapshot)
     }

@@ -75,7 +75,7 @@ export type DocsModalKind =
   | null;
 
 function isValidRssi(rssi: number | undefined): rssi is number {
-  return typeof rssi === "number" && rssi < 0 && rssi > -120;
+  return typeof rssi === "number" && rssi < 0 && rssi > -99;
 }
 
 function isFlatBands(bands: readonly number[]): boolean {
@@ -1390,6 +1390,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setTelemetryCodec(payload.codec);
       setCharging(payload.charging);
       if (payload.linkState !== "connected") {
+        setPairedRssi(null);
         setActiveEqPresetId(null);
         setPairedHosts([]);
         setTouchBindings([]);

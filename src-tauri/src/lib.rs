@@ -1081,7 +1081,7 @@ pub fn run() {
                 let mut last_telemetry: Option<HeadsetTelemetry> = None;
                 let mut last_trace_len: usize = 0;
                 loop {
-                    std::thread::sleep(std::time::Duration::from_secs(15));
+                    std::thread::sleep(std::time::Duration::from_secs(4));
                     // Use try_lock so background polls never pile up behind user actions
                     // (Retry ch.6, Read Live 0x0108, ANC toggle, or DROP).
                     let (tel_opt, trace_opt) = match transport_arc.try_lock() {
