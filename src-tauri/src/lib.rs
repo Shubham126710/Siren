@@ -479,18 +479,28 @@ fn start_oauth_loopback(app: AppHandle) -> Result<OAuthLoopbackInfo, String> {
 }
 
 #[tauri::command]
-fn get_system_volume() -> volume::SystemVolumeState {
-    volume::get_volume()
+async fn get_system_volume() -> volume::SystemVolumeState {
+    async_runtime::spawn_blocking(volume::get_volume)
+        .await
+        .unwrap_or(volume::SystemVolumeState {
+            volume: 0,
+            muted: false,
+            available: false,
+        })
 }
 
 #[tauri::command]
-fn set_system_volume(percent: i32) -> Result<volume::SystemVolumeState, String> {
-    volume::set_volume(percent)
+async fn set_system_volume(percent: i32) -> Result<volume::SystemVolumeState, String> {
+    async_runtime::spawn_blocking(move || volume::set_volume(percent))
+        .await
+        .map_err(|err| format!("Volume worker failed: {err}"))?
 }
 
 #[tauri::command]
-fn toggle_system_mute() -> Result<volume::SystemVolumeState, String> {
-    volume::toggle_mute()
+async fn toggle_system_mute() -> Result<volume::SystemVolumeState, String> {
+    async_runtime::spawn_blocking(volume::toggle_mute)
+        .await
+        .map_err(|err| format!("Mute worker failed: {err}"))?
 }
 
 #[tauri::command]

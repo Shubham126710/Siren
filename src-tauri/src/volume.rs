@@ -48,7 +48,12 @@ pub fn set_volume(percent: i32) -> Result<SystemVolumeState, String> {
     if rc != 0 {
         return Err("Active macOS output device does not support volume control.".to_string());
     }
-    Ok(get_volume())
+    // Return target state directly (avoids a redundant CoreAudio read-back per drag tick).
+    Ok(SystemVolumeState {
+        volume: clamped,
+        muted: clamped == 0,
+        available: true,
+    })
 }
 
 #[cfg(target_os = "macos")]

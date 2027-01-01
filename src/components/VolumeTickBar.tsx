@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Volume2, VolumeX } from "lucide-react";
-import { hapticLevelChange } from "../lib/haptics";
+import { hapticAlignment, hapticLevelChange } from "../lib/haptics";
 import {
   getSystemVolume,
   setSystemVolume,
@@ -9,8 +9,9 @@ import {
 } from "../lib/systemVolume";
 import { uiAudio } from "../lib/uiAudio";
 
-const POLL_MS = 1500;
-const DRAG_COOLDOWN_MS = 450;
+const POLL_MS = 1800;
+const DRAG_COOLDOWN_MS = 500;
+const DETENT_MIN_GAP_MS = 34;
 
 export interface VolumeTickBarProps {
   ticks?: number;
@@ -19,8 +20,12 @@ export interface VolumeTickBarProps {
 /**
  * Interactive segmented vertical tick-bar OS output volume control matching
  * `TickBatteryMeter` geometry pixel-for-pixel.
- * Supports click/drag scrubbing, scroll wheel nudges (±2%), mute toggle, and
- * lightweight external volume key sync (F10/F11/F12) without fighting drags.
+ *
+ * Performance & feel:
+ * - Zero CSS lag during drags; tick heights & fills update instantaneously.
+ * - Single-flight coalesced IPC queue: at most ONE CoreAudio write is ever in
+ *   flight, dropping stale intermediate values so dragging never lags on BT.
+ * - Tactile detent ticks + subtle leading-edge tick pop on every bar crossing.
  */
 export function VolumeTickBar({ ticks = 28 }: VolumeTickBarProps) {
   const [state, setState] = useState<SystemVolumeState>({
@@ -28,19 +33,60 @@ export function VolumeTickBar({ ticks = 28 }: VolumeTickBarProps) {
     muted: false,
     available: false,
   });
+  const [isDragging, setIsDragging] = useState(false);
+  const [hoverTick, setHoverTick] = useState<number | null>(null);
+
   const trackRef = useRef<HTMLDivElement>(null);
   const draggingRef = useRef(false);
+  const rectRef = useRef<DOMRect | null>(null);
   const lastDragEndRef = useRef(0);
-  const lastTickStepRef = useRef(-1);
-  const lastWriteRef = useRef(0);
+  const lastTickIdxRef = useRef(-1);
+  const lastDetentAtRef = useRef(0);
+
+  // Single-flight coalesced CoreAudio write queue (drops stale intermediate moves).
+  const inFlightWriteRef = useRef(false);
+  const queuedVolumeRef = useRef<number | null>(null);
+
+  const flushWriteQueue = useCallback(() => {
+    if (inFlightWriteRef.current) return;
+    const next = queuedVolumeRef.current;
+    if (next === null) return;
+    queuedVolumeRef.current = null;
+    inFlightWriteRef.current = true;
+
+    void setSystemVolume(next)
+      .catch(() => {
+        // Ignore transient write errors while dragging; final sync reconciles.
+      })
+      .finally(() => {
+        inFlightWriteRef.current = false;
+        if (queuedVolumeRef.current !== null) {
+          flushWriteQueue();
+        }
+      });
+  }, []);
+
+  const enqueueVolumeWrite = useCallback(
+    (percent: number) => {
+      queuedVolumeRef.current = Math.max(0, Math.min(100, Math.round(percent)));
+      flushWriteQueue();
+    },
+    [flushWriteQueue],
+  );
 
   const syncFromOs = useCallback(async () => {
-    if (draggingRef.current) return;
+    if (draggingRef.current || inFlightWriteRef.current) return;
     if (Date.now() - lastDragEndRef.current < DRAG_COOLDOWN_MS) return;
     const next = await getSystemVolume();
-    if (draggingRef.current) return;
+    if (draggingRef.current || inFlightWriteRef.current) return;
     if (Date.now() - lastDragEndRef.current < DRAG_COOLDOWN_MS) return;
-    setState(next);
+    setState((prev) =>
+      prev.volume === next.volume &&
+      prev.muted === next.muted &&
+      prev.available === next.available
+        ? prev
+        : next,
+    );
   }, []);
 
   useEffect(() => {
@@ -50,6 +96,7 @@ export function VolumeTickBar({ ticks = 28 }: VolumeTickBarProps) {
     }, POLL_MS);
     const onFocus = () => void syncFromOs();
     const onMuteEvent = () => {
+      lastDragEndRef.current = 0;
       void syncFromOs();
     };
     window.addEventListener("focus", onFocus);
@@ -61,63 +108,73 @@ export function VolumeTickBar({ ticks = 28 }: VolumeTickBarProps) {
     };
   }, [syncFromOs]);
 
-  const applyVolume = useCallback((nextPercent: number, feedback = true) => {
-    const clamped = Math.max(0, Math.min(100, Math.round(nextPercent)));
-    setState((prev) => ({
-      ...prev,
-      volume: clamped,
-      muted: clamped > 0 ? false : prev.muted,
-    }));
+  const applyVolume = useCallback(
+    (nextPercent: number, feedback = true) => {
+      const clamped = Math.max(0, Math.min(100, Math.round(nextPercent)));
+      setState((prev) => ({
+        ...prev,
+        volume: clamped,
+        muted: clamped > 0 ? false : prev.muted,
+      }));
 
-    if (feedback) {
-      const step = Math.round(clamped / 4);
-      if (step !== lastTickStepRef.current) {
-        lastTickStepRef.current = step;
-        uiAudio.playTick();
-        if (clamped === 0 || clamped === 100) {
-          hapticLevelChange();
+      if (feedback) {
+        const tickIdx = Math.round((clamped / 100) * ticks);
+        if (tickIdx !== lastTickIdxRef.current) {
+          lastTickIdxRef.current = tickIdx;
+          const now = performance.now();
+          if (now - lastDetentAtRef.current >= DETENT_MIN_GAP_MS) {
+            lastDetentAtRef.current = now;
+            uiAudio.playTick();
+            if (clamped === 0 || clamped === 100) {
+              hapticLevelChange();
+            } else {
+              hapticAlignment();
+            }
+          }
         }
       }
-    }
 
-    const now = performance.now();
-    if (now - lastWriteRef.current >= 28 || clamped === 0 || clamped === 100) {
-      lastWriteRef.current = now;
-      void setSystemVolume(clamped).catch(() => {
-        void syncFromOs();
-      });
-    }
-  }, [syncFromOs]);
+      enqueueVolumeWrite(clamped);
+    },
+    [enqueueVolumeWrite, ticks],
+  );
 
   const percentFromClientX = useCallback((clientX: number): number => {
-    const el = trackRef.current;
-    if (!el) return state.volume;
-    const rect = el.getBoundingClientRect();
-    if (rect.width <= 0) return state.volume;
+    const rect = rectRef.current ?? trackRef.current?.getBoundingClientRect();
+    if (!rect || rect.width <= 0) return state.volume;
     const ratio = (clientX - rect.left) / rect.width;
     return Math.max(0, Math.min(100, Math.round(ratio * 100)));
   }, [state.volume]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!state.available || e.button !== 0) return;
+    rectRef.current = e.currentTarget.getBoundingClientRect();
     draggingRef.current = true;
+    setIsDragging(true);
+    lastTickIdxRef.current = -1;
+    uiAudio.unlock();
     e.currentTarget.setPointerCapture(e.pointerId);
-    applyVolume(percentFromClientX(e.clientX), true);
+    const val = percentFromClientX(e.clientX);
+    setHoverTick(Math.round((val / 100) * (ticks - 1)));
+    applyVolume(val, true);
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!draggingRef.current || !state.available) return;
-    applyVolume(percentFromClientX(e.clientX), true);
+    if (!state.available) return;
+    const val = percentFromClientX(e.clientX);
+    setHoverTick(Math.round((val / 100) * (ticks - 1)));
+    if (!draggingRef.current) return;
+    applyVolume(val, true);
   };
 
   const finishDrag = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!draggingRef.current) return;
     draggingRef.current = false;
+    setIsDragging(false);
+    rectRef.current = null;
     lastDragEndRef.current = Date.now();
     const finalVal = percentFromClientX(e.clientX);
-    void setSystemVolume(finalVal)
-      .then((res) => setState(res))
-      .catch(() => void syncFromOs());
+    enqueueVolumeWrite(finalVal);
     try {
       e.currentTarget.releasePointerCapture(e.pointerId);
     } catch {
@@ -136,9 +193,12 @@ export function VolumeTickBar({ ticks = 28 }: VolumeTickBarProps) {
 
   const handleMuteToggle = () => {
     if (!state.available) return;
+    const nextMuted = !state.muted;
     hapticLevelChange();
-    uiAudio.playToggle(state.muted);
+    uiAudio.playToggle(!nextMuted);
     lastDragEndRef.current = Date.now();
+    // Optimistic instant visual toggle before IPC resolves.
+    setState((prev) => ({ ...prev, muted: nextMuted }));
     void toggleSystemMute()
       .then((res) => setState(res))
       .catch(() => void syncFromOs());
@@ -148,6 +208,7 @@ export function VolumeTickBar({ ticks = 28 }: VolumeTickBarProps) {
     ? Math.round((state.volume / 100) * ticks)
     : 0;
   const mutedVisual = !state.available || state.muted;
+  const activeEdgeIdx = Math.max(0, filledCount - 1);
 
   return (
     <div
@@ -180,36 +241,56 @@ export function VolumeTickBar({ ticks = 28 }: VolumeTickBarProps) {
         onPointerMove={handlePointerMove}
         onPointerUp={finishDrag}
         onPointerCancel={finishDrag}
+        onPointerLeave={() => {
+          if (!draggingRef.current) setHoverTick(null);
+        }}
         onWheel={handleWheel}
         onKeyDown={(e) => {
           if (!state.available) return;
           if (e.key === "ArrowRight" || e.key === "ArrowUp") {
             e.preventDefault();
+            lastDragEndRef.current = Date.now();
             applyVolume(state.volume + 5, true);
           } else if (e.key === "ArrowLeft" || e.key === "ArrowDown") {
             e.preventDefault();
+            lastDragEndRef.current = Date.now();
             applyVolume(state.volume - 5, true);
           } else if (e.key.toLowerCase() === "m") {
             e.preventDefault();
             handleMuteToggle();
           }
         }}
-        className={`flex-1 flex items-center justify-between gap-[3px] h-4 select-none touch-none focus:outline-none ${
-          state.available ? "cursor-ew-resize" : "cursor-not-allowed"
+        className={`flex-1 flex items-center justify-between gap-[3px] h-5 select-none touch-none focus:outline-none ${
+          state.available
+            ? isDragging
+              ? "cursor-grabbing"
+              : "cursor-ew-resize"
+            : "cursor-not-allowed"
         }`}
       >
         {Array.from({ length: ticks }).map((_, idx) => {
           const isFilled = idx < filledCount;
+          const isEdge = isDragging && idx === activeEdgeIdx;
+          const isHoverNear =
+            !isDragging &&
+            hoverTick !== null &&
+            Math.abs(idx - hoverTick) === 0;
+          const heightPx = isEdge ? 20 : isHoverNear ? 18 : 16;
+
           return (
             <span
               key={idx}
-              className="w-[2px] h-full shrink-0 transition-colors duration-100 ease-out pointer-events-none"
+              className="w-[2px] shrink-0 pointer-events-none"
               style={{
+                height: `${heightPx}px`,
                 backgroundColor: isFilled
                   ? mutedVisual
                     ? "#52525b"
                     : "#ffffff"
-                  : "#1f1f22",
+                  : isHoverNear
+                    ? "#3f3f46"
+                    : "#1f1f22",
+                transition: isDragging ? "none" : "height 90ms ease-out, background-color 80ms ease-out",
               }}
             />
           );

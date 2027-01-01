@@ -1146,7 +1146,20 @@ int32_t siren_audio_set_volume(int32_t percent) {
     if (percent > 100) percent = 100;
     if (!set_output_volume_scalar(device, (Float32)percent / 100.0f)) return -1;
     if (percent > 0) {
-        (void)siren_audio_set_mute(0);
+        // Only issue the mute write if actually muted (avoids doubling BT CoreAudio IPC per tick).
+        UInt32 muted = 0;
+        UInt32 size = sizeof(muted);
+        AudioObjectPropertyAddress mute_addr = {
+            kAudioDevicePropertyMute,
+            kAudioDevicePropertyScopeOutput,
+            kAudioObjectPropertyElementMain
+        };
+        if (AudioObjectHasProperty(device, &mute_addr) &&
+            AudioObjectGetPropertyData(device, &mute_addr, 0, NULL, &size, &muted) == noErr &&
+            muted != 0) {
+            UInt32 off = 0;
+            AudioObjectSetPropertyData(device, &mute_addr, 0, NULL, sizeof(off), &off);
+        }
     }
     return 0;
 }
