@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
 use tauri::{AppHandle, Manager};
@@ -16,6 +17,10 @@ pub struct OfflinePreset {
     pub bands: [i8; EQ_BAND_COUNT],
     #[serde(default)]
     pub is_custom: bool,
+    #[serde(default)]
+    pub updated_at: Option<String>,
+    #[serde(default)]
+    pub deleted_at: Option<String>,
 }
 
 fn default_true() -> bool {
@@ -46,6 +51,8 @@ pub struct OfflineProfileStore {
     pub sound_enabled: bool,
     #[serde(default = "default_sound_volume")]
     pub sound_volume: u8,
+    #[serde(default = "default_true")]
+    pub auto_sync_presets: bool,
 }
 
 impl Default for OfflineProfileStore {
@@ -61,8 +68,49 @@ impl Default for OfflineProfileStore {
             haptics_enabled: true,
             sound_enabled: true,
             sound_volume: 55,
+            auto_sync_presets: true,
         }
     }
+}
+
+/// Pure Last-Write-Wins merge helper matching the frontend Firestore sync engine.
+/// Keeps tombstones (`deleted_at.is_some()`) so offline deletions never resurrect.
+#[allow(dead_code)]
+pub fn merge_presets_lww(
+    local: &[OfflinePreset],
+    remote: &[OfflinePreset],
+) -> (Vec<OfflinePreset>, Vec<OfflinePreset>) {
+    let mut by_id: HashMap<String, OfflinePreset> = HashMap::new();
+    let mut remote_map: HashMap<String, &OfflinePreset> = HashMap::new();
+
+    for r in remote {
+        remote_map.insert(r.id.clone(), r);
+        by_id.insert(r.id.clone(), r.clone());
+    }
+
+    let mut to_push = Vec::new();
+    for l in local {
+        let local_ts = l.updated_at.as_deref().unwrap_or("");
+        match remote_map.get(&l.id) {
+            None => {
+                to_push.push(l.clone());
+                by_id.insert(l.id.clone(), l.clone());
+            }
+            Some(r) => {
+                let remote_ts = r.updated_at.as_deref().unwrap_or("");
+                if local_ts > remote_ts {
+                    to_push.push(l.clone());
+                    by_id.insert(l.id.clone(), l.clone());
+                } else {
+                    by_id.insert(r.id.clone(), (*r).clone());
+                }
+            }
+        }
+    }
+
+    let mut merged: Vec<OfflinePreset> = by_id.into_values().collect();
+    merged.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+    (merged, to_push)
 }
 
 fn profiles_path(app: &AppHandle) -> Result<PathBuf, String> {
@@ -98,4 +146,48 @@ pub fn save_profiles(app: &AppHandle, store: &OfflineProfileStore) -> Result<(),
     fs::rename(&tmp_path, &path)
         .map_err(|err| format!("Failed to finalize profiles.json: {err}"))?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn preset(id: &str, label: &str, updated: &str, deleted: Option<&str>) -> OfflinePreset {
+        OfflinePreset {
+            id: id.to_string(),
+            label: label.to_string(),
+            description: String::new(),
+            bands: [0; 8],
+            is_custom: true,
+            updated_at: Some(updated.to_string()),
+            deleted_at: deleted.map(|s| s.to_string()),
+        }
+    }
+
+    #[test]
+    fn lww_merge_handles_local_only_remote_only_and_tombstones() {
+        let local = vec![
+            preset("local-only", "Local", "2027-01-01T10:00:00Z", None),
+            preset("shared-new-local", "New Local", "2027-01-01T12:00:00Z", None),
+            preset(
+                "deleted-local",
+                "Deleted",
+                "2027-01-01T13:00:00Z",
+                Some("2027-01-01T13:00:00Z"),
+            ),
+        ];
+        let remote = vec![
+            preset("remote-only", "Remote", "2027-01-01T09:00:00Z", None),
+            preset("shared-new-local", "Old Remote", "2027-01-01T11:00:00Z", None),
+            preset("deleted-local", "Deleted", "2027-01-01T11:00:00Z", None),
+        ];
+
+        let (merged, to_push) = merge_presets_lww(&local, &remote);
+        assert_eq!(merged.len(), 4);
+        assert_eq!(to_push.len(), 3);
+        let shared = merged.iter().find(|p| p.id == "shared-new-local").unwrap();
+        assert_eq!(shared.label, "New Local");
+        let del = merged.iter().find(|p| p.id == "deleted-local").unwrap();
+        assert!(del.deleted_at.is_some());
+    }
 }

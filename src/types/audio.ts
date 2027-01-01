@@ -46,6 +46,8 @@ export interface EqPreset {
   description: string;
   bands: number[];
   isCustom?: boolean;
+  updatedAt?: string | null;
+  deletedAt?: string | null;
 }
 
 export interface AuthSession {

@@ -14,7 +14,7 @@ import {
   probeSupport as probeHapticsSupport,
   performNow,
 } from "../../lib/haptics";
-import { syncPresetsToCloud } from "../../lib/firebase";
+import { formatSyncStatusLabel } from "../../lib/presetSync";
 import { uiAudio } from "../../lib/uiAudio";
 import {
   formatSupportBadge,
@@ -28,7 +28,11 @@ export function SettingsTab() {
   const {
     device,
     authSession,
-    customPresets,
+    autoSyncPresets,
+    toggleAutoSyncPresets,
+    cloudSyncState,
+    lastCloudSyncAt,
+    requestCloudSync,
     selectedDeviceId,
     isConnUpdating,
     isSwitchingDevice,
@@ -51,8 +55,13 @@ export function SettingsTab() {
   } = useApp();
 
   const { user, isAuthenticated, isGuest, signOut: authSignOut } = useAuth();
-  const [cloudSyncStatus, setCloudSyncStatus] = useState<string | null>(null);
-  const [isCloudSyncing, setIsCloudSyncing] = useState(false);
+  const syncLabel = formatSyncStatusLabel(cloudSyncState, lastCloudSyncAt);
+  const isCloudSyncing = cloudSyncState === "syncing";
+
+  const handleCloudSync = () => {
+    if (!user || isCloudSyncing) return;
+    requestCloudSync();
+  };
 
   const accountName = isAuthenticated
     ? getAuthDisplayName(user, false)
@@ -66,38 +75,6 @@ export function SettingsTab() {
   const accountPhoto = isAuthenticated ? user?.photoURL ?? null : null;
   const [accountAvatarBroken, setAccountAvatarBroken] = useState(false);
   const accountInitial = (accountName || accountEmail || "G").trim().charAt(0).toUpperCase();
-
-  const handleCloudSync = async () => {
-    if (!user || isCloudSyncing) return;
-    setIsCloudSyncing(true);
-    setCloudSyncStatus(null);
-    const res = await syncPresetsToCloud(
-      user.uid,
-      customPresets.map((p) => ({
-        id: p.id,
-        label: p.label,
-        description: p.description,
-        bands: [
-          Math.round(p.bands[0] ?? 0),
-          Math.round(p.bands[1] ?? 0),
-          Math.round(p.bands[2] ?? 0),
-          Math.round(p.bands[3] ?? 0),
-          Math.round(p.bands[4] ?? 0),
-          Math.round(p.bands[5] ?? 0),
-          Math.round(p.bands[6] ?? 0),
-          Math.round(p.bands[7] ?? 0),
-        ],
-        isCustom: true,
-      })),
-      device?.model ?? "A3004",
-    );
-    setIsCloudSyncing(false);
-    setCloudSyncStatus(
-      res.error
-        ? `Sync error: ${res.error}`
-        : `Synced ${res.synced} custom preset${res.synced === 1 ? "" : "s"}`,
-    );
-  };
 
   const handleSignOut = async () => {
     await authSignOut();
@@ -430,21 +407,36 @@ export function SettingsTab() {
               </span>
             </h3>
             <p className="font-mono text-[10.5px] text-[#52525b] mt-0.5 truncate">
-              {cloudSyncStatus ?? accountEmail}
+              {accountEmail} · <span className="text-[#a1a1aa]">{syncLabel}</span>
             </p>
           </div>
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
           {isAuthenticated && (
-            <button
-              type="button"
-              disabled={isCloudSyncing}
-              onClick={() => void handleCloudSync()}
-              className="h-8 px-3 border border-[#1c1c1f] hover:border-[#f4f4f5] font-mono text-[10.5px] uppercase tracking-[0.06em] text-[#d4d4d8] hover:text-[#f4f4f5] cursor-pointer disabled:opacity-45"
-            >
-              {isCloudSyncing ? "Syncing…" : "Sync Presets"}
-            </button>
+            <>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={autoSyncPresets}
+                onClick={toggleAutoSyncPresets}
+                className={`h-8 px-3 border font-mono text-[10px] uppercase tracking-[0.06em] cursor-pointer ${
+                  autoSyncPresets
+                    ? "border-[#f4f4f5] bg-[#f4f4f5] text-black"
+                    : "border-[#1c1c1f] bg-black text-[#71717a] hover:border-[#3f3f46]"
+                }`}
+              >
+                Auto-Sync {autoSyncPresets ? "On" : "Off"}
+              </button>
+              <button
+                type="button"
+                disabled={isCloudSyncing}
+                onClick={handleCloudSync}
+                className="h-8 px-3 border border-[#1c1c1f] hover:border-[#f4f4f5] font-mono text-[10.5px] uppercase tracking-[0.06em] text-[#d4d4d8] hover:text-[#f4f4f5] cursor-pointer disabled:opacity-45"
+              >
+                {isCloudSyncing ? "Syncing…" : "Sync Now"}
+              </button>
+            </>
           )}
           <button
             type="button"

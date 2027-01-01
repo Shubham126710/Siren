@@ -116,15 +116,20 @@ export async function syncPresetsToCloud(
     await Promise.all(
       presets.map((preset) => {
         const safeId = preset.id.slice(0, 120);
+        const updatedIso = preset.updatedAt ?? new Date().toISOString();
+        const payload: Record<string, unknown> = {
+          id: safeId,
+          deviceModel: safeModel,
+          name: (preset.label || "Untitled Preset").slice(0, 80),
+          bands: toBands8(preset.bands),
+          updatedAt: updatedIso,
+        };
+        if (preset.deletedAt !== undefined) {
+          payload.deletedAt = preset.deletedAt ?? null;
+        }
         return setDoc(
           doc(db!, "users", userId, "eq_presets", safeId),
-          {
-            id: safeId,
-            deviceModel: safeModel,
-            name: (preset.label || "Untitled Preset").slice(0, 80),
-            bands: toBands8(preset.bands),
-            updatedAt: serverTimestamp(),
-          },
+          payload,
           { merge: true },
         );
       }),
@@ -158,6 +163,14 @@ export async function fetchCloudPresets(
         name?: string;
         deviceModel?: string;
         bands?: number[];
+        updatedAt?: string | { toDate?: () => Date } | null;
+        deletedAt?: string | { toDate?: () => Date } | null;
+      };
+      const toIso = (val: string | { toDate?: () => Date } | null | undefined): string | null => {
+        if (!val) return null;
+        if (typeof val === "string") return val;
+        if (typeof val.toDate === "function") return val.toDate().toISOString();
+        return null;
       };
       return {
         id: data.id ?? snapDoc.id,
@@ -165,6 +178,8 @@ export async function fetchCloudPresets(
         description: `Synced from cloud (${data.deviceModel ?? "A3004"})`,
         bands: toBands8(data.bands),
         isCustom: true,
+        updatedAt: toIso(data.updatedAt) ?? new Date(0).toISOString(),
+        deletedAt: toIso(data.deletedAt),
       };
     });
     return { presets, error: null };

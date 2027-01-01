@@ -139,6 +139,8 @@ export interface OfflinePreset {
   description: string;
   bands: EqBands8;
   isCustom?: boolean;
+  updatedAt?: string | null;
+  deletedAt?: string | null;
 }
 
 export interface OfflineProfileStore {
@@ -152,6 +154,7 @@ export interface OfflineProfileStore {
   hapticsEnabled?: boolean;
   soundEnabled?: boolean;
   soundVolume?: number;
+  autoSyncPresets?: boolean;
 }
 
 const PROFILE_STORAGE_KEY = "siren:offline-profiles:v1";

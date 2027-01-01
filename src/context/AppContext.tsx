@@ -41,6 +41,7 @@ import {
   getDeviceCapabilities,
   supportsMutatingControls,
 } from "../lib/deviceCapabilities";
+import type { CloudSyncState } from "../lib/presetSync";
 import { BUILTIN_PRESETS, findMatchingPreset } from "../lib/presets";
 import { hapticGeneric, hapticLevelChange, setHapticsEnabled } from "../lib/haptics";
 import { uiAudio } from "../lib/uiAudio";
@@ -233,6 +234,15 @@ interface AppContextValue {
 
   allPresets: EqPreset[];
   customPresets: EqPreset[];
+  allCustomPresetRecords: EqPreset[];
+  replaceCustomPresetRecords: (records: EqPreset[]) => void;
+  autoSyncPresets: boolean;
+  toggleAutoSyncPresets: () => void;
+  cloudSyncState: CloudSyncState;
+  lastCloudSyncAt: number | null;
+  setCloudSyncStatus: (state: CloudSyncState, syncedAt?: number | null) => void;
+  syncNowCounter: number;
+  requestCloudSync: () => void;
   saveCustomPreset: (label: string, description: string, bands: number[]) => EqPreset;
   deleteCustomPreset: (id: string) => void;
   ambientPrefs: AmbientPreferences;
@@ -382,9 +392,33 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [activePresetId, setActivePresetId] = useState<string | null>(
     initial.activePresetId,
   );
-  const [customPresets, setCustomPresets] = useState<EqPreset[]>(
+  const [allCustomPresetRecords, setAllCustomPresetRecords] = useState<EqPreset[]>(
     initial.customPresets,
   );
+  const customPresets = useMemo(
+    () => allCustomPresetRecords.filter((p) => !p.deletedAt),
+    [allCustomPresetRecords],
+  );
+  const [autoSyncPresets, setAutoSyncPresets] = useState(true);
+  const [cloudSyncState, setCloudSyncState] = useState<CloudSyncState>("idle");
+  const [lastCloudSyncAt, setLastCloudSyncAt] = useState<number | null>(null);
+  const [syncNowCounter, setSyncNowCounter] = useState(0);
+  const setCloudSyncStatus = useCallback(
+    (state: CloudSyncState, syncedAt?: number | null) => {
+      setCloudSyncState(state);
+      if (syncedAt !== undefined) setLastCloudSyncAt(syncedAt);
+    },
+    [],
+  );
+  const toggleAutoSyncPresets = useCallback(() => {
+    setAutoSyncPresets((prev) => !prev);
+  }, []);
+  const requestCloudSync = useCallback(() => {
+    setSyncNowCounter((c) => c + 1);
+  }, []);
+  const replaceCustomPresetRecords = useCallback((records: EqPreset[]) => {
+    setAllCustomPresetRecords(records);
+  }, []);
   const [ambientPrefs, setAmbientPrefs] = useState<AmbientPreferences>(
     initial.ambientPrefs,
   );
@@ -654,9 +688,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
                 description: p.description,
                 bands: [...p.bands],
                 isCustom: true,
+                updatedAt: p.updatedAt ?? null,
+                deletedAt: p.deletedAt ?? null,
               }))
             : initial.customPresets;
-        const knownPresets = [...BUILTIN_PRESETS, ...loadedCustomPresets];
+        const knownPresets = [...BUILTIN_PRESETS, ...loadedCustomPresets.filter((p) => !p.deletedAt)];
+
+        if (typeof offlineStore.autoSyncPresets === "boolean") {
+          setAutoSyncPresets(offlineStore.autoSyncPresets);
+        }
 
         if (typeof offlineStore.dualConnections === "boolean") {
           setDualConnections(offlineStore.dualConnections);
@@ -681,7 +721,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           uiAudio.setSfxVolume(clamped / 100);
         }
         if (offlineStore.presets.length > 0) {
-          setCustomPresets(loadedCustomPresets);
+          setAllCustomPresetRecords(loadedCustomPresets);
         }
 
         // Hydrate saved EQ & preset BEFORE connecting to hardware so a flat
@@ -861,18 +901,22 @@ export function AppProvider({ children }: { children: ReactNode }) {
       hapticsEnabled,
       soundEnabled,
       soundVolume,
-      presets: customPresets.map((p) => ({
+      autoSyncPresets,
+      presets: allCustomPresetRecords.map((p) => ({
         id: p.id,
         label: p.label,
         description: p.description,
         bands: normalizeEqBands8(p.bands),
         isCustom: true,
+        updatedAt: p.updatedAt ?? null,
+        deletedAt: p.deletedAt ?? null,
       })),
     };
     void saveOfflineProfiles(payload);
   }, [
     activePresetId,
-    customPresets,
+    allCustomPresetRecords,
+    autoSyncPresets,
     dualConnections,
     experimentalWrites,
     hapticsEnabled,
@@ -1647,14 +1691,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const saveCustomPreset = useCallback(
     (label: string, description: string, bands: number[]): EqPreset => {
+      const nowIso = new Date().toISOString();
       const created: EqPreset = {
         id: `custom-${Date.now()}`,
         label: label.trim() || "Untitled Curve",
         description: description.trim() || "Custom 8-band EQ profile.",
         bands: [...bands],
         isCustom: true,
+        updatedAt: nowIso,
+        deletedAt: null,
       };
-      setCustomPresets((prev) => [created, ...prev]);
+      setAllCustomPresetRecords((prev) => [created, ...prev]);
       pushTrace("save_preset", created.label, 0, "ok");
       return created;
     },
@@ -1662,7 +1709,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
   );
 
   const deleteCustomPreset = useCallback((id: string) => {
-    setCustomPresets((prev) => prev.filter((preset) => preset.id !== id));
+    const nowIso = new Date().toISOString();
+    setAllCustomPresetRecords((prev) =>
+      prev.map((preset) =>
+        preset.id === id
+          ? { ...preset, updatedAt: nowIso, deletedAt: nowIso }
+          : preset,
+      ),
+    );
   }, []);
 
   const updateAmbientPrefs = useCallback((patch: Partial<AmbientPreferences>) => {
@@ -1756,6 +1810,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
     flashKey,
     allPresets,
     customPresets,
+    allCustomPresetRecords,
+    replaceCustomPresetRecords,
+    autoSyncPresets,
+    toggleAutoSyncPresets,
+    cloudSyncState,
+    lastCloudSyncAt,
+    setCloudSyncStatus,
+    syncNowCounter,
+    requestCloudSync,
     saveCustomPreset,
     deleteCustomPreset,
     ambientPrefs,

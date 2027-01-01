@@ -7,6 +7,7 @@ import { hapticLevelChange } from "../../lib/haptics";
 import { INDICATOR_SPRING, TAB_TRANSITION, TAP_SCALE } from "../../lib/motion";
 import { uiAudio } from "../../lib/uiAudio";
 import { findMatchingPreset, presetsForVendor } from "../../lib/presets";
+import { formatSyncStatusLabel } from "../../lib/presetSync";
 
 export function PresetsTab() {
   const {
@@ -17,6 +18,8 @@ export function PresetsTab() {
     selectedDspPresetId,
     setSelectedDspPresetId,
     customPresets,
+    cloudSyncState,
+    lastCloudSyncAt,
     isEqUpdating,
     commitEq,
     saveCustomPreset,
@@ -92,7 +95,8 @@ export function PresetsTab() {
               : isRealme
                 ? "OPOv1 0x010F · Live Readback + Host DSP"
                 : `${caps.vendorLabel} · Host DSP`}{" "}
-            · {String(displayedPresets.length).padStart(2, "0")} Profiles
+            · {String(displayedPresets.length).padStart(2, "0")} Profiles ·{" "}
+            {formatSyncStatusLabel(cloudSyncState, lastCloudSyncAt)}
           </p>
           <h2 className="mt-1 text-[20px] font-medium tracking-[-0.025em] text-[#f4f4f5]">
             Presets

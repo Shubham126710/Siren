@@ -22,6 +22,7 @@ rules_version = '2';
 //   - name: string (required, length 1..80) - user-facing preset label
 //   - bands: list<number> (required, exact size 8, each element in [-12, 12]) - 8-band EQ gains in dB
 //   - updatedAt: timestamp | ISO-8601 string (required, string length 19..40) - last preset sync time
+//   - deletedAt: timestamp | null | ISO-8601 string (optional, string length 19..40) - offline-first LWW deletion tombstone
 //
 // Notes / Assumptions:
 //   - Both collections are strictly private to their authenticated owner
@@ -31,10 +32,11 @@ rules_version = '2';
 //     so offline-first preset sync and standalone preset writes succeed even
 //     if the parent profile document has not yet been written (and to avoid
 //     an extra document read on every preset operation).
-//   - `updatedAt` accepts either a Firestore timestamp (preferred) or a
-//     bounded ISO-8601 date string. It does not restrict `updatedAt` to a
-//     narrow window around `request.time` because desktop clients may sync
-//     presets edited offline. Note that regex validation checks ISO-8601
+//   - `updatedAt` and optional `deletedAt` accept either a Firestore timestamp
+//     (preferred) or a bounded ISO-8601 date string (`deletedAt` also accepts
+//     `null` to clear a tombstone). They do not restrict values to a narrow
+//     window around `request.time` because desktop clients may sync presets
+//     edited or deleted offline. Note that regex validation checks ISO-8601
 //     format only, not calendar logic (e.g. Feb 31).
 //   - No role/admin/privilege fields are permitted in client-written docs;
 //     strict `hasOnly(...)` schema checks block all extraneous fields.
@@ -99,6 +101,11 @@ service cloud.firestore {
       return value is timestamp || isValidDateString(value);
     }
 
+    // Validate optional deletedAt tombstone as null, Firestore timestamp, or bounded ISO-8601 string
+    function isValidDeletedAt(value) {
+      return value == null || value is timestamp || isValidDateString(value);
+    }
+
     // Validate a single EQ band gain value (finite number in [-12, 12] dB)
     function isValidBand(value) {
       return value is number && value >= -12 && value <= 12;
@@ -133,14 +140,15 @@ service cloud.firestore {
     }
 
     function isValidEqPreset(data, presetId) {
-      return hasOnlyAllowedFields(['id', 'deviceModel', 'name', 'bands', 'updatedAt']) &&
+      return hasOnlyAllowedFields(['id', 'deviceModel', 'name', 'bands', 'updatedAt', 'deletedAt']) &&
         hasRequiredFields(['id', 'deviceModel', 'name', 'bands', 'updatedAt']) &&
         isValidString(data.id, 1, 120) &&
         data.id == presetId &&
         isValidString(data.deviceModel, 1, 64) &&
         isValidString(data.name, 1, 80) &&
         isValidBands(data.bands) &&
-        isValidUpdatedAt(data.updatedAt);
+        isValidUpdatedAt(data.updatedAt) &&
+        (!('deletedAt' in data) || isValidDeletedAt(data.deletedAt));
     }
 
     // ===============================================================
