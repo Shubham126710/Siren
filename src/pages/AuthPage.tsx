@@ -55,7 +55,9 @@ export function AuthPage() {
   } = useAuth();
 
   const fallbackMeta = MOCK_DEVICES.find((m) => m.id === selectedDeviceId);
-  const authCaps = getDeviceCapabilities(device?.model ?? fallbackMeta?.model);
+  const resolvedModel =
+    device?.model && device.model !== "—" ? device.model : fallbackMeta?.model;
+  const authCaps = getDeviceCapabilities(resolvedModel);
   const authCanMutate = supportsMutatingControls(authCaps.supportStatus);
   const hasDeviceData = Boolean(device?.name);
   const isConnected = device?.isConnected ?? false;
@@ -248,7 +250,7 @@ export function AuthPage() {
               </h1>
               <p className="mt-3 font-mono text-[10.5px] uppercase tracking-[0.08em] text-[#71717a] truncate">
                 {previewName}
-                {device?.model ? ` · ${device.model}` : ""}
+                {resolvedModel ? ` · ${resolvedModel}` : ""}
               </p>
             </div>
 

@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Siren — Desktop Auth Bridge</title>
+    <style>
+      :root {
+        color-scheme: dark;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: #000000;
+        color: #f4f4f5;
+        font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+      .wrap {
+        min-height: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+      }
+      .card {
+        width: 100%;
+        max-width: 420px;
+        border: 1px solid #1c1c1f;
+        background: #000000;
+        padding: 36px 32px;
+      }
+      .eyebrow {
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 10px;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: #71717a;
+        margin: 0 0 14px;
+      }
+      h1 {
+        font-size: 22px;
+        font-weight: 500;
+        letter-spacing: -0.025em;
+        margin: 0 0 10px;
+        color: #f4f4f5;
+      }
+      p {
+        font-size: 13px;
+        line-height: 1.55;
+        color: #a1a1aa;
+        margin: 0 0 24px;
+      }
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        width: 100%;
+        height: 40px;
+        border: 1px solid #f4f4f5;
+        background: #f4f4f5;
+        color: #000000;
+        font-size: 13px;
+        font-weight: 500;
+        text-decoration: none;
+        cursor: pointer;
+        transition: opacity 0.12s ease;
+      }
+      .btn:hover {
+        opacity: 0.9;
+      }
+      .btn:disabled {
+        opacity: 0.45;
+        cursor: not-allowed;
+      }
+      .btn-secondary {
+        margin-top: 10px;
+        background: #000000;
+        border-color: #27272a;
+        color: #d4d4d8;
+      }
+      .btn-secondary:hover {
+        border-color: #f4f4f5;
+        color: #f4f4f5;
+        opacity: 1;
+      }
+      .status {
+        margin-top: 18px;
+        padding: 10px 12px;
+        border: 1px solid #1c1c1f;
+        background: #050506;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 10.5px;
+        line-height: 1.5;
+        color: #a1a1aa;
+        word-break: break-word;
+      }
+      .status.error {
+        border-color: rgba(220, 38, 38, 0.45);
+        color: #f4f4f5;
+      }
+      .hidden {
+        display: none;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="wrap">
+      <div class="card">
+        <p class="eyebrow">Siren · Desktop OAuth Bridge</p>
+        <h1 id="title">Continue with Google</h1>
+        <p id="subtitle">
+          Authorizing your Siren desktop app in the system browser. Once complete, you will be returned to Siren automatically.
+        </p>
+
+        <button id="google-btn" class="btn" type="button">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true">
+            <path d="M21.35 11.1h-9.17v2.73h6.51c-.33 3.81-3.5 5.44-6.5 5.44C8.36 19.27 5 16.25 5 12c0-4.1 3.2-7.27 7.2-7.27 3.09 0 4.9 1.97 4.9 1.97L19 4.72S16.56 2 12.1 2C6.42 2 2.03 6.8 2.03 12c0 5.05 4.13 10 10.22 10 5.35 0 9.25-3.67 9.25-9.09 0-1.15-.15-1.81-.15-1.81z" />
+          </svg>
+          <span>Continue with Google</span>
+        </button>
+
+        <a id="return-link" class="btn hidden" href="siren://auth/callback">Open Siren</a>
+        <div id="status" class="status">Preparing Google sign-in…</div>
+      </div>
+    </main>
+
+    <script type="module">
+      import { initializeApp } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js";
+      import {
+        getAuth,
+        GoogleAuthProvider,
+        getRedirectResult,
+        signInWithPopup,
+        signInWithRedirect,
+        signOut,
+      } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js";
+
+      const ALLOWED_REDIRECT = "siren://auth/callback";
+      const REDIRECT_FLAG = "siren_oauth_redirect_started";
+
+      // Use hosting domain as authDomain so redirect auth stays first-party across Safari/Chrome/Arc.
+      const firebaseConfig = {
+        apiKey: "AIzaSyCT8TjGZeHIXTmMwg2j6io1wm0PLVkV5BY",
+        authDomain: "siren-audio-hub.web.app",
+        projectId: "siren-audio-hub",
+        storageBucket: "siren-audio-hub.firebasestorage.app",
+        messagingSenderId: "387035375509",
+        appId: "1:387035375509:web:7c62518f48855e80deb89c",
+      };
+
+      const titleEl = document.getElementById("title");
+      const subtitleEl = document.getElementById("subtitle");
+      const statusEl = document.getElementById("status");
+      const googleBtn = document.getElementById("google-btn");
+      const returnLink = document.getElementById("return-link");
+
+      const params = new URLSearchParams(window.location.search);
+      const requestedRedirect = params.get("redirect");
+      const targetRedirect =
+        requestedRedirect === ALLOWED_REDIRECT ? requestedRedirect : ALLOWED_REDIRECT;
+
+      function setStatus(message, isError = false) {
+        statusEl.textContent = message;
+        statusEl.classList.toggle("error", isError);
+      }
+
+      function createProvider() {
+        const provider = new GoogleAuthProvider();
+        provider.addScope("openid");
+        provider.addScope("email");
+        provider.addScope("profile");
+        provider.setCustomParameters({ prompt: "select_account" });
+        return provider;
+      }
+
+      function finishWithResult(result) {
+        const cred = GoogleAuthProvider.credentialFromResult(result);
+        const idToken = cred?.idToken || "";
+        const accessToken = cred?.accessToken || "";
+        if (!idToken && !accessToken) {
+          throw new Error("Google did not return an OAuth token. Please try again.");
+        }
+
+        const hash = new URLSearchParams();
+        if (idToken) hash.set("id_token", idToken);
+        if (accessToken) hash.set("access_token", accessToken);
+        const callbackUrl = `${targetRedirect}#${hash.toString()}`;
+
+        sessionStorage.removeItem(REDIRECT_FLAG);
+        googleBtn.classList.add("hidden");
+        returnLink.href = callbackUrl;
+        returnLink.classList.remove("hidden");
+
+        titleEl.textContent = "Signed in";
+        subtitleEl.textContent = result.user?.email
+          ? `Signed in as ${result.user.email}. Returning to Siren — you can close this tab.`
+          : "Authentication complete. Returning to Siren — you can close this tab.";
+        setStatus("Launching siren://auth/callback…");
+
+        // Clear browser-side bridge session after handing the credential to the desktop app.
+        void signOut(auth).catch(() => {});
+
+        window.location.href = callbackUrl;
+      }
+
+      const app = initializeApp(firebaseConfig);
+      const auth = getAuth(app);
+
+      googleBtn.addEventListener("click", async () => {
+        googleBtn.disabled = true;
+        setStatus("Opening Google sign-in…");
+        try {
+          const result = await signInWithPopup(auth, createProvider());
+          finishWithResult(result);
+        } catch (err) {
+          const code = err?.code || "";
+          if (code === "auth/popup-blocked" || code === "auth/popup-closed-by-user") {
+            sessionStorage.setItem(REDIRECT_FLAG, "1");
+            await signInWithRedirect(auth, createProvider());
+            return;
+          }
+          googleBtn.disabled = false;
+          setStatus(err?.message || "Google sign-in failed. Please try again.", true);
+        }
+      });
+
+      (async () => {
+        try {
+          const result = await getRedirectResult(auth);
+          if (result) {
+            finishWithResult(result);
+            return;
+          }
+        } catch (err) {
+          sessionStorage.removeItem(REDIRECT_FLAG);
+          setStatus(err?.message || "Google sign-in failed. Click Continue to retry.", true);
+          return;
+        }
+
+        if (!sessionStorage.getItem(REDIRECT_FLAG)) {
+          sessionStorage.setItem(REDIRECT_FLAG, "1");
+          setStatus("Redirecting to Google…");
+          try {
+            await signInWithRedirect(auth, createProvider());
+          } catch (err) {
+            sessionStorage.removeItem(REDIRECT_FLAG);
+            setStatus(err?.message || "Click Continue with Google to start sign-in.", true);
+          }
+        } else {
+          sessionStorage.removeItem(REDIRECT_FLAG);
+          setStatus("Click Continue with Google to complete sign-in.");
+        }
+      })();
+    </script>
+  </body>
+</html>

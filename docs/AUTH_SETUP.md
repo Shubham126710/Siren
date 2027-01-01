@@ -33,6 +33,7 @@ npx -y firebase-tools@latest deploy --only firestore --project siren-audio-hub
 Google blocks OAuth inside embedded desktop WebViews (`disallowed_useragent`):
 
 - **Browser preview (`npm run dev`):** uses `signInWithPopup` directly (ensure `localhost` is listed under **Authentication → Settings → Authorized domains**).
-- **Tauri desktop builds:** uses `@tauri-apps/plugin-opener` (system browser) + `@tauri-apps/plugin-deep-link` (`siren://auth/callback`). Set `VITE_FIREBASE_OAUTH_BRIDGE_URL` (recommended: a small HTTPS redirect page on Firebase Hosting that completes Google Sign-In and redirects to `siren://auth/callback#id_token=...&access_token=...`) or `VITE_GOOGLE_OAUTH_CLIENT_ID` in `.env`.
+- **Tauri desktop builds:** uses `@tauri-apps/plugin-opener` (system browser) + `@tauri-apps/plugin-deep-link` (`siren://auth/callback`) via the deployed bridge at **`https://siren-audio-hub.web.app/auth/desktop`** (`hosting/auth/desktop/index.html`, set in `.env` as `VITE_FIREBASE_OAUTH_BRIDGE_URL`).
+  - Redeploy bridge updates with: `npx -y firebase-tools@latest deploy --only hosting --project siren-audio-hub`
 - **macOS:** `siren://` is declared in `src-tauri/Info.plist` and `src-tauri/tauri.conf.json`.
 - **Windows:** `tauri-plugin-deep-link` registers `siren://` on launch via `app.deep_link().register_all()`.
