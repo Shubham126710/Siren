@@ -14,6 +14,7 @@ import {
   useAuth,
 } from "./context/AuthContext";
 import { isTauriRuntime, listPairedAudioDevices } from "./lib/audioBridge";
+import { toggleSystemMute } from "./lib/systemVolume";
 import {
   canControlAnc,
   getDeviceCapabilities,
@@ -411,6 +412,15 @@ function AppShell() {
         return;
       }
 
+      if (meta && lower === "m") {
+        event.preventDefault();
+        flashKey("⌘M");
+        void toggleSystemMute().finally(() => {
+          window.dispatchEvent(new Event("siren:volume-changed"));
+        });
+        return;
+      }
+
       if (meta && lower === "b") {
         if (!supportsMutatingControls(getDeviceCapabilities(device?.model).supportStatus)) {
           return;
@@ -475,6 +485,15 @@ function AppShell() {
       }
 
       if (isEditableTarget(event.target) || commandPaletteOpen || activeModal) {
+        return;
+      }
+
+      if (lower === "m" && !meta && !event.altKey && !event.shiftKey && route === "app") {
+        event.preventDefault();
+        flashKey("M");
+        void toggleSystemMute().finally(() => {
+          window.dispatchEvent(new Event("siren:volume-changed"));
+        });
         return;
       }
 

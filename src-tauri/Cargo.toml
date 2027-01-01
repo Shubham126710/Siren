@@ -29,6 +29,10 @@ windows = { version = "0.58", features = [
     "Networking",
     "Networking_Sockets",
     "Storage_Streams",
+    "Win32_Foundation",
+    "Win32_Media_Audio",
+    "Win32_Media_Audio_Endpoints",
+    "Win32_System_Com",
 ] }
 
 # Keep debug artifacts small and compile RAM modest on 8 GB Apple Silicon machines.

@@ -1,5 +1,7 @@
 #import <Foundation/Foundation.h>
 #import <AppKit/AppKit.h>
+#import <CoreAudio/CoreAudio.h>
+#import <AudioToolbox/AudioToolbox.h>
 #import <IOBluetooth/IOBluetooth.h>
 #import <CoreBluetooth/CoreBluetooth.h>
 #import <pthread.h>
@@ -1015,4 +1017,136 @@ int siren_haptic_perform_diag(uint64_t pattern) {
 
 void siren_haptic_perform(uint64_t pattern) {
     (void)siren_haptic_perform_diag(pattern);
+}
+
+// ── Native macOS CoreAudio System Output Volume & Mute ──
+
+static AudioDeviceID get_default_output_device(void) {
+    AudioDeviceID device = kAudioObjectUnknown;
+    UInt32 size = sizeof(device);
+    AudioObjectPropertyAddress addr = {
+        kAudioHardwarePropertyDefaultOutputDevice,
+        kAudioObjectPropertyScopeGlobal,
+        kAudioObjectPropertyElementMain
+    };
+    OSStatus status = AudioObjectGetPropertyData(
+        kAudioObjectSystemObject, &addr, 0, NULL, &size, &device
+    );
+    return (status == noErr) ? device : kAudioObjectUnknown;
+}
+
+static bool get_output_volume_scalar(AudioDeviceID device, Float32 *out_vol) {
+    UInt32 size = sizeof(Float32);
+    AudioObjectPropertyAddress virtual_addr = {
+        kAudioHardwareServiceDeviceProperty_VirtualMainVolume,
+        kAudioDevicePropertyScopeOutput,
+        kAudioObjectPropertyElementMain
+    };
+    if (AudioObjectHasProperty(device, &virtual_addr)) {
+        if (AudioObjectGetPropertyData(device, &virtual_addr, 0, NULL, &size, out_vol) == noErr) {
+            return true;
+        }
+    }
+    UInt32 channels[3] = { kAudioObjectPropertyElementMain, 1, 2 };
+    for (int i = 0; i < 3; i++) {
+        AudioObjectPropertyAddress addr = {
+            kAudioDevicePropertyVolumeScalar,
+            kAudioDevicePropertyScopeOutput,
+            channels[i]
+        };
+        if (AudioObjectHasProperty(device, &addr)) {
+            size = sizeof(Float32);
+            if (AudioObjectGetPropertyData(device, &addr, 0, NULL, &size, out_vol) == noErr) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+static bool set_output_volume_scalar(AudioDeviceID device, Float32 vol) {
+    if (vol < 0.0f) vol = 0.0f;
+    if (vol > 1.0f) vol = 1.0f;
+    AudioObjectPropertyAddress virtual_addr = {
+        kAudioHardwareServiceDeviceProperty_VirtualMainVolume,
+        kAudioDevicePropertyScopeOutput,
+        kAudioObjectPropertyElementMain
+    };
+    if (AudioObjectHasProperty(device, &virtual_addr)) {
+        if (AudioObjectSetPropertyData(device, &virtual_addr, 0, NULL, sizeof(vol), &vol) == noErr) {
+            return true;
+        }
+    }
+    bool wrote = false;
+    UInt32 channels[3] = { kAudioObjectPropertyElementMain, 1, 2 };
+    for (int i = 0; i < 3; i++) {
+        AudioObjectPropertyAddress addr = {
+            kAudioDevicePropertyVolumeScalar,
+            kAudioDevicePropertyScopeOutput,
+            channels[i]
+        };
+        Boolean settable = false;
+        if (AudioObjectHasProperty(device, &addr) &&
+            AudioObjectIsPropertySettable(device, &addr, &settable) == noErr &&
+            settable) {
+            if (AudioObjectSetPropertyData(device, &addr, 0, NULL, sizeof(vol), &vol) == noErr) {
+                wrote = true;
+            }
+        }
+    }
+    return wrote;
+}
+
+int32_t siren_audio_get_volume(int32_t *out_percent, int32_t *out_muted) {
+    AudioDeviceID device = get_default_output_device();
+    if (device == kAudioObjectUnknown) return -1;
+
+    Float32 vol = 0.0f;
+    if (!get_output_volume_scalar(device, &vol)) return -1;
+    if (vol < 0.0f) vol = 0.0f;
+    if (vol > 1.0f) vol = 1.0f;
+    if (out_percent) *out_percent = (int32_t)lroundf(vol * 100.0f);
+
+    UInt32 muted = 0;
+    UInt32 size = sizeof(muted);
+    AudioObjectPropertyAddress mute_addr = {
+        kAudioDevicePropertyMute,
+        kAudioDevicePropertyScopeOutput,
+        kAudioObjectPropertyElementMain
+    };
+    if (AudioObjectHasProperty(device, &mute_addr)) {
+        AudioObjectGetPropertyData(device, &mute_addr, 0, NULL, &size, &muted);
+    }
+    if (out_muted) *out_muted = muted ? 1 : 0;
+    return 0;
+}
+
+int32_t siren_audio_set_mute(int32_t muted) {
+    AudioDeviceID device = get_default_output_device();
+    if (device == kAudioObjectUnknown) return -1;
+    UInt32 m = muted ? 1 : 0;
+    AudioObjectPropertyAddress mute_addr = {
+        kAudioDevicePropertyMute,
+        kAudioDevicePropertyScopeOutput,
+        kAudioObjectPropertyElementMain
+    };
+    Boolean settable = false;
+    if (AudioObjectHasProperty(device, &mute_addr) &&
+        AudioObjectIsPropertySettable(device, &mute_addr, &settable) == noErr &&
+        settable) {
+        return AudioObjectSetPropertyData(device, &mute_addr, 0, NULL, sizeof(m), &m) == noErr ? 0 : -1;
+    }
+    return -1;
+}
+
+int32_t siren_audio_set_volume(int32_t percent) {
+    AudioDeviceID device = get_default_output_device();
+    if (device == kAudioObjectUnknown) return -1;
+    if (percent < 0) percent = 0;
+    if (percent > 100) percent = 100;
+    if (!set_output_volume_scalar(device, (Float32)percent / 100.0f)) return -1;
+    if (percent > 0) {
+        (void)siren_audio_set_mute(0);
+    }
+    return 0;
 }

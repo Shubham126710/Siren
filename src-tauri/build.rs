@@ -47,6 +47,8 @@ fn compile_macos_rfcomm() {
     println!("cargo:rustc-link-lib=static=siren_rfcomm");
     println!("cargo:rustc-link-lib=framework=IOBluetooth");
     println!("cargo:rustc-link-lib=framework=CoreBluetooth");
+    println!("cargo:rustc-link-lib=framework=CoreAudio");
+    println!("cargo:rustc-link-lib=framework=AudioToolbox");
     println!("cargo:rustc-link-lib=framework=Foundation");
     println!("cargo:rustc-link-lib=framework=AppKit");
 }

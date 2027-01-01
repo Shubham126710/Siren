@@ -2,6 +2,7 @@ import { EqCurveSvg } from "../EqCurveSvg";
 import { HardwareRender } from "../HardwareRender";
 import { Keycap } from "../MacActionButton";
 import { TickBatteryMeter } from "../TickBatteryMeter";
+import { VolumeTickBar } from "../VolumeTickBar";
 import { useApp } from "../../context/AppContext";
 import { isTauriRuntime } from "../../lib/audioBridge";
 import { formatListeningEstimate } from "../../lib/battery";
@@ -243,6 +244,7 @@ export function OverviewTab() {
             />
           </>
         )}
+        <VolumeTickBar />
       </section>
 
       {/* Clean 3-Column Bottom Telemetry Strip */}

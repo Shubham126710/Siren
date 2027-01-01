@@ -4,6 +4,7 @@ import { Keycap } from "./MacActionButton";
 import { useApp } from "../context/AppContext";
 import { useAuth } from "../context/AuthContext";
 import { getDeviceCapabilities, supportsMutatingControls } from "../lib/deviceCapabilities";
+import { nudgeSystemVolume, toggleSystemMute } from "../lib/systemVolume";
 import { MODAL_SPRING } from "../lib/motion";
 import { DEFAULT_EQ } from "../types/audio";
 
@@ -62,6 +63,9 @@ export function CommandPalette() {
           ]
         : []),
       { id: "audio-conn", group: "Audio", label: "Connect / Disconnect Headphone", hint: "⌘N", action: () => void toggleConnection() },
+      { id: "audio-vol-up", group: "Audio", label: "Volume Up (+5%)", action: () => { void nudgeSystemVolume(5).finally(() => window.dispatchEvent(new Event("siren:volume-changed"))); } },
+      { id: "audio-vol-down", group: "Audio", label: "Volume Down (-5%)", action: () => { void nudgeSystemVolume(-5).finally(() => window.dispatchEvent(new Event("siren:volume-changed"))); } },
+      { id: "audio-mute", group: "Audio", label: "Mute / Unmute System Audio", hint: "⌘M", action: () => { void toggleSystemMute().finally(() => window.dispatchEvent(new Event("siren:volume-changed"))); } },
       { id: "dev-q45", group: "Device", label: "Switch to Soundcore Space Q45", action: () => void switchDevice("space-q45") },
       { id: "dev-lib4", group: "Device", label: "Switch to Soundcore Liberty 4 NC", action: () => void switchDevice("liberty-4-nc") },
       { id: "dev-q30", group: "Device", label: "Switch to Soundcore Life Q30", action: () => void switchDevice("life-q30") },

@@ -10,6 +10,7 @@ use tauri::{async_runtime, AppHandle, Emitter, Manager, State};
 mod adapters;
 mod profiles;
 mod transport;
+mod volume;
 
 use adapters::mock::MockSoundcoreAdapter;
 use adapters::{AdapterError, AncMode, DeviceInfo, HeadphoneAdapter, EQ_BAND_COUNT};
@@ -478,6 +479,21 @@ fn start_oauth_loopback(app: AppHandle) -> Result<OAuthLoopbackInfo, String> {
 }
 
 #[tauri::command]
+fn get_system_volume() -> volume::SystemVolumeState {
+    volume::get_volume()
+}
+
+#[tauri::command]
+fn set_system_volume(percent: i32) -> Result<volume::SystemVolumeState, String> {
+    volume::set_volume(percent)
+}
+
+#[tauri::command]
+fn toggle_system_mute() -> Result<volume::SystemVolumeState, String> {
+    volume::toggle_mute()
+}
+
+#[tauri::command]
 fn quit_app(app: tauri::AppHandle) {
     app.exit(0);
 }
@@ -701,8 +717,8 @@ fn build_siren_menu<R: tauri::Runtime>(
         ],
     )?;
 
-    // Window Menu
-    let win_mini = MenuItem::with_id(app, "window:mini", "Compact Mini-Player", true, Some("CmdOrCtrl+M"))?;
+    // Window Menu (CmdOrCtrl+M is reserved for System Volume Mute)
+    let win_mini = MenuItem::with_id(app, "window:mini", "Compact Mini-Player", true, None::<&str>)?;
     let win_focus = MenuItem::with_id(app, "window:focus-stage", "Focus Stage", true, Some("CmdOrCtrl+Ctrl+F"))?;
     let win_dash = MenuItem::with_id(app, "window:dashboard", "Dashboard View", true, Some("CmdOrCtrl+D"))?;
     let win_palette = MenuItem::with_id(app, "window:command", "Quick Command…", true, Some("CmdOrCtrl+K"))?;
@@ -888,6 +904,9 @@ pub fn run() {
             trigger_haptic_now,
             start_oauth_loopback,
             rebuild_device_menu,
+            get_system_volume,
+            set_system_volume,
+            toggle_system_mute,
             quit_app,
         ])
         .build(tauri::generate_context!())

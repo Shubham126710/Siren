@@ -22,7 +22,7 @@ const SHORTCUT_ROWS: readonly [string, string][] = [
   ["Connect / Disconnect Headphone", "⌘N"],
   ["Toggle Particle Stage", "⌘P"],
   ["Dashboard View", "⌘D"],
-  ["Compact Mini-Player", "⌘M"],
+  ["Mute / Unmute System Audio", "⌘M / M"],
   ["Focus Stage (Fullscreen)", "⌘⌃F"],
   ["Preferences / Settings", "⌘,"],
   ["Keyboard Shortcuts", "⌘/"],
