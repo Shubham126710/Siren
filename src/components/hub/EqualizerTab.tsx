@@ -6,6 +6,7 @@ import { useApp } from "../../context/AppContext";
 import { getDeviceCapabilities, supportsMutatingControls } from "../../lib/deviceCapabilities";
 import { hapticAlignment, hapticLevelChange } from "../../lib/haptics";
 import { INDICATOR_SPRING, TAB_TRANSITION } from "../../lib/motion";
+import { uiAudio } from "../../lib/uiAudio";
 import { findMatchingPreset, presetsForVendor } from "../../lib/presets";
 import {
   DEFAULT_EQ,
@@ -266,6 +267,7 @@ export function EqualizerTab() {
               <button
                 key={preset.id}
                 type="button"
+                data-fx="custom"
                 disabled={canMutate && (!canWriteEq || isEqUpdating)}
                 onClick={() => {
                   if (canMutate) {
@@ -273,6 +275,7 @@ export function EqualizerTab() {
                   } else {
                     if (selectedDspPresetId !== preset.id) {
                       hapticLevelChange();
+                      uiAudio.playTick();
                     }
                     setSelectedDspPresetId(preset.id);
                   }
@@ -463,6 +466,7 @@ function HairlineSliderColumn({
     if (next !== lastRef.current) {
       if (next === 0 || next === EQ_MIN_DB || next === EQ_MAX_DB) {
         hapticAlignment();
+        uiAudio.playSnap();
       }
       lastRef.current = next;
       onChange(next);
@@ -492,8 +496,10 @@ function HairlineSliderColumn({
     if (next !== value) {
       if (next === 0 || next === EQ_MIN_DB || next === EQ_MAX_DB) {
         hapticAlignment();
+        uiAudio.playSnap();
       } else {
         hapticLevelChange();
+        uiAudio.playTick();
       }
       lastRef.current = next;
       onChange(next);

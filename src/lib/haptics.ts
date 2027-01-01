@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { isTauriRuntime } from "./audioBridge";
 
-/** Matches `tauri-macos-haptics` v4+ numeric pattern mapping. */
+/** Matches `tauri-macos-haptics` v4+ & `NSHapticFeedbackPattern` numeric mapping. */
 export const HapticPattern = {
   Alignment: 0,
   LevelChange: 1,
@@ -11,7 +11,7 @@ export const HapticPattern = {
 export type HapticPatternValue =
   (typeof HapticPattern)[keyof typeof HapticPattern];
 
-/** Matches `tauri-macos-haptics` v4+ numeric performance timing mapping. */
+/** Matches `tauri-macos-haptics` v4+ & `NSHapticFeedbackPerformanceTime`. */
 export const PerformanceTime = {
   Default: 0,
   Now: 1,
@@ -51,32 +51,56 @@ export async function isSupported(): Promise<boolean> {
   return supportProbe;
 }
 
-/** Perform native macOS Taptic Engine feedback. Safe no-op on Windows/Linux/browser. */
+/**
+ * Trigger immediate macOS Taptic Engine feedback (`NSHapticFeedbackPerformanceTimeNow`)
+ * directly on the AppKit main thread with zero pre-flight `await` delay so physical
+ * trackpad vibrations fire reliably inside `onPointerDown`. Safe no-op on Windows/browser.
+ */
+export function performNow(
+  pattern: HapticPatternValue,
+  overrideEnabled = false,
+): void {
+  if ((!overrideEnabled && !hapticsEnabledFlag) || !isTauriRuntime()) return;
+  if (supportCache === false) return;
+
+  // Fire native main-thread AppKit command immediately (no awaiting isSupported()).
+  void invoke<void>("trigger_haptic_now", { pattern }).catch(() => {
+    // Fallback to tauri-macos-haptics plugin command if custom command unavailable.
+    void invoke<void>("plugin:tauri-macos-haptics|perform", {
+      pattern,
+      performanceTime: PerformanceTime.Now,
+    }).catch(() => {});
+  });
+}
+
+/** Backwards-compatible async API that always defaults to immediate `Now` timing. */
 export async function perform(
   pattern: HapticPatternValue,
   performanceTime: PerformanceTimeValue = PerformanceTime.Now,
 ): Promise<void> {
   if (!hapticsEnabledFlag || !isTauriRuntime()) return;
+  if (performanceTime === PerformanceTime.Now) {
+    performNow(pattern);
+    return;
+  }
   try {
-    const supported = await isSupported();
-    if (!supported) return;
     await invoke<void>("plugin:tauri-macos-haptics|perform", {
       pattern,
       performanceTime,
     });
   } catch {
-    // Graceful no-op on unsupported hardware, Windows, or disabled permissions.
+    // Safe no-op on non-macOS or unsupported hardware.
   }
 }
 
 export function hapticLevelChange(): void {
-  void perform(HapticPattern.LevelChange, PerformanceTime.Now);
+  performNow(HapticPattern.LevelChange);
 }
 
 export function hapticAlignment(): void {
-  void perform(HapticPattern.Alignment, PerformanceTime.Now);
+  performNow(HapticPattern.Alignment);
 }
 
 export function hapticGeneric(): void {
-  void perform(HapticPattern.Generic, PerformanceTime.Now);
+  performNow(HapticPattern.Generic);
 }

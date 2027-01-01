@@ -286,6 +286,24 @@ async fn save_offline_profiles(
         .map_err(|err| format!("Profile save task failed: {err}"))?
 }
 
+#[cfg(target_os = "macos")]
+extern "C" {
+    fn siren_haptic_perform(pattern: u64);
+}
+
+/// Immediate main-thread macOS Taptic Engine trigger (no-op on Windows/Linux).
+#[tauri::command]
+fn trigger_haptic_now(pattern: u64) {
+    #[cfg(target_os = "macos")]
+    unsafe {
+        siren_haptic_perform(pattern);
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = pattern;
+    }
+}
+
 #[tauri::command]
 fn quit_app(app: tauri::AppHandle) {
     app.exit(0);
@@ -504,6 +522,7 @@ pub fn run() {
             probe_bluetooth_device,
             load_offline_profiles,
             save_offline_profiles,
+            trigger_haptic_now,
             quit_app,
         ])
         .build(tauri::generate_context!())

@@ -123,6 +123,8 @@ export interface OfflineProfileStore {
   dualConnections?: boolean;
   experimentalWrites?: boolean;
   hapticsEnabled?: boolean;
+  soundEnabled?: boolean;
+  soundVolume?: number;
 }
 
 const PROFILE_STORAGE_KEY = "siren:offline-profiles:v1";

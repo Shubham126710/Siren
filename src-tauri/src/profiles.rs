@@ -22,6 +22,10 @@ fn default_true() -> bool {
     true
 }
 
+fn default_sound_volume() -> u8 {
+    55
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct OfflineProfileStore {
@@ -38,6 +42,10 @@ pub struct OfflineProfileStore {
     pub experimental_writes: bool,
     #[serde(default = "default_true")]
     pub haptics_enabled: bool,
+    #[serde(default = "default_true")]
+    pub sound_enabled: bool,
+    #[serde(default = "default_sound_volume")]
+    pub sound_volume: u8,
 }
 
 impl Default for OfflineProfileStore {
@@ -51,6 +59,8 @@ impl Default for OfflineProfileStore {
             dual_connections: true,
             experimental_writes: false,
             haptics_enabled: true,
+            sound_enabled: true,
+            sound_volume: 55,
         }
     }
 }

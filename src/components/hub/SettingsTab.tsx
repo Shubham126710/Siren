@@ -1,8 +1,15 @@
+import { useEffect, useState } from "react";
 import { HardwareRender } from "../HardwareRender";
 import { SirenLogo } from "../SirenLogo";
 import { useApp } from "../../context/AppContext";
 import { isTauriRuntime } from "../../lib/audioBridge";
-import { hapticGeneric } from "../../lib/haptics";
+import {
+  HapticPattern,
+  hapticGeneric,
+  isSupported as isHapticsSupported,
+  performNow,
+} from "../../lib/haptics";
+import { uiAudio } from "../../lib/uiAudio";
 import {
   formatSupportBadge,
   getDeviceCapabilities,
@@ -25,6 +32,10 @@ export function SettingsTab() {
     toggleExperimentalWrites,
     hapticsEnabled,
     toggleHapticsEnabled,
+    soundEnabled,
+    toggleSoundEnabled,
+    soundVolume,
+    setSoundVolume,
     preferences,
     updatePreferences,
     replayOnboarding,
@@ -34,6 +45,10 @@ export function SettingsTab() {
 
   const isConnected = device?.isConnected ?? false;
   const isTauri = isTauriRuntime();
+  const [hapticsSupported, setHapticsSupported] = useState<boolean | null>(null);
+  useEffect(() => {
+    void isHapticsSupported().then((ok) => setHapticsSupported(ok));
+  }, []);
   const activeCaps = getDeviceCapabilities(device?.model);
   const adapterDescription = isTauri
     ? isConnected
@@ -171,30 +186,101 @@ export function SettingsTab() {
         </section>
       )}
 
-      {/* Haptic Feedback (macOS Taptic Engine) */}
-      <section className="px-6 py-5 flex items-center justify-between gap-4">
-        <div>
-          <h3 className="text-[13px] font-medium text-[#f4f4f5]">
-            Haptic Feedback (Taptic Engine)
-          </h3>
-          <p className="font-mono text-[10.5px] text-[#52525b] mt-0.5">
-            Subtle macOS trackpad feedback on ANC switches, preset changes, EQ 0 dB snap, and ch.6 ACKs
-          </p>
+      {/* Haptic Feedback (macOS Taptic Engine) & Tactile Sound Effects */}
+      <section className="px-6 py-5 space-y-5">
+        <div className="flex items-center justify-between gap-4">
+          <div>
+            <h3 className="text-[13px] font-medium text-[#f4f4f5] flex items-center gap-2 flex-wrap">
+              <span>Haptic Feedback (Taptic Engine)</span>
+              <span className="px-1.5 py-0.5 border border-[#27272a] bg-[#070708] font-mono text-[8.5px] uppercase tracking-[0.08em] text-[#a1a1aa]">
+                {hapticsSupported === null
+                  ? "Checking…"
+                  : hapticsSupported
+                    ? "Supported · Now"
+                    : "Unsupported"}
+              </span>
+            </h3>
+            <p className="font-mono text-[10.5px] text-[#52525b] mt-0.5">
+              Immediate AppKit main-thread trackpad feedback on pointerdown (no-op on Windows)
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0 flex-wrap justify-end">
+            <button
+              type="button"
+              data-fx="custom"
+              onPointerDown={() => {
+                performNow(HapticPattern.LevelChange, true);
+                uiAudio.playToggle(true);
+              }}
+              className="h-8 px-2.5 border border-[#27272a] hover:border-[#f4f4f5] font-mono text-[9.5px] uppercase tracking-[0.08em] text-[#d4d4d8] hover:text-[#f4f4f5] cursor-pointer"
+            >
+              Test Vibration
+            </button>
+            <button
+              type="button"
+              role="switch"
+              data-fx="custom"
+              aria-checked={hapticsEnabled}
+              onClick={() => toggleHapticsEnabled()}
+              className={`h-8 px-3.5 border font-mono text-[10.5px] uppercase tracking-[0.08em] transition-colors cursor-pointer shrink-0 ${
+                hapticsEnabled
+                  ? "bg-[#f4f4f5] text-black border-[#f4f4f5]"
+                  : "bg-black text-[#71717a] border-[#1c1c1f] hover:border-[#3f3f46]"
+              }`}
+            >
+              {hapticsEnabled ? "On" : "Off"}
+            </button>
+          </div>
         </div>
 
-        <button
-          type="button"
-          role="switch"
-          aria-checked={hapticsEnabled}
-          onClick={() => toggleHapticsEnabled()}
-          className={`h-8 px-3.5 border font-mono text-[10.5px] uppercase tracking-[0.08em] transition-colors cursor-pointer shrink-0 ${
-            hapticsEnabled
-              ? "bg-[#f4f4f5] text-black border-[#f4f4f5]"
-              : "bg-black text-[#71717a] border-[#1c1c1f] hover:border-[#3f3f46]"
-          }`}
-        >
-          {hapticsEnabled ? "On" : "Off"}
-        </button>
+        <div className="pt-4 border-t border-[#1c1c1f] flex items-center justify-between gap-4">
+          <div className="min-w-0">
+            <h3 className="text-[13px] font-medium text-[#f4f4f5]">
+              Tactile UI Sound Effects
+            </h3>
+            <p className="font-mono text-[10.5px] text-[#52525b] mt-0.5">
+              Global Web Audio mechanical detents across all tabs, switches, and sliders
+            </p>
+          </div>
+
+          <button
+            type="button"
+            role="switch"
+            data-fx="custom"
+            aria-checked={soundEnabled}
+            onClick={() => toggleSoundEnabled()}
+            className={`h-8 px-3.5 border font-mono text-[10.5px] uppercase tracking-[0.08em] transition-colors cursor-pointer shrink-0 ${
+              soundEnabled
+                ? "bg-[#f4f4f5] text-black border-[#f4f4f5]"
+                : "bg-black text-[#71717a] border-[#1c1c1f] hover:border-[#3f3f46]"
+            }`}
+          >
+            {soundEnabled ? "On" : "Off"}
+          </button>
+        </div>
+
+        <div className={`space-y-2 ${soundEnabled ? "opacity-100" : "opacity-40"}`}>
+          <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.08em]">
+            <span className="text-[#71717a]">Sound Effects Volume</span>
+            <span className="text-[#f4f4f5] tabular-nums">{soundVolume}%</span>
+          </div>
+          <input
+            type="range"
+            min={0}
+            max={100}
+            step={5}
+            disabled={!soundEnabled}
+            value={soundVolume}
+            onChange={(e) => {
+              const next = Number(e.target.value);
+              setSoundVolume(next);
+              uiAudio.playTick();
+            }}
+            aria-label="Sound Effects Volume"
+            className="hairline-range w-full"
+          />
+        </div>
       </section>
 
       {/* Auto-connect */}

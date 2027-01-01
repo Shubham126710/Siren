@@ -4,6 +4,7 @@ import { useApp } from "../../context/AppContext";
 import { formatListeningEstimate } from "../../lib/battery";
 import { hapticGeneric, hapticLevelChange } from "../../lib/haptics";
 import { INDICATOR_SPRING, TAP_SCALE } from "../../lib/motion";
+import { uiAudio } from "../../lib/uiAudio";
 import {
   ancModeToCapability,
   canControlAnc,
@@ -165,6 +166,7 @@ export function AmbientTab() {
               <motion.button
                 key={id}
                 type="button"
+                data-fx="custom"
                 whileTap={canControl && !isAncUpdating ? TAP_SCALE : undefined}
                 disabled={!canControl || isAncUpdating}
                 onClick={() => {
@@ -260,6 +262,7 @@ export function AmbientTab() {
                   const next = Number(e.target.value);
                   if (next !== ambientPrefs.ancStrength) {
                     hapticLevelChange();
+                    uiAudio.playTick();
                   }
                   updateAmbientPrefs({ ancStrength: next });
                 }}
@@ -296,11 +299,14 @@ export function AmbientTab() {
               <button
                 type="button"
                 role="switch"
+                data-fx="custom"
                 aria-checked={ambientPrefs.windReduction}
                 disabled={!windActive}
                 onClick={() => {
+                  const next = !ambientPrefs.windReduction;
                   hapticGeneric();
-                  updateAmbientPrefs({ windReduction: !ambientPrefs.windReduction });
+                  uiAudio.playToggle(next);
+                  updateAmbientPrefs({ windReduction: next });
                 }}
                 className={`h-8 px-3.5 border font-mono text-[10.5px] uppercase tracking-[0.08em] transition-colors cursor-pointer disabled:opacity-35 ${
                   ambientPrefs.windReduction

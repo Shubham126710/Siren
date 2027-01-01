@@ -1,4 +1,5 @@
 #import <Foundation/Foundation.h>
+#import <AppKit/AppKit.h>
 #import <IOBluetooth/IOBluetooth.h>
 #import <CoreBluetooth/CoreBluetooth.h>
 #import <pthread.h>
@@ -954,5 +955,29 @@ int32_t siren_bt_probe_device(
         memcpy(out_json, jsonData.bytes, jsonData.length);
         out_json[jsonData.length] = '\0';
         return 0;
+    }
+}
+
+// Immediate main-thread macOS Taptic Engine feedback (`NSHapticFeedbackPerformanceTimeNow`).
+// Called directly from Rust without awaiting plugin capability lookups so physical
+// trackpad clicks fire inside the user's pointerdown gesture window.
+void siren_haptic_perform(uint64_t pattern) {
+    NSHapticFeedbackPattern p = NSHapticFeedbackPatternGeneric;
+    switch (pattern) {
+        case 0: p = NSHapticFeedbackPatternAlignment; break;
+        case 1: p = NSHapticFeedbackPatternLevelChange; break;
+        default: p = NSHapticFeedbackPatternGeneric; break;
+    }
+    dispatch_block_t fire = ^{
+        @autoreleasepool {
+            [[NSHapticFeedbackManager defaultPerformer]
+                performFeedbackPattern:p
+                       performanceTime:NSHapticFeedbackPerformanceTimeNow];
+        }
+    };
+    if ([NSThread isMainThread]) {
+        fire();
+    } else {
+        dispatch_async(dispatch_get_main_queue(), fire);
     }
 }

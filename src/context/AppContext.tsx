@@ -43,6 +43,7 @@ import {
 } from "../lib/deviceCapabilities";
 import { BUILTIN_PRESETS, findMatchingPreset } from "../lib/presets";
 import { hapticGeneric, hapticLevelChange, setHapticsEnabled } from "../lib/haptics";
+import { uiAudio } from "../lib/uiAudio";
 import { APP_VERSION } from "../lib/version";
 import {
   DEFAULT_EQ,
@@ -188,6 +189,10 @@ interface AppContextValue {
   toggleExperimentalWrites: (enabled?: boolean) => Promise<void>;
   hapticsEnabled: boolean;
   toggleHapticsEnabled: (enabled?: boolean) => void;
+  soundEnabled: boolean;
+  toggleSoundEnabled: (enabled?: boolean) => void;
+  soundVolume: number;
+  setSoundVolume: (vol: number) => void;
   hostDsp: HostDspStatus | null;
   isDualUpdating: boolean;
   isLoading: boolean;
@@ -423,6 +428,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [passiveTrace, setPassiveTrace] = useState<PassiveTraceSnapshot | null>(null);
   const [experimentalWrites, setExperimentalWrites] = useState(false);
   const [hapticsEnabled, setHapticsEnabledState] = useState(true);
+  const [soundEnabled, setSoundEnabledState] = useState(true);
+  const [soundVolume, setSoundVolumeState] = useState(55);
   const [hostDsp, setHostDsp] = useState<HostDspStatus | null>(null);
   const [isDualUpdating, setIsDualUpdating] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
@@ -664,6 +671,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
           setHapticsEnabledState(offlineStore.hapticsEnabled);
           setHapticsEnabled(offlineStore.hapticsEnabled);
         }
+        if (typeof offlineStore.soundEnabled === "boolean") {
+          setSoundEnabledState(offlineStore.soundEnabled);
+          uiAudio.setSfxEnabled(offlineStore.soundEnabled);
+        }
+        if (typeof offlineStore.soundVolume === "number") {
+          const clamped = Math.max(0, Math.min(100, Math.round(offlineStore.soundVolume)));
+          setSoundVolumeState(clamped);
+          uiAudio.setSfxVolume(clamped / 100);
+        }
         if (offlineStore.presets.length > 0) {
           setCustomPresets(loadedCustomPresets);
         }
@@ -830,6 +846,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       dualConnections,
       experimentalWrites,
       hapticsEnabled,
+      soundEnabled,
+      soundVolume,
       presets: customPresets.map((p) => ({
         id: p.id,
         label: p.label,
@@ -845,6 +863,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     dualConnections,
     experimentalWrites,
     hapticsEnabled,
+    soundEnabled,
+    soundVolume,
     persistedEq,
     selectedDeviceId,
     selectedProfileLabel,
@@ -861,6 +881,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         return;
       }
       hapticLevelChange();
+      uiAudio.playAncMode(nextMode);
       const previous = ancMode;
       // Wait for real 0x8404 ACK on OPOv1 ch.6 before updating Active Mode.
       if (!isExpAnc && !isVerifiedAncOnly) {
@@ -929,6 +950,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setActivePresetId(nextPresetId);
       if (resolvedPreset && explicitPresetId !== undefined) {
         hapticLevelChange();
+        uiAudio.playTick();
       }
       savedEqRef.current = { presetId: nextPresetId, bands: [...nextBands] };
       if (resolvedPreset) {
@@ -1087,12 +1109,32 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const next = explicit ?? !hapticsEnabled;
       setHapticsEnabledState(next);
       setHapticsEnabled(next);
+      uiAudio.playToggle(next);
       if (next) {
         hapticGeneric();
       }
     },
     [hapticsEnabled],
   );
+
+  const toggleSoundEnabled = useCallback(
+    (explicit?: boolean) => {
+      const next = explicit ?? !soundEnabled;
+      setSoundEnabledState(next);
+      uiAudio.setSfxEnabled(next);
+      hapticGeneric();
+      if (next) {
+        uiAudio.playToggle(true);
+      }
+    },
+    [soundEnabled],
+  );
+
+  const setSoundVolume = useCallback((vol: number) => {
+    const clamped = Math.max(0, Math.min(100, Math.round(vol)));
+    setSoundVolumeState(clamped);
+    uiAudio.setSfxVolume(clamped / 100);
+  }, []);
 
   useEffect(() => {
     void getHostDspStatus()
@@ -1660,6 +1702,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     toggleExperimentalWrites,
     hapticsEnabled,
     toggleHapticsEnabled,
+    soundEnabled,
+    toggleSoundEnabled,
+    soundVolume,
+    setSoundVolume,
     hostDsp,
     isDualUpdating,
     isLoading,

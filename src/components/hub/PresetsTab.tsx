@@ -5,6 +5,7 @@ import { useApp } from "../../context/AppContext";
 import { getDeviceCapabilities, supportsMutatingControls } from "../../lib/deviceCapabilities";
 import { hapticLevelChange } from "../../lib/haptics";
 import { INDICATOR_SPRING, TAB_TRANSITION, TAP_SCALE } from "../../lib/motion";
+import { uiAudio } from "../../lib/uiAudio";
 import { findMatchingPreset, presetsForVendor } from "../../lib/presets";
 
 export function PresetsTab() {
@@ -318,9 +319,11 @@ export function PresetsTab() {
                 ) : (
                   <motion.button
                     type="button"
+                    data-fx="custom"
                     whileTap={TAP_SCALE}
                     onClick={() => {
                       hapticLevelChange();
+                      uiAudio.playTick();
                       setSelectedDspPresetId(preset.id);
                       setActiveTab("equalizer");
                     }}

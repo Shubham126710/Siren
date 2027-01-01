@@ -10,6 +10,8 @@ import {
   getDeviceCapabilities,
   supportsMutatingControls,
 } from "./lib/deviceCapabilities";
+import { hapticGeneric } from "./lib/haptics";
+import { uiAudio } from "./lib/uiAudio";
 import { AuthPage } from "./pages/AuthPage";
 import { CoverPage } from "./pages/CoverPage";
 import { HubPage } from "./pages/HubPage";
@@ -54,6 +56,38 @@ function AppShell() {
     quitSiren,
     flashKey,
   } = useApp();
+
+  // Global delegated tactile feedback across every button, tab, switch, and select.
+  // Fires synchronously inside pointerdown so macOS Taptic Engine (Now) and Web Audio
+  // react inside the user gesture window across all screens.
+  useEffect(() => {
+    const onPointerDown = (event: PointerEvent) => {
+      if (event.button !== 0) return;
+      const target = event.target as HTMLElement | null;
+      if (!target) return;
+      const interactive = target.closest(
+        'button, [role="button"], [role="switch"], a[href], select',
+      ) as HTMLElement | null;
+      if (!interactive) return;
+      if (
+        interactive.hasAttribute("disabled") ||
+        interactive.getAttribute("aria-disabled") === "true" ||
+        interactive.dataset.noGlobalFx === "true"
+      ) {
+        return;
+      }
+      // Custom-feedback controls (ANC cards, EQ presets, Test Vibration, switches)
+      // trigger their own distinct audio/haptic cue; still unlock AudioContext here.
+      uiAudio.unlock();
+      if (interactive.dataset.fx === "custom") return;
+      hapticGeneric();
+      uiAudio.playClick();
+    };
+    window.addEventListener("pointerdown", onPointerDown, { capture: true });
+    return () => {
+      window.removeEventListener("pointerdown", onPointerDown, { capture: true });
+    };
+  }, []);
 
   // Native macOS menu bar events emitted from src-tauri/src/lib.rs
   useEffect(() => {

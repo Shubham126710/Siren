@@ -7,8 +7,8 @@ import { ParticleAgent } from "../components/ParticleAgent";
 import { SirenLogo } from "../components/SirenLogo";
 import { useApp } from "../context/AppContext";
 import { getStageById, SIREN_STAGES } from "../data/sirenStages";
-import { ambientAudio } from "../lib/ambientAudio";
 import { getDeviceCapabilities } from "../lib/deviceCapabilities";
+import { uiAudio } from "../lib/uiAudio";
 import { APP_VERSION } from "../lib/version";
 
 export function CoverPage() {
@@ -50,17 +50,18 @@ export function CoverPage() {
   const [ambientSoundOn, setAmbientSoundOn] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
 
-  // Fade ambient texture cleanly when unmounting CoverPage (e.g. entering Auth / Hub).
+  // Fade ambient soundscape cleanly when unmounting CoverPage (e.g. entering Auth / Hub),
+  // while leaving global tactile UI sounds active across the rest of the app.
   useEffect(() => {
     return () => {
-      ambientAudio.fadeOut();
+      uiAudio.fadeOutAmbient();
     };
   }, []);
 
   const handleToggleAmbientSound = () => {
     const next = !ambientSoundOn;
     // Call resume() / ramp synchronously inside the click handler for WKWebView autoplay rules.
-    const started = ambientAudio.setEnabled(next);
+    const started = uiAudio.setAmbientEnabled(next);
     setAmbientSoundOn(next ? started : false);
   };
 
@@ -272,7 +273,7 @@ export function CoverPage() {
                   type="button"
                   aria-pressed={active}
                   onClick={() => {
-                    ambientAudio.playUiTick();
+                    uiAudio.playTick();
                     setActiveStageId(item.id);
                   }}
                   className={`h-7 px-2.5 flex items-center gap-1.5 font-mono text-[10.5px] tracking-[0.04em] border transition-colors cursor-pointer ${
