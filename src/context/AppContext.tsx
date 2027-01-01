@@ -728,6 +728,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
               isConnected: false,
               firmware: "—",
             });
+            // Skip opening RFCOMM on launch when the preferred device is offline
+            // so the desktop UI opens instantaneously with zero IOBluetooth stall.
+            if (!preferred.isConnected) {
+              setTelemetryCodec("Offline · Connect in Bluetooth");
+              pushTrace(
+                "bootstrap",
+                `${preferred.name} is offline — skipped RFCOMM open`,
+                0,
+                "ok",
+              );
+              setIsLoading(false);
+              return;
+            }
             try {
               const telemetry = await connectHeadset(preferred.address);
               const caps = getDeviceCapabilities(telemetry.deviceModel);

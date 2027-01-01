@@ -268,6 +268,18 @@ static int32_t open_rfcomm_on_main(
         return -1;
     }
 
+    // Fail fast when the headset is offline so offline paired devices never stall
+    // the AppKit main thread inside performSDPQuery / openRFCOMMChannelSync.
+    if (![device isConnected]) {
+        pthread_mutex_unlock(&g_lock);
+        write_err(
+            err_buf,
+            err_len,
+            [NSString stringWithFormat:@"Device %@ is offline (connect it in macOS Bluetooth first)", addrStr]
+        );
+        return -1;
+    }
+
     BOOL debug = bt_debug_on();
     BluetoothRFCOMMChannelID vendorChannel = 0;
     BluetoothRFCOMMChannelID selfChannel = 0;
