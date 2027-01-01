@@ -5,7 +5,9 @@ import { useApp } from "../../context/AppContext";
 import {
   getDeviceLastSeen,
   isTauriRuntime,
+  OPOV1_SWITCH_ID,
   recordDeviceBreadcrumb,
+  setRealmeSwitch,
   triggerFindMyDevice,
   type DeviceLastSeenRecord,
   type DeviceLocationBreadcrumb,
@@ -15,6 +17,11 @@ import {
 import { buildSafeMapsUrl, getDeviceCapabilities } from "../../lib/deviceCapabilities";
 import { hapticGeneric, hapticLevelChange } from "../../lib/haptics";
 import { TAP_SCALE } from "../../lib/motion";
+import {
+  startStereoLocator,
+  stopStereoLocator,
+  type LocatorToneProfile,
+} from "../../lib/stereoLocator";
 
 function formatRelativeTime(iso: string): string {
   const ts = Date.parse(iso);
@@ -28,13 +35,15 @@ function formatRelativeTime(iso: string): string {
   return new Date(ts).toLocaleDateString();
 }
 
-function formatStatusBadge(status: LocateResult["status"] | "idle" | "ringing"): {
+function formatStatusBadge(status: LocateResult["status"] | "idle" | "ringing" | "tone"): {
   label: string;
   tone: "neutral" | "active" | "warn" | "error";
 } {
   switch (status) {
+    case "tone":
+      return { label: "Tone Active", tone: "active" };
     case "ringing":
-      return { label: "Ringing…", tone: "active" };
+      return { label: "Probing…", tone: "active" };
     case "acked":
       return { label: "Acked", tone: "active" };
     case "unsupported_on_fw":
@@ -83,6 +92,8 @@ export function FindMyDevicePanel({ formFactor }: FindMyDevicePanelProps) {
     device,
     activeDeviceAddress,
     experimentalWrites,
+    opov1Switches,
+    setOpov1SwitchLocal,
     locationOptIn,
     focusFindMyCounter,
   } = useApp();
@@ -94,18 +105,29 @@ export function FindMyDevicePanel({ formFactor }: FindMyDevicePanelProps) {
 
   const [lastSeen, setLastSeen] = useState<DeviceLastSeenRecord | null>(null);
   const [target, setTarget] = useState<LocateTarget>(isEarbuds ? "both" : "headphone");
+  const [toneProfile, setToneProfile] = useState<LocatorToneProfile>("standard");
+  const [toneSecondsLeft, setToneSecondsLeft] = useState<number | null>(null);
   const [isDropping, setIsDropping] = useState(false);
   const [isRinging, setIsRinging] = useState(false);
   const [locateResult, setLocateResult] = useState<LocateResult | null>(null);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
   const [highlighted, setHighlighted] = useState(false);
+  const spatialWasOnRef = useRef(false);
   const panelRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
     setTarget(isEarbuds ? "both" : "headphone");
     setLocateResult(null);
     setActionMsg(null);
+    stopStereoLocator();
+    setToneSecondsLeft(null);
   }, [activeDeviceAddress, isEarbuds]);
+
+  useEffect(() => {
+    return () => {
+      stopStereoLocator();
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -128,6 +150,69 @@ export function FindMyDevicePanel({ formFactor }: FindMyDevicePanelProps) {
     const t = window.setTimeout(() => setHighlighted(false), 1600);
     return () => window.clearTimeout(t);
   }, [focusFindMyCounter]);
+
+  const restoreSpatialIfNeeded = () => {
+    if (!spatialWasOnRef.current) return;
+    spatialWasOnRef.current = false;
+    if (isRealme && experimentalWrites && isConnected) {
+      void setRealmeSwitch(OPOV1_SWITCH_ID.spatial, true)
+        .then(() => setOpov1SwitchLocal("spatial", true))
+        .catch(() => {});
+    }
+  };
+
+  const handleStopTone = () => {
+    stopStereoLocator();
+    setToneSecondsLeft(null);
+    restoreSpatialIfNeeded();
+    setActionMsg("Locator tone stopped.");
+  };
+
+  const handleStartStereoTone = async () => {
+    if (!isConnected) {
+      setActionMsg(
+        "Safety guard: no Bluetooth headset connected. Reconnect before playing stereo locator tones so audio does not blast speakers.",
+      );
+      return;
+    }
+    setLocateResult(null);
+    setActionMsg(null);
+    hapticLevelChange();
+
+    const channel = target === "left" || target === "right" ? target : "both";
+    // Temporarily disable Spatial Audio (0x1B) for clean L/R stereo isolation.
+    if (
+      channel !== "both" &&
+      isRealme &&
+      experimentalWrites &&
+      opov1Switches.spatial
+    ) {
+      try {
+        await setRealmeSwitch(OPOV1_SWITCH_ID.spatial, false);
+        setOpov1SwitchLocal("spatial", false);
+        spatialWasOnRef.current = true;
+      } catch {
+        // Proceed with stereo panner even if Spatial disable is unsupported
+      }
+    }
+
+    const ok = startStereoLocator({
+      channel,
+      tone: toneProfile,
+      onTick: (sec) => setToneSecondsLeft(sec),
+      onAutoStop: () => {
+        setToneSecondsLeft(null);
+        restoreSpatialIfNeeded();
+      },
+    });
+    if (!ok) {
+      setActionMsg("Web Audio API unavailable in this window.");
+    } else {
+      setActionMsg(
+        `Playing ${toneProfile === "high" ? "high-pitch alert" : "pulsing chime"} on ${channel.toUpperCase()} (30s auto-stop).`,
+      );
+    }
+  };
 
   const handleDropBreadcrumb = async () => {
     setIsDropping(true);
@@ -157,7 +242,7 @@ export function FindMyDevicePanel({ formFactor }: FindMyDevicePanelProps) {
     }
   };
 
-  const handleRingLocate = async () => {
+  const handleProbeRing = async () => {
     setIsRinging(true);
     setActionMsg(null);
     setLocateResult(null);
@@ -203,11 +288,14 @@ export function FindMyDevicePanel({ formFactor }: FindMyDevicePanelProps) {
     window.open(mapsUrl, "_blank", "noopener,noreferrer");
   };
 
-  const badgeState = isRinging
-    ? formatStatusBadge("ringing")
-    : locateResult
-      ? formatStatusBadge(locateResult.status)
-      : formatStatusBadge("idle");
+  const badgeState =
+    toneSecondsLeft !== null
+      ? formatStatusBadge("tone")
+      : isRinging
+        ? formatStatusBadge("ringing")
+        : locateResult
+          ? formatStatusBadge(locateResult.status)
+          : formatStatusBadge("idle");
 
   const targets: { id: LocateTarget; label: string }[] = isEarbuds
     ? [
@@ -228,7 +316,7 @@ export function FindMyDevicePanel({ formFactor }: FindMyDevicePanelProps) {
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
           <p className="font-mono text-[9px] uppercase tracking-[0.12em] text-[#71717a] flex items-center gap-2 flex-wrap">
-            <span>Last-Seen & Audio Locate</span>
+            <span>Last-Seen & Stereo Locator</span>
             {lastSeen && (
               <span className="px-1.5 py-0.5 border border-[#27272a] bg-[#070708] text-[8px] text-[#a1a1aa] tabular-nums">
                 {lastSeen.transport}
@@ -242,7 +330,7 @@ export function FindMyDevicePanel({ formFactor }: FindMyDevicePanelProps) {
         </div>
 
         <span
-          className={`px-1.5 py-0.5 border font-mono text-[8.5px] uppercase tracking-[0.08em] shrink-0 ${
+          className={`px-1.5 py-0.5 border font-mono text-[8.5px] uppercase tracking-[0.08em] shrink-0 tabular-nums ${
             badgeState.tone === "active"
               ? "border-[#f4f4f5] bg-[#0a0a0c] text-[#f4f4f5]"
               : badgeState.tone === "warn"
@@ -252,7 +340,7 @@ export function FindMyDevicePanel({ formFactor }: FindMyDevicePanelProps) {
                   : "border-[#1c1c1f] bg-black text-[#71717a]"
           }`}
         >
-          {badgeState.label}
+          {toneSecondsLeft !== null ? `TONE · ${toneSecondsLeft}s` : badgeState.label}
         </span>
       </div>
 
@@ -261,10 +349,7 @@ export function FindMyDevicePanel({ formFactor }: FindMyDevicePanelProps) {
         <div className="min-w-0 flex items-center gap-2 flex-wrap text-[#a1a1aa]">
           {lastSeen ? (
             <>
-              <span
-                className="text-[#f4f4f5] tabular-nums"
-                title={lastSeen.timestamp}
-              >
+              <span className="text-[#f4f4f5] tabular-nums" title={lastSeen.timestamp}>
                 {formatRelativeTime(lastSeen.timestamp)}
               </span>
               <span className="text-[#52525b]">·</span>
@@ -294,9 +379,7 @@ export function FindMyDevicePanel({ formFactor }: FindMyDevicePanelProps) {
               )}
             </>
           ) : (
-            <span className="text-[#52525b]">
-              No breadcrumb recorded yet for this device.
-            </span>
+            <span className="text-[#52525b]">No breadcrumb recorded yet.</span>
           )}
         </div>
 
@@ -330,9 +413,9 @@ export function FindMyDevicePanel({ formFactor }: FindMyDevicePanelProps) {
         </div>
       </div>
 
-      {/* Target selector + honest Ring / Locate control */}
+      {/* Target selector + Tone profile + Play/Stop + optional OPOv1 0x0400 probe */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-1 flex-wrap">
           {targets.map((t) => {
             const active = target === t.id;
             return (
@@ -340,7 +423,7 @@ export function FindMyDevicePanel({ formFactor }: FindMyDevicePanelProps) {
                 key={t.id}
                 type="button"
                 onClick={() => setTarget(t.id)}
-                className={`h-6 px-2.5 border font-mono text-[9px] uppercase tracking-[0.08em] transition-colors cursor-pointer ${
+                className={`h-6 px-2 border font-mono text-[9px] uppercase tracking-[0.08em] transition-colors cursor-pointer ${
                   active
                     ? "bg-[#f4f4f5] text-black border-[#f4f4f5]"
                     : "bg-black text-[#71717a] border-[#1c1c1f] hover:border-[#3f3f46] hover:text-[#f4f4f5]"
@@ -350,27 +433,45 @@ export function FindMyDevicePanel({ formFactor }: FindMyDevicePanelProps) {
               </button>
             );
           })}
+          <button
+            type="button"
+            onClick={() =>
+              setToneProfile((p) => (p === "standard" ? "high" : "standard"))
+            }
+            className="h-6 px-2 border border-[#1c1c1f] hover:border-[#3f3f46] font-mono text-[8.5px] uppercase tracking-[0.06em] text-[#a1a1aa] hover:text-[#f4f4f5] cursor-pointer ml-1"
+            title="Switch between Standard pulsing chime and High-Pitch alert"
+          >
+            {toneProfile === "high" ? "High-Pitch" : "Standard"}
+          </button>
         </div>
 
-        <div className="flex items-center gap-2">
-          {!isRealme && (
-            <span className="font-mono text-[9px] text-[#52525b]">
-              Audio ring unavailable over RFCOMM / A2DP
-            </span>
-          )}
-          {isRealme && !experimentalWrites && (
-            <span className="font-mono text-[9px] text-[#52525b]">
-              0x0400 write-gated (Settings)
-            </span>
+        <div className="flex items-center gap-1.5 flex-wrap">
+          {toneSecondsLeft !== null ? (
+            <button
+              type="button"
+              onClick={handleStopTone}
+              className="h-6 px-3 border border-[#f4f4f5] bg-[#f4f4f5] text-black font-mono text-[9px] uppercase tracking-[0.08em] font-medium cursor-pointer"
+            >
+              Stop ({toneSecondsLeft}s)
+            </button>
+          ) : (
+            <motion.button
+              type="button"
+              whileTap={TAP_SCALE}
+              onClick={() => void handleStartStereoTone()}
+              className="h-6 px-2.5 border border-[#27272a] hover:border-[#f4f4f5] font-mono text-[9px] uppercase tracking-[0.08em] text-[#f4f4f5] cursor-pointer"
+            >
+              Play Tone
+            </motion.button>
           )}
           <motion.button
             type="button"
             whileTap={isRinging ? undefined : TAP_SCALE}
             disabled={isRinging}
-            onClick={() => void handleRingLocate()}
-            className="h-6 px-3 border border-[#27272a] hover:border-[#f4f4f5] font-mono text-[9px] uppercase tracking-[0.08em] text-[#f4f4f5] cursor-pointer disabled:opacity-40"
+            onClick={() => void handleProbeRing()}
+            className="h-6 px-2.5 border border-[#1c1c1f] hover:border-[#52525b] font-mono text-[9px] uppercase tracking-[0.08em] text-[#a1a1aa] hover:text-[#f4f4f5] cursor-pointer disabled:opacity-40"
           >
-            {isRinging ? "Ringing…" : isRealme && experimentalWrites ? "Probe Ring (0x0400)" : "Ring / Locate"}
+            {isRinging ? "Probing…" : isRealme ? "Probe 0x0400" : "Ring Check"}
           </motion.button>
         </div>
       </div>

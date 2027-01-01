@@ -114,6 +114,96 @@ fn default_sound_volume() -> u8 {
     55
 }
 
+pub const MAX_USAGE_DAYS: usize = 7;
+pub const MAX_DRAIN_SAMPLES: usize = 48;
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct DailyUsageBucket {
+    pub date: String,
+    pub listening_minutes: u32,
+    pub sessions: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct BatteryDrainSample {
+    pub timestamp: String,
+    pub percent: u8,
+    pub charging: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceUsageStats {
+    #[serde(default)]
+    pub days: Vec<DailyUsageBucket>,
+    #[serde(default)]
+    pub drain_samples: Vec<BatteryDrainSample>,
+    #[serde(default)]
+    pub session_count: u32,
+    #[serde(default)]
+    pub last_connect_at: Option<String>,
+    #[serde(default)]
+    pub last_disconnect_at: Option<String>,
+}
+
+/// Append a daily usage increment and/or battery sample with strict hard caps
+/// so local storage never grows unbounded.
+pub fn append_bounded_usage(
+    stats: &mut DeviceUsageStats,
+    date_yyyy_mm_dd: &str,
+    add_session: bool,
+    add_minutes: u32,
+    battery_sample: Option<BatteryDrainSample>,
+    event_ts_iso: Option<&str>,
+    is_connect_event: Option<bool>,
+) {
+    if add_session {
+        stats.session_count = stats.session_count.saturating_add(1);
+    }
+    if let (Some(ts), Some(is_conn)) = (event_ts_iso, is_connect_event) {
+        if is_conn {
+            stats.last_connect_at = Some(ts.to_string());
+        } else {
+            stats.last_disconnect_at = Some(ts.to_string());
+        }
+    }
+    if add_session || add_minutes > 0 {
+        if let Some(bucket) = stats.days.iter_mut().find(|d| d.date == date_yyyy_mm_dd) {
+            bucket.listening_minutes = bucket.listening_minutes.saturating_add(add_minutes);
+            if add_session {
+                bucket.sessions = bucket.sessions.saturating_add(1);
+            }
+        } else {
+            stats.days.push(DailyUsageBucket {
+                date: date_yyyy_mm_dd.to_string(),
+                listening_minutes: add_minutes,
+                sessions: if add_session { 1 } else { 0 },
+            });
+        }
+        stats.days.sort_by(|a, b| a.date.cmp(&b.date));
+        if stats.days.len() > MAX_USAGE_DAYS {
+            let overflow = stats.days.len() - MAX_USAGE_DAYS;
+            stats.days.drain(0..overflow);
+        }
+    }
+    if let Some(sample) = battery_sample {
+        let should_push = stats
+            .drain_samples
+            .last()
+            .map(|last| last.percent != sample.percent || last.charging != sample.charging)
+            .unwrap_or(true);
+        if should_push {
+            stats.drain_samples.push(sample);
+            if stats.drain_samples.len() > MAX_DRAIN_SAMPLES {
+                let overflow = stats.drain_samples.len() - MAX_DRAIN_SAMPLES;
+                stats.drain_samples.drain(0..overflow);
+            }
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct OfflineProfileStore {
@@ -142,6 +232,18 @@ pub struct OfflineProfileStore {
     pub location_opt_in: bool,
     #[serde(default)]
     pub last_seen: HashMap<String, DeviceLastSeenRecord>,
+    #[serde(default)]
+    pub last_colorway: Option<String>,
+    #[serde(default)]
+    pub accent_tint_enabled: bool,
+    #[serde(default)]
+    pub remembered_anc_strength: Option<u8>,
+    #[serde(default)]
+    pub anc_cycle_mask: Option<u8>,
+    #[serde(default)]
+    pub gesture_backup: Vec<serde_json::Value>,
+    #[serde(default)]
+    pub usage_stats: DeviceUsageStats,
 }
 
 impl Default for OfflineProfileStore {
@@ -161,6 +263,12 @@ impl Default for OfflineProfileStore {
             breadcrumbs_enabled: true,
             location_opt_in: false,
             last_seen: HashMap::new(),
+            last_colorway: None,
+            accent_tint_enabled: false,
+            remembered_anc_strength: Some(0x08),
+            anc_cycle_mask: Some(0x07),
+            gesture_backup: Vec::new(),
+            usage_stats: DeviceUsageStats::default(),
         }
     }
 }
@@ -261,7 +369,7 @@ fn save_profiles_unlocked(path: &PathBuf, store: &OfflineProfileStore) -> Result
 }
 
 /// Atomically persist offline EQ profiles inside `app_data_dir()/profiles.json`,
-/// preserving newer `last_seen` breadcrumbs written by Rust commands.
+/// preserving newer `last_seen` breadcrumbs and bounded `usage_stats` written by Rust.
 pub fn save_profiles(app: &AppHandle, store: &OfflineProfileStore) -> Result<(), String> {
     let _guard = PROFILES_IO_LOCK
         .lock()
@@ -273,10 +381,55 @@ pub fn save_profiles(app: &AppHandle, store: &OfflineProfileStore) -> Result<(),
             if let Ok(existing) = serde_json::from_str::<OfflineProfileStore>(&contents) {
                 merged_store.last_seen =
                     merge_last_seen_maps(&existing.last_seen, &store.last_seen);
+                if existing.usage_stats.session_count > merged_store.usage_stats.session_count
+                    || existing.usage_stats.drain_samples.len()
+                        > merged_store.usage_stats.drain_samples.len()
+                {
+                    merged_store.usage_stats = existing.usage_stats;
+                }
             }
         }
     }
     save_profiles_unlocked(&path, &merged_store)
+}
+
+/// Record a bounded usage event (connect/disconnect/battery sample) directly into `profiles.json`.
+pub fn record_usage_event(
+    app: &AppHandle,
+    is_connect: Option<bool>,
+    add_minutes: u32,
+    battery: Option<(u8, bool)>,
+) -> Result<DeviceUsageStats, String> {
+    let _guard = PROFILES_IO_LOCK
+        .lock()
+        .map_err(|_| "Profiles I/O lock poisoned".to_string())?;
+    let path = profiles_path(app)?;
+    let mut store = if path.exists() {
+        let contents = fs::read_to_string(&path)
+            .map_err(|err| format!("Failed to read profiles.json: {err}"))?;
+        serde_json::from_str(&contents)
+            .map_err(|err| format!("Failed to parse profiles.json: {err}"))?
+    } else {
+        OfflineProfileStore::default()
+    };
+    let ts = now_iso8601_utc();
+    let date = &ts[..10];
+    let sample = battery.map(|(pct, charging)| BatteryDrainSample {
+        timestamp: ts.clone(),
+        percent: pct.min(100),
+        charging,
+    });
+    append_bounded_usage(
+        &mut store.usage_stats,
+        date,
+        is_connect == Some(true),
+        add_minutes,
+        sample,
+        Some(&ts),
+        is_connect,
+    );
+    save_profiles_unlocked(&path, &store)?;
+    Ok(store.usage_stats)
 }
 
 /// Read the last-seen breadcrumb record for `device_id` (if any).
@@ -466,6 +619,39 @@ mod tests {
         let parsed: OfflineProfileStore = serde_json::from_str(legacy).unwrap();
         assert!(parsed.breadcrumbs_enabled);
         assert!(!parsed.location_opt_in);
+        assert!(!parsed.accent_tint_enabled);
         assert!(parsed.last_seen.is_empty());
+        assert!(parsed.usage_stats.days.is_empty());
+    }
+
+    #[test]
+    fn usage_stats_enforces_7_day_and_48_sample_hard_caps() {
+        let mut stats = DeviceUsageStats::default();
+        for day in 1..=10u32 {
+            let date = format!("2027-01-{day:02}");
+            append_bounded_usage(&mut stats, &date, true, 15, None, Some(&format!("{date}T10:00:00Z")), Some(true));
+        }
+        assert_eq!(stats.days.len(), MAX_USAGE_DAYS);
+        assert_eq!(stats.days.first().unwrap().date, "2027-01-04");
+        assert_eq!(stats.days.last().unwrap().date, "2027-01-10");
+        assert_eq!(stats.session_count, 10);
+
+        for i in 0..60u8 {
+            append_bounded_usage(
+                &mut stats,
+                "2027-01-10",
+                false,
+                0,
+                Some(BatteryDrainSample {
+                    timestamp: format!("2027-01-10T10:{i:02}:00Z"),
+                    percent: 100 - (i % 100),
+                    charging: false,
+                }),
+                None,
+                None,
+            );
+        }
+        assert_eq!(stats.drain_samples.len(), MAX_DRAIN_SAMPLES);
+        assert_eq!(stats.drain_samples.last().unwrap().percent, 41);
     }
 }

@@ -25,6 +25,7 @@ export function DiagnosticsTab() {
     eqBands,
     runLog,
     passiveTrace,
+    usageStats,
     refreshPassiveTrace,
     togglePassiveTrace,
     experimentalWrites,
@@ -50,6 +51,10 @@ export function DiagnosticsTab() {
   const [contentionReport, setContentionReport] =
     useState<RfcommContentionReport | null>(null);
   const [contentionBusy, setContentionBusy] = useState(false);
+  const [traceDrawerOpen, setTraceDrawerOpen] = useState(false);
+
+  const redactSensitive = (text: string) =>
+    text.replace(/00\s*b5\s*50\s*a0\s*69/gi, "[REDACTED_AUTH]");
 
   const handleCheckContention = async () => {
     setContentionBusy(true);
@@ -391,6 +396,102 @@ export function DiagnosticsTab() {
           )}
         </section>
       )}
+
+      {/* Local-only, hard-capped 7-day Usage Stats */}
+      <section className="border-b border-[#1c1c1f] bg-black px-6 py-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.1em]">
+          <span className="text-[#f4f4f5]">Usage Stats (Local · 7-Day Cap)</span>
+          <span className="text-[#52525b] tabular-nums">
+            Sessions: {usageStats?.sessionCount ?? 0} · Drain Samples:{" "}
+            {usageStats?.drainSamples.length ?? 0}/48
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
+          <div className="md:col-span-7 flex items-end gap-2 h-16 border border-[#1c1c1f] bg-[#050506] px-3 py-2">
+            {(usageStats?.days?.length ?? 0) === 0 ? (
+              <span className="font-mono text-[10px] text-[#52525b] self-center">
+                No local listening sessions recorded yet.
+              </span>
+            ) : (
+              (() => {
+                const days = usageStats!.days.slice(-7);
+                const max = Math.max(1, ...days.map((d) => Math.max(d.listeningMinutes, d.sessions)));
+                return days.map((d) => {
+                  const val = Math.max(d.listeningMinutes, d.sessions);
+                  const hPct = Math.max(12, Math.round((val / max) * 100));
+                  return (
+                    <div key={d.date} className="flex-1 flex flex-col items-center gap-1 h-full justify-end">
+                      <div
+                        className="w-full max-w-[26px] bg-[#f4f4f5]/85"
+                        style={{ height: `${hPct}%` }}
+                        title={`${d.date}: ${d.sessions} session(s), ${d.listeningMinutes}m`}
+                      />
+                      <span className="font-mono text-[8px] text-[#52525b] tabular-nums">
+                        {d.date.slice(5)}
+                      </span>
+                    </div>
+                  );
+                });
+              })()
+            )}
+          </div>
+
+          <div className="md:col-span-5 grid grid-cols-2 gap-px bg-[#1c1c1f] border border-[#1c1c1f] font-mono text-[9.5px]">
+            <div className="bg-black px-3 py-2">
+              <div className="text-[#52525b] uppercase tracking-[0.08em]">Last Connect</div>
+              <div className="mt-1 text-[#f4f4f5] tabular-nums truncate">
+                {usageStats?.lastConnectAt
+                  ? new Date(usageStats.lastConnectAt).toLocaleString()
+                  : "—"}
+              </div>
+            </div>
+            <div className="bg-black px-3 py-2">
+              <div className="text-[#52525b] uppercase tracking-[0.08em]">Last Disconnect</div>
+              <div className="mt-1 text-[#a1a1aa] tabular-nums truncate">
+                {usageStats?.lastDisconnectAt
+                  ? new Date(usageStats.lastDisconnectAt).toLocaleString()
+                  : "—"}
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Collapsed Protocol / Hex Trace Drawer (token-redacted) */}
+      <section className="border-b border-[#1c1c1f] bg-[#050506]">
+        <button
+          type="button"
+          onClick={() => setTraceDrawerOpen((open) => !open)}
+          className="w-full px-6 py-2.5 flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.1em] text-[#a1a1aa] hover:text-[#f4f4f5] cursor-pointer"
+        >
+          <span>
+            Protocol / Hex Trace Drawer (Redacted) · {passiveTrace?.events.length ?? 0} Frames
+          </span>
+          <span className="text-[#f4f4f5]">{traceDrawerOpen ? "Hide" : "Show"}</span>
+        </button>
+        {traceDrawerOpen && (
+          <div className="border-t border-[#1c1c1f] max-h-[180px] overflow-y-auto siren-scroll divide-y divide-[#141417] bg-black font-mono text-[10px]">
+            {(passiveTrace?.events.length ?? 0) === 0 ? (
+              <div className="px-6 py-3 text-[#52525b]">
+                No protocol TX/RX frames captured yet.
+              </div>
+            ) : (
+              passiveTrace!.events.map((ev, i) => (
+                <div key={`drawer-${ev.timestampMs}-${i}`} className="px-6 py-1.5 grid grid-cols-12 gap-2">
+                  <span className="col-span-2 text-[#f4f4f5] tabular-nums">
+                    {ev.direction} ch.{ev.channel}
+                  </span>
+                  <span className="col-span-4 text-[#a1a1aa] truncate">{ev.summary}</span>
+                  <span className="col-span-6 text-[#71717a] truncate tabular-nums">
+                    {redactSensitive(ev.hex || ev.uuid)}
+                  </span>
+                </div>
+              ))
+            )}
+          </div>
+        )}
+      </section>
 
       {/* Execution trace / Run Log */}
       <div className="px-6 py-3 border-b border-[#1c1c1f] flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.1em] text-[#71717a]">

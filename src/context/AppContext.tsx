@@ -29,8 +29,10 @@ import {
   setAncModeBridge,
   setDualConnectionsBridge,
   setEqBandsBridge,
+  type DeviceUsageStats,
   type HeadsetTelemetry,
   type HostDspStatus,
+  type Opov1Colorway,
   type PairedHostEntry,
   type PassiveTraceSnapshot,
   type SecondaryDeviceStatus,
@@ -201,6 +203,23 @@ interface AppContextValue {
   activeDeviceAddress: string;
   focusFindMyCounter: number;
   openFindMyDevice: () => void;
+  opov1Switches: Record<string, boolean>;
+  setOpov1SwitchLocal: (key: string, enabled: boolean) => void;
+  colorway: Opov1Colorway | null;
+  lastColorway: string | null;
+  accentTintEnabled: boolean;
+  toggleAccentTint: () => void;
+  rememberedAncStrength: number;
+  setRememberedAncStrength: (byte: number) => void;
+  ancCycleMask: number;
+  setAncCycleMask: (mask: number) => void;
+  gestureBackup: TouchBindingEntry[];
+  setGestureBackup: (rows: TouchBindingEntry[]) => void;
+  customEqSlots: number | null;
+  volumeEnhancer: boolean | null;
+  inEarLeft: boolean | null;
+  inEarRight: boolean | null;
+  usageStats: DeviceUsageStats | null;
   hostDsp: HostDspStatus | null;
   isDualUpdating: boolean;
   isLoading: boolean;
@@ -473,6 +492,24 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [soundVolume, setSoundVolumeState] = useState(55);
   const [breadcrumbsEnabled, setBreadcrumbsEnabled] = useState(true);
   const [locationOptIn, setLocationOptIn] = useState(false);
+  const [opov1Switches, setOpov1Switches] = useState<Record<string, boolean>>({});
+  const [colorway, setColorway] = useState<Opov1Colorway | null>(null);
+  const [lastColorway, setLastColorway] = useState<string | null>(null);
+  const [accentTintEnabled, setAccentTintEnabled] = useState(false);
+  const [rememberedAncStrength, setRememberedAncStrength] = useState(0x08);
+  const [ancCycleMask, setAncCycleMask] = useState(0x07);
+  const [gestureBackup, setGestureBackup] = useState<TouchBindingEntry[]>([]);
+  const [customEqSlots, setCustomEqSlots] = useState<number | null>(null);
+  const [volumeEnhancer, setVolumeEnhancer] = useState<boolean | null>(null);
+  const [inEarLeft, setInEarLeft] = useState<boolean | null>(null);
+  const [inEarRight, setInEarRight] = useState<boolean | null>(null);
+  const [usageStats, setUsageStats] = useState<DeviceUsageStats | null>(null);
+  const setOpov1SwitchLocal = useCallback((key: string, enabled: boolean) => {
+    setOpov1Switches((prev) => ({ ...prev, [key]: enabled }));
+  }, []);
+  const toggleAccentTint = useCallback(() => {
+    setAccentTintEnabled((prev) => !prev);
+  }, []);
   const [activeDeviceAddress, setActiveDeviceAddress] = useState<string>(
     addressForProfile(initial.selectedDeviceId),
   );
@@ -727,6 +764,24 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if (typeof offlineStore.locationOptIn === "boolean") {
           setLocationOptIn(offlineStore.locationOptIn);
         }
+        if (typeof offlineStore.lastColorway === "string") {
+          setLastColorway(offlineStore.lastColorway);
+        }
+        if (typeof offlineStore.accentTintEnabled === "boolean") {
+          setAccentTintEnabled(offlineStore.accentTintEnabled);
+        }
+        if (typeof offlineStore.rememberedAncStrength === "number") {
+          setRememberedAncStrength(offlineStore.rememberedAncStrength);
+        }
+        if (typeof offlineStore.ancCycleMask === "number") {
+          setAncCycleMask(offlineStore.ancCycleMask);
+        }
+        if (Array.isArray(offlineStore.gestureBackup)) {
+          setGestureBackup(offlineStore.gestureBackup);
+        }
+        if (offlineStore.usageStats) {
+          setUsageStats(offlineStore.usageStats);
+        }
 
         if (typeof offlineStore.dualConnections === "boolean") {
           setDualConnections(offlineStore.dualConnections);
@@ -935,6 +990,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
       autoSyncPresets,
       breadcrumbsEnabled,
       locationOptIn,
+      lastColorway,
+      accentTintEnabled,
+      rememberedAncStrength,
+      ancCycleMask,
+      gestureBackup,
+      usageStats: usageStats ?? undefined,
       presets: allCustomPresetRecords.map((p) => ({
         id: p.id,
         label: p.label,
@@ -947,20 +1008,37 @@ export function AppProvider({ children }: { children: ReactNode }) {
     };
     void saveOfflineProfiles(payload);
   }, [
+    accentTintEnabled,
     activePresetId,
     allCustomPresetRecords,
+    ancCycleMask,
     autoSyncPresets,
     breadcrumbsEnabled,
     dualConnections,
     experimentalWrites,
+    gestureBackup,
     hapticsEnabled,
+    lastColorway,
     locationOptIn,
+    rememberedAncStrength,
     soundEnabled,
     soundVolume,
     persistedEq,
     selectedDeviceId,
     selectedProfileLabel,
+    usageStats,
   ]);
+
+  // Opt-in colorway accent tint (strictly pure #000000/#f4f4f5 monochrome unless enabled).
+  useEffect(() => {
+    const activeHex =
+      accentTintEnabled && colorway?.accentHex
+        ? colorway.accentHex
+        : accentTintEnabled && lastColorway === "0x0a"
+          ? "#C8C3F7"
+          : "#f4f4f5";
+    document.documentElement.style.setProperty("--siren-accent", activeHex);
+  }, [accentTintEnabled, colorway?.accentHex, lastColorway]);
 
   const changeAncMode = useCallback(
     async (nextMode: AncMode) => {
@@ -1328,6 +1406,24 @@ export function AppProvider({ children }: { children: ReactNode }) {
         }
         if (Array.isArray(payload.touchBindings) && payload.touchBindings.length > 0) {
           setTouchBindings(payload.touchBindings);
+        }
+        if (payload.switches) {
+          setOpov1Switches((prev) => ({ ...prev, ...payload.switches }));
+        }
+        if (payload.colorway) {
+          setColorway(payload.colorway);
+          setLastColorway(`0x${payload.colorway.code.toString(16).padStart(2, "0")}`);
+        }
+        if (typeof payload.customEqSlots === "number") {
+          setCustomEqSlots(payload.customEqSlots);
+        }
+        if (typeof payload.volumeEnhancer === "boolean") {
+          setVolumeEnhancer(payload.volumeEnhancer);
+        }
+        if (typeof payload.inEarLeft === "boolean") setInEarLeft(payload.inEarLeft);
+        if (typeof payload.inEarRight === "boolean") setInEarRight(payload.inEarRight);
+        if (typeof payload.ancLevelByte === "number") {
+          setRememberedAncStrength(payload.ancLevelByte);
         }
       }
       if (payload.primaryHostName !== undefined) {
@@ -1818,6 +1914,23 @@ export function AppProvider({ children }: { children: ReactNode }) {
     activeDeviceAddress,
     focusFindMyCounter,
     openFindMyDevice,
+    opov1Switches,
+    setOpov1SwitchLocal,
+    colorway,
+    lastColorway,
+    accentTintEnabled,
+    toggleAccentTint,
+    rememberedAncStrength,
+    setRememberedAncStrength,
+    ancCycleMask,
+    setAncCycleMask,
+    gestureBackup,
+    setGestureBackup,
+    customEqSlots,
+    volumeEnhancer,
+    inEarLeft,
+    inEarRight,
+    usageStats,
     hostDsp,
     isDualUpdating,
     isLoading,

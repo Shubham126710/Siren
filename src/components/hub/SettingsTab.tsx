@@ -53,6 +53,10 @@ export function SettingsTab() {
     toggleBreadcrumbsEnabled,
     locationOptIn,
     toggleLocationOptIn,
+    colorway,
+    lastColorway,
+    accentTintEnabled,
+    toggleAccentTint,
     replayOnboarding,
     signOut,
     quitSiren,
@@ -410,6 +414,53 @@ export function SettingsTab() {
             }`}
           >
             {locationOptIn ? "On" : "Off"}
+          </button>
+        </div>
+        <div className="pt-3 border-t border-[#1c1c1f] flex items-center justify-between gap-4">
+          <div className="min-w-0">
+            <h3 className="text-[13px] font-medium text-[#f4f4f5] flex items-center gap-2 flex-wrap">
+              <span>Colorway Accent Tint (Opt-In)</span>
+              <span className="px-1.5 py-0.5 border border-[#27272a] bg-[#070708] font-mono text-[8.5px] uppercase tracking-[0.08em] text-[#a1a1aa] inline-flex items-center gap-1.5">
+                <span
+                  className="w-1.5 h-1.5"
+                  style={{
+                    backgroundColor:
+                      colorway?.accentHex ??
+                      (lastColorway === "0x0a"
+                        ? "#C8C3F7"
+                        : lastColorway === "0x01"
+                          ? "#E4E4E7"
+                          : "#f4f4f5"),
+                  }}
+                />
+                {colorway?.name ??
+                  (lastColorway === "0x0a"
+                    ? "Monet Lavender"
+                    : lastColorway === "0x01"
+                      ? "Agile White"
+                      : "Vibrant Black")}
+              </span>
+            </h3>
+            <p className="font-mono text-[10.5px] text-[#52525b] mt-0.5">
+              Defaults to pure #000000 monochrome. Enable to apply detected OPOv1 0x010B tint.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            role="switch"
+            aria-checked={accentTintEnabled}
+            onClick={() => {
+              hapticGeneric();
+              toggleAccentTint();
+            }}
+            className={`h-8 px-3.5 border font-mono text-[10.5px] uppercase tracking-[0.08em] transition-colors cursor-pointer shrink-0 ${
+              accentTintEnabled
+                ? "bg-[#f4f4f5] text-black border-[#f4f4f5]"
+                : "bg-black text-[#71717a] border-[#1c1c1f] hover:border-[#3f3f46]"
+            }`}
+          >
+            {accentTintEnabled ? "On" : "Off"}
           </button>
         </div>
       </section>

@@ -370,26 +370,62 @@ pub const OPOV1_CMD_HELLO: u16 = 0x0100;
 pub const OPOV1_CMD_QUERY_FIRMWARE: u16 = 0x0105;
 pub const OPOV1_CMD_QUERY_BATTERY: u16 = 0x0106;
 pub const OPOV1_CMD_QUERY_GESTURES: u16 = 0x0108;
+pub const OPOV1_CMD_QUERY_IN_EAR: u16 = 0x0109;
+pub const OPOV1_CMD_QUERY_COLORWAY: u16 = 0x010b;
 pub const OPOV1_CMD_QUERY_ANC: u16 = 0x010c;
 #[allow(dead_code)]
 pub const OPOV1_CMD_QUERY_FEATURES: u16 = 0x010d;
 pub const OPOV1_CMD_QUERY_EQ: u16 = 0x010f;
+pub const OPOV1_CMD_QUERY_VOL_ENHANCER: u16 = 0x0110;
 pub const OPOV1_CMD_QUERY_DUAL_DEVICES: u16 = 0x0112;
+pub const OPOV1_CMD_QUERY_CUSTOM_EQ: u16 = 0x0122;
+pub const OPOV1_PUSH_NOTIFY: u16 = 0x0204;
 pub const OPOV1_CMD_FIND_MY: u16 = 0x0400;
 pub const OPOV1_CMD_SET_GESTURE: u16 = 0x0401;
+pub const OPOV1_CMD_SET_SWITCH: u16 = 0x0403;
 pub const OPOV1_CMD_SET_ANC: u16 = 0x0404;
+pub const OPOV1_CMD_SET_EQ: u16 = 0x0406;
+pub const OPOV1_CMD_SET_VOL_ENHANCER: u16 = 0x0407;
+pub const OPOV1_CMD_SET_DUAL_ACTION: u16 = 0x040b;
+#[allow(dead_code)]
+pub const OPOV1_CMD_SET_CUSTOM_EQ: u16 = 0x0418;
 pub const OPOV1_CMD_AUTH: u16 = 0x8500;
 
 pub const OPOV1_RSP_HELLO: u16 = 0x8100;
 pub const OPOV1_RSP_QUERY_FIRMWARE: u16 = 0x8105;
 pub const OPOV1_RSP_QUERY_BATTERY: u16 = 0x8106;
 pub const OPOV1_RSP_QUERY_GESTURES: u16 = 0x8108;
+pub const OPOV1_RSP_QUERY_IN_EAR: u16 = 0x8109;
+pub const OPOV1_RSP_QUERY_COLORWAY: u16 = 0x810b;
 pub const OPOV1_RSP_QUERY_ANC: u16 = 0x810c;
+pub const OPOV1_RSP_QUERY_FEATURES: u16 = 0x810d;
 pub const OPOV1_RSP_QUERY_EQ: u16 = 0x810f;
+pub const OPOV1_RSP_QUERY_VOL_ENHANCER: u16 = 0x8110;
 pub const OPOV1_RSP_QUERY_DUAL_DEVICES: u16 = 0x8112;
+pub const OPOV1_RSP_QUERY_CUSTOM_EQ: u16 = 0x8122;
 pub const OPOV1_RSP_ACK_FIND_MY: u16 = 0x8400;
 pub const OPOV1_RSP_ACK_GESTURE: u16 = 0x8401;
+pub const OPOV1_RSP_ACK_SWITCH: u16 = 0x8403;
 pub const OPOV1_RSP_ACK_ANC: u16 = 0x8404;
+pub const OPOV1_RSP_ACK_EQ: u16 = 0x8406;
+pub const OPOV1_RSP_ACK_VOL_ENHANCER: u16 = 0x8407;
+pub const OPOV1_RSP_ACK_DUAL_ACTION: u16 = 0x840b;
+#[allow(dead_code)]
+pub const OPOV1_RSP_ACK_CUSTOM_EQ: u16 = 0x8418;
+
+// OPOv1 Switch IDs (0x010D / 0x0403)
+pub const OPOV1_SWITCH_GAME_MODE: u8 = 0x06;
+pub const OPOV1_SWITCH_VOICE_ENHANCE: u8 = 0x09;
+pub const OPOV1_SWITCH_DUAL_DEVICE: u8 = 0x11;
+pub const OPOV1_SWITCH_WIND_REDUCTION: u8 = 0x1a;
+pub const OPOV1_SWITCH_SPATIAL_AUDIO: u8 = 0x1b;
+
+// OPOv1 ANC mode / strength bytes (0x010C / 0x0404)
+pub const OPOV1_ANC_OFF: u8 = 0x01;
+pub const OPOV1_ANC_TRANSPARENCY: u8 = 0x02;
+pub const OPOV1_ANC_MIN: u8 = 0x04;
+pub const OPOV1_ANC_MAX: u8 = 0x08;
+pub const OPOV1_ANC_MODERATE: u8 = 0x10;
 
 pub const OPOV1_GESTURE_ACTIONS: &[u8] = &[
     0x1f, 0x1b, 0x1a, 0x11, 0x0d, 0x0c, 0x0b, 0x08, 0x06, 0x05, 0x04, 0x03, 0x01, 0x00,
@@ -470,6 +506,211 @@ pub fn parse_opov1_frames(data: &[u8]) -> Vec<ParsedOpov1Frame> {
         start = at + length;
     }
     out
+}
+
+/// Detected hardware colorway decoded from OPOv1 `0x810B`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Opov1Colorway {
+    pub code: u8,
+    pub name: String,
+    pub accent_hex: String,
+    #[serde(default)]
+    pub accent_secondary_hex: Option<String>,
+}
+
+/// Decoded unsolicited OPOv1 `0x0204` push notification.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Opov1PushEvent {
+    Battery(Opov1Battery),
+    AncByte(u8),
+    InEar { left: bool, right: bool },
+    Unknown { kind: u8 },
+}
+
+pub fn decode_opov1_abilities_bitmap(payload: &[u8]) -> Option<u32> {
+    if payload.len() >= 5 && payload[0] == 0x00 {
+        return Some(u32::from_le_bytes([
+            payload[1], payload[2], payload[3], payload[4],
+        ]));
+    }
+    if payload.len() >= 4 && payload[0] == 0x00 {
+        return Some(u16::from_le_bytes([payload[1], payload[2]]) as u32);
+    }
+    None
+}
+
+pub fn decode_opov1_in_ear(payload: &[u8]) -> Option<(bool, bool)> {
+    if payload.len() < 3 || payload[0] != 0x00 {
+        return None;
+    }
+    // Support `[0x00, count, left, right]` or `[0x00, left, right]`.
+    if payload.len() >= 4 && payload[1] == 0x02 {
+        return Some((payload[2] != 0, payload[3] != 0));
+    }
+    Some((payload[1] != 0, payload[2] != 0))
+}
+
+pub fn decode_opov1_colorway(payload: &[u8]) -> Option<Opov1Colorway> {
+    if payload.is_empty() {
+        return None;
+    }
+    let code = if payload.len() >= 2 && payload[0] == 0x00 {
+        payload[1]
+    } else if payload.len() == 1 {
+        payload[0]
+    } else {
+        return None;
+    };
+    let colorway = match code {
+        0x01 => Opov1Colorway {
+            code,
+            name: "Agile White".to_string(),
+            accent_hex: "#E4E4E7".to_string(),
+            accent_secondary_hex: Some("#A1A1AA".to_string()),
+        },
+        0x0a => Opov1Colorway {
+            code,
+            name: "Monet Lavender".to_string(),
+            accent_hex: "#C8C3F7".to_string(),
+            accent_secondary_hex: Some("#D977E0".to_string()),
+        },
+        _ => Opov1Colorway {
+            code,
+            name: "Vibrant Black".to_string(),
+            accent_hex: "#F4F4F5".to_string(),
+            accent_secondary_hex: None,
+        },
+    };
+    Some(colorway)
+}
+
+pub fn switch_key_name(switch_id: u8) -> Option<&'static str> {
+    match switch_id {
+        OPOV1_SWITCH_GAME_MODE => Some("game"),
+        OPOV1_SWITCH_VOICE_ENHANCE => Some("voice"),
+        OPOV1_SWITCH_DUAL_DEVICE => Some("dual"),
+        OPOV1_SWITCH_WIND_REDUCTION => Some("wind"),
+        OPOV1_SWITCH_SPATIAL_AUDIO => Some("spatial"),
+        _ => None,
+    }
+}
+
+pub fn decode_opov1_switches(payload: &[u8]) -> std::collections::HashMap<String, bool> {
+    let mut map = std::collections::HashMap::new();
+    if payload.len() < 3 || payload[0] != 0x00 {
+        return map;
+    }
+    let count = payload[1] as usize;
+    let data = &payload[2..];
+    let limit = (count * 2).min(data.len().saturating_sub(data.len() % 2));
+    for pair in data[..limit].chunks_exact(2) {
+        if let Some(key) = switch_key_name(pair[0]) {
+            map.insert(key.to_string(), pair[1] != 0);
+        }
+    }
+    map
+}
+
+pub fn decode_opov1_vol_enhancer(payload: &[u8]) -> Option<bool> {
+    if payload.len() >= 2 && payload[0] == 0x00 {
+        return Some(payload[1] != 0);
+    }
+    None
+}
+
+pub fn decode_opov1_custom_eq_slots(payload: &[u8]) -> Option<u8> {
+    if payload.len() >= 2 && payload[0] == 0x00 {
+        return Some(payload[1]);
+    }
+    None
+}
+
+pub fn decode_opov1_push_event(payload: &[u8]) -> Opov1PushEvent {
+    if payload.len() < 2 {
+        return Opov1PushEvent::Unknown { kind: 0 };
+    }
+    let kind = payload[0];
+    let rest = &payload[1..];
+    match kind {
+        0x01 | 0x06 => {
+            if let Some(batt) = decode_opov1_battery(rest) {
+                Opov1PushEvent::Battery(batt)
+            } else {
+                Opov1PushEvent::Unknown { kind }
+            }
+        }
+        0x02 | 0x0c => {
+            if let Some(&mode_b) = rest.last() {
+                if matches!(mode_b, 0x01 | 0x02 | 0x04 | 0x08 | 0x10 | 0x20) {
+                    return Opov1PushEvent::AncByte(mode_b);
+                }
+            }
+            Opov1PushEvent::Unknown { kind }
+        }
+        0x03 | 0x09 if rest.len() >= 2 => Opov1PushEvent::InEar {
+            left: rest[0] != 0,
+            right: rest[1] != 0,
+        },
+        _ => Opov1PushEvent::Unknown { kind },
+    }
+}
+
+pub fn build_opov1_anc_strength_frame(seq: u8, mode_byte: u8) -> Result<Vec<u8>, String> {
+    if !matches!(
+        mode_byte,
+        OPOV1_ANC_OFF | OPOV1_ANC_TRANSPARENCY | OPOV1_ANC_MIN | OPOV1_ANC_MAX | OPOV1_ANC_MODERATE
+    ) {
+        return Err(format!("Unsupported OPOv1 ANC mode byte: 0x{mode_byte:02x}"));
+    }
+    Ok(build_opov1_frame(seq, OPOV1_CMD_SET_ANC, &[0x01, 0x01, mode_byte]))
+}
+
+pub fn build_opov1_switch_frame(seq: u8, switch_id: u8, enabled: bool) -> Vec<u8> {
+    build_opov1_frame(
+        seq,
+        OPOV1_CMD_SET_SWITCH,
+        &[0x01, switch_id, if enabled { 0x01 } else { 0x00 }],
+    )
+}
+
+pub fn build_opov1_set_eq_frame(seq: u8, preset_id: u8) -> Vec<u8> {
+    build_opov1_frame(seq, OPOV1_CMD_SET_EQ, &[preset_id])
+}
+
+pub fn build_opov1_vol_enhancer_frame(seq: u8, enabled: bool) -> Vec<u8> {
+    build_opov1_frame(
+        seq,
+        OPOV1_CMD_SET_VOL_ENHANCER,
+        &[if enabled { 0x01 } else { 0x00 }],
+    )
+}
+
+pub fn build_opov1_dual_action_frame(seq: u8, host_name: &str, connect: bool) -> Vec<u8> {
+    let name_bytes = host_name.as_bytes();
+    let mut payload = Vec::with_capacity(3 + name_bytes.len());
+    payload.push(if connect { 0x01 } else { 0x02 });
+    payload.push(name_bytes.len().min(64) as u8);
+    payload.extend_from_slice(&name_bytes[..name_bytes.len().min(64)]);
+    build_opov1_frame(seq, OPOV1_CMD_SET_DUAL_ACTION, &payload)
+}
+
+/// Adaptive polling interval helper (`3s` active T310 hub, `15s` background,
+/// automatic exponential backoff on contention / failures).
+#[allow(dead_code)]
+pub fn adaptive_poll_interval_ms(
+    is_active_hub_t310: bool,
+    has_contention: bool,
+    consecutive_failures: u32,
+) -> u64 {
+    if has_contention || consecutive_failures > 0 {
+        return opov1_backoff_ms(consecutive_failures.max(1));
+    }
+    if is_active_hub_t310 {
+        3_000
+    } else {
+        15_000
+    }
 }
 
 /// Build an experimental Earshot/OPOv1 ANC mode frame (`CMD_SET_ANC = 0x0404`).
@@ -953,6 +1194,14 @@ impl RealmeDriver {
                 touch_bindings: Vec::new(),
                 telemetry_stale: false,
                 last_opov1_error: None,
+                abilities_bitmap: None,
+                in_ear_left: None,
+                in_ear_right: None,
+                colorway: None,
+                anc_level_byte: None,
+                switches: std::collections::HashMap::new(),
+                volume_enhancer: None,
+                custom_eq_slots: None,
             },
             trace_channel_open: false,
             vendor_channel_open: false,
@@ -1119,6 +1368,160 @@ impl RealmeDriver {
             self.vendor_channel_open = false;
             self.vendor_handshake_done = false;
         }
+    }
+
+    fn send_opov1_write_expect_ack(
+        &mut self,
+        cmd_label: &str,
+        frame: Vec<u8>,
+        expected_ack_cmd: u16,
+    ) -> Result<(), String> {
+        if !self.experimental_writes {
+            return Err(format!(
+                "Enable Experimental Writes (OPOv1 ch.6) in Settings before running {cmd_label}"
+            ));
+        }
+        if self.telemetry.link_state != "connected" {
+            return Err("realme Buds T310 is not connected".to_string());
+        }
+        let addr = self
+            .address
+            .clone()
+            .ok_or_else(|| "realme Buds T310 is not connected".to_string())?;
+        #[cfg(target_os = "macos")]
+        {
+            if self.trace_channel_open {
+                super::macos_ffi::close();
+                self.trace_channel_open = false;
+            }
+            if !self.vendor_channel_open {
+                super::macos_ffi::open_rfcomm_exact(&addr, VENDOR_RFCOMM_CHANNEL, 3000)?;
+                self.vendor_channel_open = true;
+                self.vendor_handshake_done = false;
+            }
+            if !self.vendor_handshake_done {
+                let hello = build_opov1_frame(self.next_seq(), OPOV1_CMD_HELLO, &[]);
+                let _ = super::macos_ffi::write(&hello, 2000);
+                let _ = super::macos_ffi::read(256, 700);
+                let auth = build_opov1_frame(self.next_seq(), OPOV1_CMD_AUTH, OPOV1_AUTH_TOKEN);
+                let _ = super::macos_ffi::write(&auth, 2000);
+                let _ = super::macos_ffi::read(256, 700);
+                self.vendor_handshake_done = true;
+            }
+            self.push_trace_event(PassiveTraceEvent {
+                timestamp_ms: now_epoch_ms(),
+                channel: VENDOR_RFCOMM_CHANNEL,
+                uuid: VENDOR_SPP_UUID.to_string(),
+                direction: "TX".to_string(),
+                summary: cmd_label.to_string(),
+                hex: format_hex(&frame),
+            });
+            super::macos_ffi::write(&frame, 2000)?;
+            for _ in 0..4 {
+                match super::macos_ffi::read(256, 850) {
+                    Ok(Some(rx)) if !rx.is_empty() => {
+                        self.push_trace_event(format_trace_rx_event(
+                            VENDOR_RFCOMM_CHANNEL,
+                            VENDOR_SPP_UUID,
+                            &rx,
+                        ));
+                        for f in parse_opov1_frames(&rx) {
+                            if f.cmd == expected_ack_cmd {
+                                return match f.payload.first().copied() {
+                                    Some(0x00) => Ok(()),
+                                    Some(code) => Err(format!(
+                                        "UNSUPPORTED ON FIRMWARE: T310 rejected {cmd_label} (0x{expected_ack_cmd:04x} status=0x{code:02x})"
+                                    )),
+                                    None => Err(format!(
+                                        "Empty ACK payload for {cmd_label} (0x{expected_ack_cmd:04x})"
+                                    )),
+                                };
+                            }
+                        }
+                    }
+                    Ok(Some(_)) | Ok(None) => break,
+                    Err(err) => {
+                        self.close_vendor_channel();
+                        return Err(format!("T310 ch.6 read failed: {err}"));
+                    }
+                }
+            }
+            Err(format!(
+                "No 0x{expected_ack_cmd:04x} ACK received for {cmd_label}"
+            ))
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = (addr, frame, expected_ack_cmd);
+            Err(format!("{cmd_label} over OPOv1 ch.6 is currently implemented on macOS only"))
+        }
+    }
+
+    pub fn set_opov1_switch(&mut self, switch_id: u8, enabled: bool) -> Result<(), String> {
+        let key = switch_key_name(switch_id)
+            .ok_or_else(|| format!("Unsupported OPOv1 switch ID: 0x{switch_id:02x}"))?;
+        let frame = build_opov1_switch_frame(self.next_seq(), switch_id, enabled);
+        self.send_opov1_write_expect_ack(
+            &format!("SET SWITCH 0x{switch_id:02x} ({key}) -> {enabled}"),
+            frame,
+            OPOV1_RSP_ACK_SWITCH,
+        )?;
+        self.telemetry.switches.insert(key.to_string(), enabled);
+        Ok(())
+    }
+
+    pub fn set_opov1_anc_strength(&mut self, mode_byte: u8) -> Result<(), String> {
+        let frame = build_opov1_anc_strength_frame(self.next_seq(), mode_byte)?;
+        self.send_opov1_write_expect_ack(
+            &format!("SET ANC 0x0404 (byte 0x{mode_byte:02x})"),
+            frame,
+            OPOV1_RSP_ACK_ANC,
+        )?;
+        self.telemetry.anc_level_byte = Some(mode_byte);
+        self.telemetry.anc_mode = match mode_byte {
+            OPOV1_ANC_TRANSPARENCY => "transparency".to_string(),
+            OPOV1_ANC_MIN | OPOV1_ANC_MAX | OPOV1_ANC_MODERATE => "noiseCanceling".to_string(),
+            _ => "normal".to_string(),
+        };
+        Ok(())
+    }
+
+    pub fn set_opov1_eq_preset(&mut self, preset_id: u8) -> Result<(), String> {
+        let frame = build_opov1_set_eq_frame(self.next_seq(), preset_id);
+        self.send_opov1_write_expect_ack(
+            &format!("SET EQ PRESET (0x0406) #{preset_id}"),
+            frame,
+            OPOV1_RSP_ACK_EQ,
+        )?;
+        self.telemetry.active_eq_preset_id = Some(preset_id);
+        Ok(())
+    }
+
+    pub fn set_opov1_vol_enhancer(&mut self, enabled: bool) -> Result<(), String> {
+        let frame = build_opov1_vol_enhancer_frame(self.next_seq(), enabled);
+        self.send_opov1_write_expect_ack(
+            &format!("SET VOL ENHANCER (0x0407) -> {enabled}"),
+            frame,
+            OPOV1_RSP_ACK_VOL_ENHANCER,
+        )?;
+        self.telemetry.volume_enhancer = Some(enabled);
+        Ok(())
+    }
+
+    pub fn set_opov1_dual_device_action(
+        &mut self,
+        host_name: &str,
+        connect: bool,
+    ) -> Result<(), String> {
+        let frame = build_opov1_dual_action_frame(self.next_seq(), host_name, connect);
+        self.send_opov1_write_expect_ack(
+            &format!(
+                "DUAL DEVICE {} (0x040B) {host_name}",
+                if connect { "CONNECT" } else { "DISCONNECT" }
+            ),
+            frame,
+            OPOV1_RSP_ACK_DUAL_ACTION,
+        )
     }
 
     pub fn active_address(&self) -> Option<&str> {
@@ -1473,6 +1876,9 @@ impl RealmeDriver {
                             for f in parse_opov1_frames(&rx) {
                                 if f.cmd == OPOV1_RSP_HELLO && f.payload.first() == Some(&0x00) {
                                     hello_ok = true;
+                                    if let Some(bm) = decode_opov1_abilities_bitmap(&f.payload) {
+                                        self.telemetry.abilities_bitmap = Some(bm);
+                                    }
                                 }
                             }
                             if hello_ok {
@@ -1514,7 +1920,13 @@ impl RealmeDriver {
             let queries: Vec<(u16, u16, Vec<u8>)> = vec![
                 (OPOV1_CMD_QUERY_BATTERY, OPOV1_RSP_QUERY_BATTERY, Vec::new()),
                 (OPOV1_CMD_QUERY_FIRMWARE, OPOV1_RSP_QUERY_FIRMWARE, Vec::new()),
+                (OPOV1_CMD_QUERY_IN_EAR, OPOV1_RSP_QUERY_IN_EAR, Vec::new()),
+                (OPOV1_CMD_QUERY_COLORWAY, OPOV1_RSP_QUERY_COLORWAY, Vec::new()),
+                (OPOV1_CMD_QUERY_ANC, OPOV1_RSP_QUERY_ANC, vec![0x01]),
+                (OPOV1_CMD_QUERY_FEATURES, OPOV1_RSP_QUERY_FEATURES, Vec::new()),
                 (OPOV1_CMD_QUERY_EQ, OPOV1_RSP_QUERY_EQ, Vec::new()),
+                (OPOV1_CMD_QUERY_VOL_ENHANCER, OPOV1_RSP_QUERY_VOL_ENHANCER, Vec::new()),
+                (OPOV1_CMD_QUERY_CUSTOM_EQ, OPOV1_RSP_QUERY_CUSTOM_EQ, Vec::new()),
                 (OPOV1_CMD_QUERY_DUAL_DEVICES, OPOV1_RSP_QUERY_DUAL_DEVICES, Vec::new()),
                 (OPOV1_CMD_QUERY_GESTURES, OPOV1_RSP_QUERY_GESTURES, gesture_payload),
             ];
@@ -1571,6 +1983,67 @@ impl RealmeDriver {
                                         if f.payload.len() >= 2 && f.payload[0] == 0x00 {
                                             self.telemetry.active_eq_preset_id =
                                                 Some(f.payload[1]);
+                                        }
+                                    }
+                                    OPOV1_RSP_QUERY_IN_EAR => {
+                                        if let Some((l, r)) = decode_opov1_in_ear(&f.payload) {
+                                            self.telemetry.in_ear_left = Some(l);
+                                            self.telemetry.in_ear_right = Some(r);
+                                        }
+                                    }
+                                    OPOV1_RSP_QUERY_COLORWAY => {
+                                        if let Some(cw) = decode_opov1_colorway(&f.payload) {
+                                            self.telemetry.colorway = Some(cw);
+                                        }
+                                    }
+                                    OPOV1_RSP_QUERY_ANC => {
+                                        if f.payload.len() >= 4 && f.payload[0] == 0x00 && f.payload[1] == 0x01 {
+                                            let b = f.payload[3];
+                                            self.telemetry.anc_level_byte = Some(b);
+                                            self.telemetry.anc_mode = match b {
+                                                0x02 => "transparency".to_string(),
+                                                0x04 | 0x08 | 0x10 | 0x20 => "noiseCanceling".to_string(),
+                                                _ => "normal".to_string(),
+                                            };
+                                        }
+                                    }
+                                    OPOV1_RSP_QUERY_FEATURES => {
+                                        let sw = decode_opov1_switches(&f.payload);
+                                        if !sw.is_empty() {
+                                            self.telemetry.switches.extend(sw);
+                                        }
+                                    }
+                                    OPOV1_RSP_QUERY_VOL_ENHANCER => {
+                                        if let Some(v) = decode_opov1_vol_enhancer(&f.payload) {
+                                            self.telemetry.volume_enhancer = Some(v);
+                                        }
+                                    }
+                                    OPOV1_RSP_QUERY_CUSTOM_EQ => {
+                                        if let Some(slots) = decode_opov1_custom_eq_slots(&f.payload) {
+                                            self.telemetry.custom_eq_slots = Some(slots);
+                                        }
+                                    }
+                                    OPOV1_PUSH_NOTIFY => {
+                                        match decode_opov1_push_event(&f.payload) {
+                                            Opov1PushEvent::Battery(b) => {
+                                                self.telemetry.battery_left = b.left.or(self.telemetry.battery_left);
+                                                self.telemetry.battery_right = b.right.or(self.telemetry.battery_right);
+                                                self.telemetry.battery_case = b.case.or(self.telemetry.battery_case);
+                                                self.telemetry.charging = b.charging_any;
+                                            }
+                                            Opov1PushEvent::AncByte(b) => {
+                                                self.telemetry.anc_level_byte = Some(b);
+                                                self.telemetry.anc_mode = match b {
+                                                    0x02 => "transparency".to_string(),
+                                                    0x04 | 0x08 | 0x10 | 0x20 => "noiseCanceling".to_string(),
+                                                    _ => "normal".to_string(),
+                                                };
+                                            }
+                                            Opov1PushEvent::InEar { left, right } => {
+                                                self.telemetry.in_ear_left = Some(left);
+                                                self.telemetry.in_ear_right = Some(right);
+                                            }
+                                            Opov1PushEvent::Unknown { .. } => {}
                                         }
                                     }
                                     OPOV1_RSP_QUERY_DUAL_DEVICES => {
@@ -2505,5 +2978,64 @@ mod tests {
             driver.trigger_find_my_device("both").unwrap().status,
             "unsupported"
         );
+    }
+
+    #[test]
+    fn decodes_extended_opov1_colorway_in_ear_switches_and_push_frames() {
+        // 0x8106 battery with charging bit
+        let batt = decode_opov1_battery(&[0x00, 0x03, 0x01, 0x50, 0x02, 0xd8, 0x03, 0x3c]).unwrap();
+        assert_eq!(batt.left, Some(80));
+        assert_eq!(batt.right, Some(88));
+        assert_eq!(batt.case, Some(60));
+        assert!(batt.charging_any);
+
+        // 0x810B colorway mapping + fallback
+        let lavender = decode_opov1_colorway(&[0x00, 0x0a]).unwrap();
+        assert_eq!(lavender.name, "Monet Lavender");
+        assert_eq!(lavender.accent_hex, "#C8C3F7");
+        assert_eq!(lavender.accent_secondary_hex.as_deref(), Some("#D977E0"));
+        assert_eq!(decode_opov1_colorway(&[0x00, 0x01]).unwrap().name, "Agile White");
+        assert_eq!(decode_opov1_colorway(&[0x00, 0x99]).unwrap().name, "Vibrant Black");
+
+        // 0x8109 in-ear status
+        assert_eq!(decode_opov1_in_ear(&[0x00, 0x02, 0x01, 0x00]), Some((true, false)));
+
+        // 0x810D switches + 0x8110 volume enhancer + 0x8122 custom EQ slots
+        let sw = decode_opov1_switches(&[0x00, 0x03, 0x06, 0x01, 0x11, 0x01, 0x1a, 0x00]);
+        assert_eq!(sw.get("game"), Some(&true));
+        assert_eq!(sw.get("dual"), Some(&true));
+        assert_eq!(sw.get("wind"), Some(&false));
+        assert_eq!(decode_opov1_vol_enhancer(&[0x00, 0x01]), Some(true));
+        assert_eq!(decode_opov1_custom_eq_slots(&[0x00, 0x00]), Some(0));
+
+        // 0x0204 unsolicited push frames
+        assert_eq!(
+            decode_opov1_push_event(&[0x02, 0x01, 0x01, 0x08]),
+            Opov1PushEvent::AncByte(0x08)
+        );
+        assert_eq!(
+            decode_opov1_push_event(&[0x03, 0x01, 0x01]),
+            Opov1PushEvent::InEar { left: true, right: true }
+        );
+        assert!(matches!(
+            decode_opov1_push_event(&[0x01, 0x01, 0x01, 0x46]),
+            Opov1PushEvent::Battery(b) if b.left == Some(70)
+        ));
+
+        // Adaptive polling intervals
+        assert_eq!(adaptive_poll_interval_ms(true, false, 0), 3_000);
+        assert_eq!(adaptive_poll_interval_ms(false, false, 0), 15_000);
+        assert_eq!(adaptive_poll_interval_ms(true, true, 0), 10_000);
+        assert_eq!(adaptive_poll_interval_ms(true, false, 3), 40_000);
+
+        // Write commands are strictly gated when experimental_writes is false
+        let mut drv = RealmeDriver::new();
+        drv.configure("realme Buds T310", "98-47-44-e9-22-a2", "T310");
+        drv.telemetry.link_state = "connected".to_string();
+        assert!(drv.set_opov1_switch(OPOV1_SWITCH_DUAL_DEVICE, true).is_err());
+        assert!(drv.set_opov1_anc_strength(OPOV1_ANC_MODERATE).is_err());
+        assert!(drv.set_opov1_vol_enhancer(true).is_err());
+        assert!(drv.set_opov1_eq_preset(1).is_err());
+        assert!(build_opov1_anc_strength_frame(1, 0xff).is_err());
     }
 }

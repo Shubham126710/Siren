@@ -8,7 +8,10 @@ import { TAP_SCALE } from "../../lib/motion";
 import {
   isTauriRuntime,
   listPairedAudioDevices,
+  OPOV1_SWITCH_ID,
   queryRealmeTouchBindings,
+  setRealmeDualDeviceAction,
+  setRealmeSwitch,
   setRealmeTouchBinding,
   type PairedAudioDevice,
   type TouchBindingEntry,
@@ -66,6 +69,10 @@ export function DevicesTab() {
     secondaryDevice,
     pairedHosts,
     touchBindings,
+    opov1Switches,
+    setOpov1SwitchLocal,
+    gestureBackup,
+    setGestureBackup,
     passiveTrace,
     experimentalWrites,
     toggleExperimentalWrites,
@@ -260,6 +267,83 @@ export function DevicesTab() {
     }
   };
 
+  const handleToggleDualSwitch = async () => {
+    const next = !opov1Switches.dual;
+    setGestureBusy(true);
+    setGestureErr(null);
+    setGestureMsg(null);
+    try {
+      await setRealmeSwitch(OPOV1_SWITCH_ID.dual, next);
+      setOpov1SwitchLocal("dual", next);
+      hapticGeneric();
+      setGestureMsg(`ACK 0x8403 OK · Dual Device (0x11) → ${next ? "ON" : "OFF"}`);
+    } catch (err) {
+      setGestureErr(err instanceof Error ? err.message : String(err));
+    } finally {
+      setGestureBusy(false);
+    }
+  };
+
+  const handleHostAction = async (hostName: string, connect: boolean) => {
+    setGestureBusy(true);
+    setGestureErr(null);
+    setGestureMsg(null);
+    try {
+      await setRealmeDualDeviceAction(hostName, connect);
+      hapticGeneric();
+      setGestureMsg(`ACK 0x840B OK · ${connect ? "Connect" : "Disconnect"} ${hostName}`);
+    } catch (err) {
+      setGestureErr(err instanceof Error ? err.message : String(err));
+    } finally {
+      setGestureBusy(false);
+    }
+  };
+
+  const handleDisableAllGestures = async () => {
+    const source = effectiveBindings ?? [];
+    if (source.length === 0) {
+      setGestureErr("Read live gestures (0x0108) before backing up and disabling.");
+      return;
+    }
+    setGestureBackup(source);
+    setGestureBusy(true);
+    setGestureErr(null);
+    setGestureMsg(null);
+    try {
+      for (const b of source) {
+        if (b.actionCode !== 0x00) {
+          await setRealmeTouchBinding(b.side, b.gesture, 0x00);
+        }
+      }
+      setLiveBindings(source.map((b) => ({ ...b, actionCode: 0x00, actionLabel: "None" })));
+      hapticGeneric();
+      setGestureMsg(`Backed up ${source.length} bindings locally & disabled all gestures.`);
+    } catch (err) {
+      setGestureErr(err instanceof Error ? err.message : String(err));
+    } finally {
+      setGestureBusy(false);
+    }
+  };
+
+  const handleRestoreGestures = async () => {
+    if (gestureBackup.length === 0) return;
+    setGestureBusy(true);
+    setGestureErr(null);
+    setGestureMsg(null);
+    try {
+      for (const b of gestureBackup) {
+        await setRealmeTouchBinding(b.side, b.gesture, b.actionCode);
+      }
+      setLiveBindings([...gestureBackup]);
+      hapticGeneric();
+      setGestureMsg(`Restored ${gestureBackup.length} backed-up gesture bindings.`);
+    } catch (err) {
+      setGestureErr(err instanceof Error ? err.message : String(err));
+    } finally {
+      setGestureBusy(false);
+    }
+  };
+
   const matrixSummary = (() => {
     const rows = capabilities.featureMatrix ?? [];
     const verified = rows.filter((r) => r.level === "verified").length;
@@ -387,6 +471,20 @@ export function DevicesTab() {
                   </h3>
                 </div>
                 <span className="font-mono text-[9px] uppercase tracking-[0.08em] text-[#52525b] shrink-0 tabular-nums flex items-center gap-1.5">
+                  {isRealme && experimentalWrites && (
+                    <button
+                      type="button"
+                      disabled={gestureBusy}
+                      onClick={() => void handleToggleDualSwitch()}
+                      className={`h-5 px-2 border text-[8px] uppercase tracking-[0.06em] cursor-pointer disabled:opacity-40 ${
+                        opov1Switches.dual
+                          ? "bg-[#f4f4f5] text-black border-[#f4f4f5]"
+                          : "bg-black text-[#a1a1aa] border-[#27272a] hover:border-[#f4f4f5]"
+                      }`}
+                    >
+                      0x11: {opov1Switches.dual ? "On" : "Off"}
+                    </button>
+                  )}
                   {pairedHosts.length > 0 && telemetryStale && (
                     <span className="px-1.5 py-0.5 border border-[#3f2a0f] bg-[#0a0702] text-[8px] text-[#fbbf24]">
                       CACHED / STALE
@@ -417,12 +515,24 @@ export function DevicesTab() {
                           />
                           <span className="truncate">{host.name}</span>
                         </span>
-                        <span className="text-[9px] uppercase tracking-[0.08em] text-[#71717a] shrink-0 whitespace-nowrap">
-                          {host.connected
-                            ? host.isThisDevice
-                              ? "Active · This Host"
-                              : "Connected"
-                            : "Paired"}
+                        <span className="text-[9px] uppercase tracking-[0.08em] text-[#71717a] shrink-0 whitespace-nowrap inline-flex items-center gap-2">
+                          <span>
+                            {host.connected
+                              ? host.isThisDevice
+                                ? "Active · This Host"
+                                : "Connected"
+                              : "Paired"}
+                          </span>
+                          {isRealme && experimentalWrites && !host.isThisDevice && (
+                            <button
+                              type="button"
+                              disabled={gestureBusy}
+                              onClick={() => void handleHostAction(host.name, !host.connected)}
+                              className="h-4 px-1.5 border border-[#27272a] hover:border-[#f4f4f5] text-[7.5px] text-[#d4d4d8] hover:text-[#f4f4f5] cursor-pointer disabled:opacity-40"
+                            >
+                              {host.connected ? "Drop" : "Link"}
+                            </button>
+                          )}
                         </span>
                       </div>
                     ))}
@@ -772,10 +882,34 @@ export function DevicesTab() {
                       );
                     })}
                   </div>
-                  <p className="font-mono text-[9px] text-[#52525b]">
-                    {experimentalWrites
-                      ? "0x0401 writes require 0x8401 status=0x00 ACK to commit · raw TX/RX logged in 06 / Diagnostics."
-                      : "Click Unlock to edit to remap L/R gestures via OPOv1 0x0401."}
+                  <p className="font-mono text-[9px] text-[#52525b] flex flex-wrap items-center justify-between gap-2">
+                    <span>
+                      {experimentalWrites
+                        ? "0x0401 writes require 0x8401 status=0x00 ACK · raw TX/RX logged in 06 / Diagnostics."
+                        : "Click Unlock to edit to remap L/R gestures via OPOv1 0x0401."}
+                    </span>
+                    {experimentalWrites && (
+                      <span className="inline-flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={gestureBusy || !effectiveBindings}
+                          onClick={() => void handleDisableAllGestures()}
+                          className="h-5 px-2 border border-[#27272a] hover:border-[#fbbf24] text-[8.5px] uppercase tracking-[0.06em] text-[#a1a1aa] hover:text-[#fbbf24] cursor-pointer disabled:opacity-35"
+                        >
+                          Disable All
+                        </button>
+                        {gestureBackup.length > 0 && (
+                          <button
+                            type="button"
+                            disabled={gestureBusy}
+                            onClick={() => void handleRestoreGestures()}
+                            className="h-5 px-2 border border-[#3f3f46] hover:border-[#f4f4f5] text-[8.5px] uppercase tracking-[0.06em] text-[#f4f4f5] cursor-pointer disabled:opacity-35"
+                          >
+                            Restore ({gestureBackup.length})
+                          </button>
+                        )}
+                      </span>
+                    )}
                   </p>
                 </div>
               ) : groupedControls.length === 0 ? (

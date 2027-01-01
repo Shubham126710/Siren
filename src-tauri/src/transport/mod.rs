@@ -8,8 +8,9 @@ pub mod realme;
 pub mod registry;
 
 pub use realme::{
-    detect_host_dsp_status, diagnose_rfcomm_contention, HostDspStatus, Opov1ProbeReport,
-    PairedHostEntry, PassiveTraceSnapshot, RfcommContentionReport, TouchBindingEntry,
+    detect_host_dsp_status, diagnose_rfcomm_contention, HostDspStatus, Opov1Colorway,
+    Opov1ProbeReport, PairedHostEntry, PassiveTraceSnapshot, RfcommContentionReport,
+    TouchBindingEntry,
 };
 pub use registry::{all_driver_descriptors, detect_vendor, VendorDriverDescriptor, VendorKind};
 
@@ -116,6 +117,22 @@ pub struct HeadsetTelemetry {
     pub telemetry_stale: bool,
     #[serde(default)]
     pub last_opov1_error: Option<String>,
+    #[serde(default)]
+    pub abilities_bitmap: Option<u32>,
+    #[serde(default)]
+    pub in_ear_left: Option<bool>,
+    #[serde(default)]
+    pub in_ear_right: Option<bool>,
+    #[serde(default)]
+    pub colorway: Option<Opov1Colorway>,
+    #[serde(default)]
+    pub anc_level_byte: Option<u8>,
+    #[serde(default)]
+    pub switches: std::collections::HashMap<String, bool>,
+    #[serde(default)]
+    pub volume_enhancer: Option<bool>,
+    #[serde(default)]
+    pub custom_eq_slots: Option<u8>,
 }
 
 fn default_true() -> bool {
@@ -221,6 +238,25 @@ pub trait HeadsetTransport: Send {
         _action_code: u8,
     ) -> Result<(), String> {
         Err("Touch binding remap is only available for realme OPOv1 devices".to_string())
+    }
+    fn set_realme_switch(&mut self, _switch_id: u8, _enabled: bool) -> Result<(), String> {
+        Err("OPOv1 switch control is only available for realme devices".to_string())
+    }
+    fn set_realme_anc_strength(&mut self, _mode_byte: u8) -> Result<(), String> {
+        Err("OPOv1 ANC strength is only available for realme devices".to_string())
+    }
+    fn set_realme_eq_preset(&mut self, _preset_id: u8) -> Result<(), String> {
+        Err("OPOv1 EQ preset write is only available for realme devices".to_string())
+    }
+    fn set_realme_vol_enhancer(&mut self, _enabled: bool) -> Result<(), String> {
+        Err("OPOv1 Volume Enhancer is only available for realme devices".to_string())
+    }
+    fn set_realme_dual_device_action(
+        &mut self,
+        _host_name: &str,
+        _connect: bool,
+    ) -> Result<(), String> {
+        Err("OPOv1 dual-device control is only available for realme devices".to_string())
     }
 }
 
@@ -459,6 +495,45 @@ impl HeadsetTransport for MultiVendorTransport {
         match self.active_vendor {
             VendorKind::Realme => self.realme.set_touch_binding(side, gesture, action_code),
             _ => Err("Touch binding remap is only available for realme OPOv1 devices".to_string()),
+        }
+    }
+
+    fn set_realme_switch(&mut self, switch_id: u8, enabled: bool) -> Result<(), String> {
+        match self.active_vendor {
+            VendorKind::Realme => self.realme.set_opov1_switch(switch_id, enabled),
+            _ => Err("OPOv1 switch control is only available for realme devices".to_string()),
+        }
+    }
+
+    fn set_realme_anc_strength(&mut self, mode_byte: u8) -> Result<(), String> {
+        match self.active_vendor {
+            VendorKind::Realme => self.realme.set_opov1_anc_strength(mode_byte),
+            _ => Err("OPOv1 ANC strength is only available for realme devices".to_string()),
+        }
+    }
+
+    fn set_realme_eq_preset(&mut self, preset_id: u8) -> Result<(), String> {
+        match self.active_vendor {
+            VendorKind::Realme => self.realme.set_opov1_eq_preset(preset_id),
+            _ => Err("OPOv1 EQ preset write is only available for realme devices".to_string()),
+        }
+    }
+
+    fn set_realme_vol_enhancer(&mut self, enabled: bool) -> Result<(), String> {
+        match self.active_vendor {
+            VendorKind::Realme => self.realme.set_opov1_vol_enhancer(enabled),
+            _ => Err("OPOv1 Volume Enhancer is only available for realme devices".to_string()),
+        }
+    }
+
+    fn set_realme_dual_device_action(
+        &mut self,
+        host_name: &str,
+        connect: bool,
+    ) -> Result<(), String> {
+        match self.active_vendor {
+            VendorKind::Realme => self.realme.set_opov1_dual_device_action(host_name, connect),
+            _ => Err("OPOv1 dual-device control is only available for realme devices".to_string()),
         }
     }
 }
@@ -1268,6 +1343,14 @@ impl MacOsSoundcoreTransport {
                 touch_bindings: Vec::new(),
                 telemetry_stale: false,
                 last_opov1_error: None,
+                abilities_bitmap: None,
+                in_ear_left: None,
+                in_ear_right: None,
+                colorway: None,
+                anc_level_byte: None,
+                switches: std::collections::HashMap::new(),
+                volume_enhancer: None,
+                custom_eq_slots: None,
             },
         }
     }
@@ -1693,6 +1776,14 @@ impl FallbackHeadsetTransport {
                 touch_bindings: Vec::new(),
                 telemetry_stale: false,
                 last_opov1_error: None,
+                abilities_bitmap: None,
+                in_ear_left: None,
+                in_ear_right: None,
+                colorway: None,
+                anc_level_byte: None,
+                switches: std::collections::HashMap::new(),
+                volume_enhancer: None,
+                custom_eq_slots: None,
             },
         }
     }

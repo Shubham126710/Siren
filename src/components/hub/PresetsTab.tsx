@@ -225,6 +225,7 @@ export function PresetsTab() {
     device,
     eqBands,
     activeEqPresetId,
+    customEqSlots,
     telemetryStale,
     selectedDspPresetId,
     setSelectedDspPresetId,
@@ -388,7 +389,7 @@ export function PresetsTab() {
                 {liveHwPreset ? ` · ${liveHwPreset.label}` : ""}
                 {" · "}
                 <span className="text-[#71717a]">
-                  0x0122 returned 0 custom HW slots (curves below are Host DSP)
+                  0x0122 returned {customEqSlots ?? 0} custom HW slot{(customEqSlots ?? 0) === 1 ? "" : "s"} (curves below are Host DSP)
                 </span>
               </>
             ) : (

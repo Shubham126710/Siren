@@ -150,6 +150,14 @@ impl WindowsSoundcoreTransport {
                 touch_bindings: Vec::new(),
                 telemetry_stale: false,
                 last_opov1_error: None,
+                abilities_bitmap: None,
+                in_ear_left: None,
+                in_ear_right: None,
+                colorway: None,
+                anc_level_byte: None,
+                switches: std::collections::HashMap::new(),
+                volume_enhancer: None,
+                custom_eq_slots: None,
             },
         }
     }

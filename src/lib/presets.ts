@@ -127,26 +127,78 @@ export const REALME_REFERENCE_PRESETS: readonly EqPreset[] = [
   {
     id: "realme-original-sound",
     label: "Original Sound",
-    description: "realme Link reference preset — read-only, not live-synced.",
+    description: "realme Link HW slot #0 reference.",
     bands: [0, 0, 0, 0, 0, 0, 0, 0],
   },
   {
     id: "realme-clear-vocals",
     label: "Clear Vocals",
-    description: "realme Link reference preset — read-only, not live-synced.",
+    description: "realme Link HW slot #1 reference.",
     bands: [-1, 0, 1, 3, 3, 2, 0, 0],
   },
   {
     id: "realme-deep-bass",
     label: "Deep Bass",
-    description: "realme Link reference preset — read-only, not live-synced.",
+    description: "realme Link HW slot #2 reference.",
     bands: [5, 4, 2, 0, 0, 0, 0, 0],
   },
   {
     id: "realme-serenade",
     label: "Serenade",
-    description: "realme Link reference preset — read-only, not live-synced.",
+    description: "realme Link HW slot #3 reference.",
     bands: [-1, -1, 0, 2, 3, 2, 1, 0],
+  },
+] as const;
+
+/** 8 curated Host-DSP / APO curves tuned specifically for realme Buds T310. */
+export const REALME_CURATED_DSP_PRESETS: readonly EqPreset[] = [
+  {
+    id: "t310-fix",
+    label: "T310 Fix",
+    description: "Host DSP · tames mid-bass bloat and lifts upper-mid clarity.",
+    bands: [-1, -1, 0, 2, 3, 2, 0, -1],
+  },
+  {
+    id: "t310-poweramp-techno",
+    label: "Poweramp Techno",
+    description: "Host DSP · punchy sub/kick with crisp hi-hat air.",
+    bands: [5, 4, 2, -1, 0, 2, 4, 4],
+  },
+  {
+    id: "t310-clean-sub-bass",
+    label: "Clean Sub-Bass",
+    description: "Host DSP · deep low-end extension without muddying vocals.",
+    bands: [6, 4, 1, 0, 0, 1, 1, 0],
+  },
+  {
+    id: "t310-vocal-clarity",
+    label: "Vocal Clarity",
+    description: "Host DSP · forward dialogue and acoustic midrange focus.",
+    bands: [-2, -1, 1, 4, 4, 2, 0, -1],
+  },
+  {
+    id: "t310-rock-live",
+    label: "Rock / Live",
+    description: "Host DSP · energetic guitar bite and live cymbal snap.",
+    bands: [4, 2, -1, 0, 1, 3, 4, 3],
+  },
+  {
+    id: "t310-harman-inspired",
+    label: "Harman-Inspired",
+    description: "Host DSP · balanced warm bass shelf with smooth pinna gain.",
+    bands: [3, 2, 0, -1, 1, 2, 2, 1],
+  },
+  {
+    id: "t310-late-night-smooth",
+    label: "Late-Night Smooth",
+    description: "Host DSP · softened highs and warm lows for quiet listening.",
+    bands: [2, 2, 1, 0, -1, -2, -3, -4],
+  },
+  {
+    id: "t310-flat",
+    label: "Flat",
+    description: "Host DSP · neutral 0 dB baseline across all 8 bands.",
+    bands: [0, 0, 0, 0, 0, 0, 0, 0],
   },
 ] as const;
 
@@ -159,7 +211,7 @@ export function presetsForVendor(
   customPresets: readonly EqPreset[],
 ): readonly EqPreset[] {
   if (vendorLabel === "REALME") {
-    return REALME_REFERENCE_PRESETS;
+    return [...REALME_REFERENCE_PRESETS, ...REALME_CURATED_DSP_PRESETS, ...customPresets];
   }
   if (vendorLabel === "SOUNDCORE") {
     return [...BUILTIN_PRESETS, ...customPresets];

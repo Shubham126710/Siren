@@ -1,6 +1,12 @@
+import { useState } from "react";
 import { motion } from "motion/react";
 import { MacActionButton } from "../MacActionButton";
 import { useApp } from "../../context/AppContext";
+import {
+  OPOV1_SWITCH_ID,
+  setRealmeAncStrength,
+  setRealmeSwitch,
+} from "../../lib/audioBridge";
 import { formatListeningEstimate } from "../../lib/battery";
 import { hapticGeneric, hapticLevelChange } from "../../lib/haptics";
 import { INDICATOR_SPRING, TAP_SCALE } from "../../lib/motion";
@@ -65,6 +71,12 @@ export function AmbientTab() {
     charging,
     dualConnections,
     experimentalWrites,
+    opov1Switches,
+    setOpov1SwitchLocal,
+    rememberedAncStrength,
+    setRememberedAncStrength,
+    ancCycleMask,
+    setAncCycleMask,
     isAncUpdating,
     changeAncMode,
     cycleAncMode,
@@ -72,6 +84,55 @@ export function AmbientTab() {
     updateAmbientPrefs,
     pressedKey,
   } = useApp();
+
+  const [opov1Msg, setOpov1Msg] = useState<string | null>(null);
+  const [opov1Busy, setOpov1Busy] = useState(false);
+
+  const handleSetT310Strength = async (byte: number, label: string) => {
+    setRememberedAncStrength(byte);
+    if (!isConnected || !experimentalWrites) {
+      setOpov1Msg(`Saved ${label} (0x${byte.toString(16).padStart(2, "0")}) locally — unlock Exp ch.6 writes to transmit.`);
+      return;
+    }
+    setOpov1Busy(true);
+    setOpov1Msg(null);
+    try {
+      await setRealmeAncStrength(byte);
+      hapticLevelChange();
+      setOpov1Msg(`ACK 0x8404 OK · ANC strength → ${label}`);
+    } catch (err) {
+      setOpov1Msg(err instanceof Error ? err.message : String(err));
+    } finally {
+      setOpov1Busy(false);
+    }
+  };
+
+  const handleToggleT310Switch = async (key: "wind" | "voice", switchId: number, label: string) => {
+    const next = !opov1Switches[key];
+    if (!isConnected || !experimentalWrites) {
+      setOpov1Msg(`${label} (0x${switchId.toString(16).padStart(2, "0")}) requires Exp ch.6 writes unlocked.`);
+      return;
+    }
+    setOpov1Busy(true);
+    setOpov1Msg(null);
+    try {
+      await setRealmeSwitch(switchId, next);
+      setOpov1SwitchLocal(key, next);
+      hapticGeneric();
+      setOpov1Msg(`ACK 0x8403 OK · ${label} ${next ? "ON" : "OFF"}`);
+    } catch (err) {
+      setOpov1Msg(err instanceof Error ? err.message : String(err));
+    } finally {
+      setOpov1Busy(false);
+    }
+  };
+
+  const toggleMaskBit = (bit: number) => {
+    const next = ancCycleMask ^ bit;
+    if (next === 0) return; // keep at least one mode in cycle
+    hapticGeneric();
+    setAncCycleMask(next);
+  };
 
   const isConnected = device?.isConnected ?? false;
   const capabilities = getDeviceCapabilities(device?.model);
@@ -407,6 +468,115 @@ export function AmbientTab() {
               </div>
             )}
           </div>
+
+          {capabilities.vendorLabel === "REALME" && (
+            <div className="border-t border-[#1c1c1f] px-6 py-4 space-y-3 bg-[#050506]">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <div className="font-mono text-[9.5px] uppercase tracking-[0.12em] text-[#71717a]">
+                    OPOv1 ANC Depth & Switches (0x0404 / 0x0403)
+                  </div>
+                  <div className="font-mono text-[10px] text-[#52525b] mt-0.5">
+                    Remembered strength &amp; cycle mask persist locally; writes require Exp ch.6 unlocked.
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  {(
+                    [
+                      [0x04, "Min 0x04"],
+                      [0x10, "Mod 0x10"],
+                      [0x08, "Max 0x08"],
+                    ] as const
+                  ).map(([byte, label]) => {
+                    const active = rememberedAncStrength === byte;
+                    return (
+                      <button
+                        key={byte}
+                        type="button"
+                        disabled={opov1Busy}
+                        onClick={() => void handleSetT310Strength(byte, label)}
+                        className={`h-6 px-2.5 border font-mono text-[9px] uppercase tracking-[0.06em] cursor-pointer disabled:opacity-40 ${
+                          active
+                            ? "bg-[#f4f4f5] text-black border-[#f4f4f5]"
+                            : "bg-black text-[#a1a1aa] border-[#27272a] hover:border-[#f4f4f5]"
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[#141417]">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={Boolean(opov1Switches.wind)}
+                    disabled={opov1Busy}
+                    onClick={() =>
+                      void handleToggleT310Switch("wind", OPOV1_SWITCH_ID.wind, "Wind Reduction")
+                    }
+                    className={`h-6 px-2.5 border font-mono text-[9px] uppercase tracking-[0.06em] cursor-pointer disabled:opacity-40 ${
+                      opov1Switches.wind
+                        ? "bg-[#f4f4f5] text-black border-[#f4f4f5]"
+                        : "bg-black text-[#71717a] border-[#27272a] hover:border-[#f4f4f5]"
+                    }`}
+                  >
+                    Wind (0x1A): {opov1Switches.wind ? "On" : "Off"}
+                  </button>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={Boolean(opov1Switches.voice)}
+                    disabled={opov1Busy}
+                    onClick={() =>
+                      void handleToggleT310Switch("voice", OPOV1_SWITCH_ID.voice, "Voice Enhance")
+                    }
+                    className={`h-6 px-2.5 border font-mono text-[9px] uppercase tracking-[0.06em] cursor-pointer disabled:opacity-40 ${
+                      opov1Switches.voice
+                        ? "bg-[#f4f4f5] text-black border-[#f4f4f5]"
+                        : "bg-black text-[#71717a] border-[#27272a] hover:border-[#f4f4f5]"
+                    }`}
+                  >
+                    Voice (0x09): {opov1Switches.voice ? "On" : "Off"}
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-1.5 flex-wrap font-mono text-[9px] uppercase tracking-[0.06em]">
+                  <span className="text-[#52525b] mr-1">Cycle Mask:</span>
+                  {(
+                    [
+                      [0x01, "Normal"],
+                      [0x02, "Trans"],
+                      [0x04, "ANC"],
+                    ] as const
+                  ).map(([bit, label]) => {
+                    const on = (ancCycleMask & bit) !== 0;
+                    return (
+                      <button
+                        key={bit}
+                        type="button"
+                        onClick={() => toggleMaskBit(bit)}
+                        className={`h-5 px-2 border cursor-pointer ${
+                          on
+                            ? "border-[#f4f4f5] text-[#f4f4f5] bg-[#0a0a0c]"
+                            : "border-[#1c1c1f] text-[#52525b] bg-black"
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {opov1Msg && (
+                <div className="font-mono text-[9.5px] text-[#a1a1aa]">{opov1Msg}</div>
+              )}
+            </div>
+          )}
         </section>
       )}
     </div>

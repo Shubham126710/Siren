@@ -109,6 +109,33 @@ export interface RfcommContentionReport {
   recoveryHint: string;
 }
 
+export interface Opov1Colorway {
+  code: number;
+  name: string;
+  accentHex: string;
+  accentSecondaryHex?: string | null;
+}
+
+export interface DailyUsageBucket {
+  date: string;
+  listeningMinutes: number;
+  sessions: number;
+}
+
+export interface BatteryDrainSample {
+  timestamp: string;
+  percent: number;
+  charging: boolean;
+}
+
+export interface DeviceUsageStats {
+  days: DailyUsageBucket[];
+  drainSamples: BatteryDrainSample[];
+  sessionCount: number;
+  lastConnectAt?: string | null;
+  lastDisconnectAt?: string | null;
+}
+
 export interface HeadsetTelemetry {
   battery: number;
   batteryReported?: boolean;
@@ -131,6 +158,14 @@ export interface HeadsetTelemetry {
   touchBindings?: TouchBindingEntry[];
   telemetryStale?: boolean;
   lastOpov1Error?: string | null;
+  abilitiesBitmap?: number | null;
+  inEarLeft?: boolean | null;
+  inEarRight?: boolean | null;
+  colorway?: Opov1Colorway | null;
+  ancLevelByte?: number | null;
+  switches?: Record<string, boolean>;
+  volumeEnhancer?: boolean | null;
+  customEqSlots?: number | null;
 }
 
 export interface OfflinePreset {
@@ -195,6 +230,12 @@ export interface OfflineProfileStore {
   breadcrumbsEnabled?: boolean;
   locationOptIn?: boolean;
   lastSeen?: Record<string, DeviceLastSeenRecord>;
+  lastColorway?: string | null;
+  accentTintEnabled?: boolean;
+  rememberedAncStrength?: number | null;
+  ancCycleMask?: number | null;
+  gestureBackup?: TouchBindingEntry[];
+  usageStats?: DeviceUsageStats;
 }
 
 const PROFILE_STORAGE_KEY = "siren:offline-profiles:v1";
@@ -472,6 +513,60 @@ export async function setRealmeTouchBinding(
     return;
   }
   throw new Error("Touch binding remap is only available in the macOS desktop app");
+}
+
+export const OPOV1_SWITCH_ID = {
+  game: 0x06,
+  voice: 0x09,
+  dual: 0x11,
+  wind: 0x1a,
+  spatial: 0x1b,
+} as const;
+
+export async function setRealmeSwitch(
+  switchId: number,
+  enabled: boolean,
+): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke<void>("set_realme_switch", { switchId, enabled });
+    return;
+  }
+  throw new Error("OPOv1 switches are only available in the macOS desktop app");
+}
+
+export async function setRealmeAncStrength(modeByte: number): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke<void>("set_realme_anc_strength", { modeByte });
+    return;
+  }
+  throw new Error("OPOv1 ANC strength is only available in the macOS desktop app");
+}
+
+export async function setRealmeEqPreset(presetId: number): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke<void>("set_realme_eq_preset", { presetId });
+    return;
+  }
+  throw new Error("OPOv1 EQ preset write is only available in the macOS desktop app");
+}
+
+export async function setRealmeVolEnhancer(enabled: boolean): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke<void>("set_realme_vol_enhancer", { enabled });
+    return;
+  }
+  throw new Error("OPOv1 Volume Enhancer is only available in the macOS desktop app");
+}
+
+export async function setRealmeDualDeviceAction(
+  hostName: string,
+  connect: boolean,
+): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke<void>("set_realme_dual_device_action", { hostName, connect });
+    return;
+  }
+  throw new Error("OPOv1 dual-device action is only available in the macOS desktop app");
 }
 
 export async function getHostDspStatus(): Promise<HostDspStatus> {

@@ -15,8 +15,8 @@ mod volume;
 use adapters::mock::MockSoundcoreAdapter;
 use adapters::{AdapterError, AncMode, DeviceInfo, HeadphoneAdapter, EQ_BAND_COUNT};
 use profiles::{
-    get_last_seen, load_profiles, now_iso8601_utc, save_profiles, upsert_last_seen,
-    DeviceLastSeenRecord, DeviceLocationBreadcrumb, OfflineProfileStore,
+    get_last_seen, load_profiles, now_iso8601_utc, record_usage_event, save_profiles,
+    upsert_last_seen, DeviceLastSeenRecord, DeviceLocationBreadcrumb, OfflineProfileStore,
 };
 use transport::{
     all_driver_descriptors, detect_host_dsp_status, diagnose_rfcomm_contention, normalize_anc_mode,
@@ -172,7 +172,20 @@ async fn connect_headset(
         source: "connect".to_string(),
         location: None,
     };
-    let _ = async_runtime::spawn_blocking(move || upsert_last_seen(&app, rec, false)).await;
+    let app_usage = app.clone();
+    let usage_batt = if tel.battery_reported {
+        Some((tel.battery, tel.charging))
+    } else {
+        None
+    };
+    let is_conn = tel.link_state == "connected";
+    let _ = async_runtime::spawn_blocking(move || {
+        let _ = upsert_last_seen(&app, rec, false);
+        if is_conn {
+            let _ = record_usage_event(&app_usage, Some(true), 0, usage_batt);
+        }
+    })
+    .await;
     Ok(tel)
 }
 
@@ -213,7 +226,12 @@ async fn disconnect_headset(
             source: "disconnect".to_string(),
             location: None,
         };
-        let _ = async_runtime::spawn_blocking(move || upsert_last_seen(&app, rec, false)).await;
+        let app_usage = app.clone();
+        let _ = async_runtime::spawn_blocking(move || {
+            let _ = upsert_last_seen(&app, rec, false);
+            let _ = record_usage_event(&app_usage, Some(false), 0, None);
+        })
+        .await;
     }
     Ok(())
 }
@@ -413,6 +431,51 @@ async fn set_realme_touch_binding(
 ) -> Result<(), String> {
     with_transport(soundcore, move |t| {
         t.set_touch_binding(&side, &gesture, action_code)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn set_realme_switch(
+    switch_id: u8,
+    enabled: bool,
+    soundcore: State<'_, SoundcoreState>,
+) -> Result<(), String> {
+    with_transport(soundcore, move |t| t.set_realme_switch(switch_id, enabled)).await
+}
+
+#[tauri::command]
+async fn set_realme_anc_strength(
+    mode_byte: u8,
+    soundcore: State<'_, SoundcoreState>,
+) -> Result<(), String> {
+    with_transport(soundcore, move |t| t.set_realme_anc_strength(mode_byte)).await
+}
+
+#[tauri::command]
+async fn set_realme_eq_preset(
+    preset_id: u8,
+    soundcore: State<'_, SoundcoreState>,
+) -> Result<(), String> {
+    with_transport(soundcore, move |t| t.set_realme_eq_preset(preset_id)).await
+}
+
+#[tauri::command]
+async fn set_realme_vol_enhancer(
+    enabled: bool,
+    soundcore: State<'_, SoundcoreState>,
+) -> Result<(), String> {
+    with_transport(soundcore, move |t| t.set_realme_vol_enhancer(enabled)).await
+}
+
+#[tauri::command]
+async fn set_realme_dual_device_action(
+    host_name: String,
+    connect: bool,
+    soundcore: State<'_, SoundcoreState>,
+) -> Result<(), String> {
+    with_transport(soundcore, move |t| {
+        t.set_realme_dual_device_action(&host_name, connect)
     })
     .await
 }
@@ -1085,6 +1148,11 @@ pub fn run() {
             check_rfcomm_contention,
             query_realme_touch_bindings,
             set_realme_touch_binding,
+            set_realme_switch,
+            set_realme_anc_strength,
+            set_realme_eq_preset,
+            set_realme_vol_enhancer,
+            set_realme_dual_device_action,
             get_host_dsp_status,
             write_equalizer_apo_config,
             list_vendor_drivers,
