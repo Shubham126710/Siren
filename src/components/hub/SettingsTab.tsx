@@ -2,6 +2,7 @@ import { HardwareRender } from "../HardwareRender";
 import { SirenLogo } from "../SirenLogo";
 import { useApp } from "../../context/AppContext";
 import { isTauriRuntime } from "../../lib/audioBridge";
+import { hapticGeneric } from "../../lib/haptics";
 import {
   formatSupportBadge,
   getDeviceCapabilities,
@@ -22,6 +23,8 @@ export function SettingsTab() {
     syncAll,
     experimentalWrites,
     toggleExperimentalWrites,
+    hapticsEnabled,
+    toggleHapticsEnabled,
     preferences,
     updatePreferences,
     replayOnboarding,
@@ -168,6 +171,32 @@ export function SettingsTab() {
         </section>
       )}
 
+      {/* Haptic Feedback (macOS Taptic Engine) */}
+      <section className="px-6 py-5 flex items-center justify-between gap-4">
+        <div>
+          <h3 className="text-[13px] font-medium text-[#f4f4f5]">
+            Haptic Feedback (Taptic Engine)
+          </h3>
+          <p className="font-mono text-[10.5px] text-[#52525b] mt-0.5">
+            Subtle macOS trackpad feedback on ANC switches, preset changes, EQ 0 dB snap, and ch.6 ACKs
+          </p>
+        </div>
+
+        <button
+          type="button"
+          role="switch"
+          aria-checked={hapticsEnabled}
+          onClick={() => toggleHapticsEnabled()}
+          className={`h-8 px-3.5 border font-mono text-[10.5px] uppercase tracking-[0.08em] transition-colors cursor-pointer shrink-0 ${
+            hapticsEnabled
+              ? "bg-[#f4f4f5] text-black border-[#f4f4f5]"
+              : "bg-black text-[#71717a] border-[#1c1c1f] hover:border-[#3f3f46]"
+          }`}
+        >
+          {hapticsEnabled ? "On" : "Off"}
+        </button>
+      </section>
+
       {/* Auto-connect */}
       <section className="px-6 py-5 flex items-center justify-between gap-4">
         <div>
@@ -183,9 +212,10 @@ export function SettingsTab() {
           type="button"
           role="switch"
           aria-checked={preferences.autoConnect}
-          onClick={() =>
-            updatePreferences({ autoConnect: !preferences.autoConnect })
-          }
+          onClick={() => {
+            hapticGeneric();
+            updatePreferences({ autoConnect: !preferences.autoConnect });
+          }}
           className={`h-8 px-3.5 border font-mono text-[10.5px] uppercase tracking-[0.08em] transition-colors cursor-pointer ${
             preferences.autoConnect
               ? "bg-[#f4f4f5] text-black border-[#f4f4f5]"

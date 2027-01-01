@@ -122,6 +122,7 @@ export interface OfflineProfileStore {
   presets: OfflinePreset[];
   dualConnections?: boolean;
   experimentalWrites?: boolean;
+  hapticsEnabled?: boolean;
 }
 
 const PROFILE_STORAGE_KEY = "siren:offline-profiles:v1";

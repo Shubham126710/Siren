@@ -1,7 +1,10 @@
 import { useState, type FormEvent } from "react";
+import { AnimatePresence, motion } from "motion/react";
 import { EqCurveSvg } from "../EqCurveSvg";
 import { useApp } from "../../context/AppContext";
 import { getDeviceCapabilities, supportsMutatingControls } from "../../lib/deviceCapabilities";
+import { hapticLevelChange } from "../../lib/haptics";
+import { INDICATOR_SPRING, TAB_TRANSITION, TAP_SCALE } from "../../lib/motion";
 import { findMatchingPreset, presetsForVendor } from "../../lib/presets";
 
 export function PresetsTab() {
@@ -123,21 +126,29 @@ export function PresetsTab() {
         )}
       </div>
 
-      {!canMutate && showMacGuide && (
-        <div className="px-6 py-3 border-b border-[#1c1c1f] bg-[#070708] font-mono text-[10px] text-[#a1a1aa] space-y-1">
-          <div className="text-[#f4f4f5] uppercase tracking-[0.08em]">
-            macOS System-Wide EQ Setup (No Fake Active State)
-          </div>
-          <p>
-            Route macOS output through{" "}
-            <span className="text-[#f4f4f5]">BlackHole 2ch</span> +{" "}
-            <span className="text-[#f4f4f5]">AU Lab</span> (AUNBandEQ), or use{" "}
-            <span className="text-[#f4f4f5]">eqMac / SoundSource</span>. On Windows, drop{" "}
-            <code className="text-[#f4f4f5]">siren_realme_eq.txt</code> into Equalizer APO&apos;s{" "}
-            <code className="text-[#f4f4f5]">config/</code> folder.
-          </p>
-        </div>
-      )}
+      <AnimatePresence initial={false}>
+        {!canMutate && showMacGuide && (
+          <motion.div
+            initial={{ opacity: 0, y: -4 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -4 }}
+            transition={TAB_TRANSITION}
+            className="px-6 py-3 border-b border-[#1c1c1f] bg-[#070708] font-mono text-[10px] text-[#a1a1aa] space-y-1"
+          >
+            <div className="text-[#f4f4f5] uppercase tracking-[0.08em]">
+              macOS System-Wide EQ Setup (No Fake Active State)
+            </div>
+            <p>
+              Route macOS output through{" "}
+              <span className="text-[#f4f4f5]">BlackHole 2ch</span> +{" "}
+              <span className="text-[#f4f4f5]">AU Lab</span> (AUNBandEQ), or use{" "}
+              <span className="text-[#f4f4f5]">eqMac / SoundSource</span>. On Windows, drop{" "}
+              <code className="text-[#f4f4f5]">siren_realme_eq.txt</code> into Equalizer APO&apos;s{" "}
+              <code className="text-[#f4f4f5]">config/</code> folder.
+            </p>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {!canMutate && (
         <div className="px-6 py-2 border-b border-[#1c1c1f] bg-[#050506] font-mono text-[10px] uppercase tracking-[0.08em] text-[#a1a1aa] flex items-center justify-between gap-4 flex-wrap">
@@ -231,7 +242,9 @@ export function PresetsTab() {
               }`}
             >
               {isActive && (
-                <span
+                <motion.span
+                  layoutId="presets-active-line"
+                  transition={INDICATOR_SPRING}
                   aria-hidden="true"
                   className="absolute left-0 right-0 top-0 h-px bg-[#f4f4f5]"
                 />
@@ -289,8 +302,9 @@ export function PresetsTab() {
 
               <div className="flex items-center gap-2">
                 {canMutate ? (
-                  <button
+                  <motion.button
                     type="button"
+                    whileTap={!canWriteEq || isEqUpdating || isActive ? undefined : TAP_SCALE}
                     disabled={!canWriteEq || isEqUpdating || isActive}
                     onClick={() => void commitEq([...preset.bands], preset.id)}
                     className={`flex-1 h-7 border font-mono text-[10px] uppercase tracking-[0.08em] transition-colors cursor-pointer disabled:cursor-not-allowed ${
@@ -300,11 +314,13 @@ export function PresetsTab() {
                     }`}
                   >
                     {isActive ? "Applied" : "Apply"}
-                  </button>
+                  </motion.button>
                 ) : (
-                  <button
+                  <motion.button
                     type="button"
+                    whileTap={TAP_SCALE}
                     onClick={() => {
+                      hapticLevelChange();
                       setSelectedDspPresetId(preset.id);
                       setActiveTab("equalizer");
                     }}
@@ -317,7 +333,7 @@ export function PresetsTab() {
                     }`}
                   >
                     {isLiveHwSlot ? "Active on Buds" : "Preview in DSP"}
-                  </button>
+                  </motion.button>
                 )}
 
                 <button

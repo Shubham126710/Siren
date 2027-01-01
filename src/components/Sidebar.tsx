@@ -9,8 +9,10 @@ import {
   SlidersVertical,
   Waves,
 } from "lucide-react";
+import { motion } from "motion/react";
 import { useApp } from "../context/AppContext";
 import { getDeviceCapabilities, isOpov1LiveCodec } from "../lib/deviceCapabilities";
+import { INDICATOR_SPRING } from "../lib/motion";
 import type { HubTab } from "../types/audio";
 
 const NAV_ITEMS: readonly {
@@ -157,7 +159,9 @@ export function Sidebar() {
               }`}
             >
               {isActive && (
-                <span
+                <motion.span
+                  layoutId="sidebar-active-indicator"
+                  transition={INDICATOR_SPRING}
                   aria-hidden="true"
                   className="absolute left-0 top-0 bottom-0 w-px bg-[#f4f4f5]"
                 />

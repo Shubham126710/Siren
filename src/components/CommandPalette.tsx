@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
+import { AnimatePresence, motion } from "motion/react";
 import { Keycap } from "./MacActionButton";
 import { useApp } from "../context/AppContext";
 import { getDeviceCapabilities, supportsMutatingControls } from "../lib/deviceCapabilities";
+import { MODAL_SPRING } from "../lib/motion";
 import { DEFAULT_EQ } from "../types/audio";
 
 interface CommandItem {
@@ -108,8 +110,6 @@ export function CommandPalette() {
     setCursor(0);
   }, [query, commandPaletteOpen]);
 
-  if (!commandPaletteOpen) return null;
-
   const runItem = (item?: CommandItem) => {
     if (!item) return;
     setCommandPaletteOpen(false);
@@ -118,16 +118,28 @@ export function CommandPalette() {
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 bg-black/85 flex items-start justify-center pt-[12vh] px-4"
-      onClick={() => setCommandPaletteOpen(false)}
-    >
-      <div
-        role="dialog"
-        aria-label="Quick Command Palette"
-        onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-[540px] bg-black border border-[#2e2e33] flex flex-col"
-      >
+    <AnimatePresence>
+      {commandPaletteOpen && (
+        <motion.div
+          key="palette-backdrop"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.14 }}
+          className="fixed inset-0 z-50 bg-black/85 flex items-start justify-center pt-[12vh] px-4"
+          onClick={() => setCommandPaletteOpen(false)}
+        >
+          <motion.div
+            key="palette-dialog"
+            role="dialog"
+            aria-label="Quick Command Palette"
+            initial={{ opacity: 0, scale: 0.97 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0, scale: 0.97 }}
+            transition={MODAL_SPRING}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-[540px] bg-black border border-[#2e2e33] flex flex-col"
+          >
         <div className="h-11 px-4 border-b border-[#1c1c1f] flex items-center gap-3">
           <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#71717a]">
             ⌘K
@@ -193,7 +205,9 @@ export function CommandPalette() {
           <span>↑↓ Navigate</span>
           <span>⏎ Execute</span>
         </div>
-      </div>
-    </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }

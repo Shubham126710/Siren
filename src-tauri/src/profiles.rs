@@ -36,6 +36,8 @@ pub struct OfflineProfileStore {
     pub dual_connections: bool,
     #[serde(default)]
     pub experimental_writes: bool,
+    #[serde(default = "default_true")]
+    pub haptics_enabled: bool,
 }
 
 impl Default for OfflineProfileStore {
@@ -48,6 +50,7 @@ impl Default for OfflineProfileStore {
             presets: Vec::new(),
             dual_connections: true,
             experimental_writes: false,
+            haptics_enabled: true,
         }
     }
 }

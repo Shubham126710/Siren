@@ -1,8 +1,11 @@
 import { useRef, useState } from "react";
+import { AnimatePresence, motion } from "motion/react";
 import { EqCurveSvg } from "../EqCurveSvg";
 import { MacActionButton } from "../MacActionButton";
 import { useApp } from "../../context/AppContext";
 import { getDeviceCapabilities, supportsMutatingControls } from "../../lib/deviceCapabilities";
+import { hapticAlignment, hapticLevelChange } from "../../lib/haptics";
+import { INDICATOR_SPRING, TAB_TRANSITION } from "../../lib/motion";
 import { findMatchingPreset, presetsForVendor } from "../../lib/presets";
 import {
   DEFAULT_EQ,
@@ -205,21 +208,29 @@ export function EqualizerTab() {
       )}
 
       {/* Flat underline preset strip */}
-      {!canMutate && showMacGuide && (
-        <div className="px-6 py-3 border-b border-[#1c1c1f] bg-[#070708] font-mono text-[10px] text-[#a1a1aa] space-y-1">
-          <div className="text-[#f4f4f5] uppercase tracking-[0.08em]">
-            macOS System-Wide EQ Setup (No Fake Active State)
-          </div>
-          <p>
-            macOS CoreAudio does not allow unsigned apps to inject global output EQ directly. Route system output through{" "}
-            <span className="text-[#f4f4f5]">BlackHole 2ch</span> +{" "}
-            <span className="text-[#f4f4f5]">AU Lab</span> (AUNBandEQ), or use{" "}
-            <span className="text-[#f4f4f5]">eqMac / SoundSource</span>. On Windows, drop the exported{" "}
-            <code className="text-[#f4f4f5]">siren_realme_eq.txt</code> into Equalizer APO&apos;s{" "}
-            <code className="text-[#f4f4f5]">config/</code> folder.
-          </p>
-        </div>
-      )}
+      <AnimatePresence initial={false}>
+        {!canMutate && showMacGuide && (
+          <motion.div
+            initial={{ opacity: 0, y: -4 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -4 }}
+            transition={TAB_TRANSITION}
+            className="px-6 py-3 border-b border-[#1c1c1f] bg-[#070708] font-mono text-[10px] text-[#a1a1aa] space-y-1"
+          >
+            <div className="text-[#f4f4f5] uppercase tracking-[0.08em]">
+              macOS System-Wide EQ Setup (No Fake Active State)
+            </div>
+            <p>
+              macOS CoreAudio does not allow unsigned apps to inject global output EQ directly. Route system output through{" "}
+              <span className="text-[#f4f4f5]">BlackHole 2ch</span> +{" "}
+              <span className="text-[#f4f4f5]">AU Lab</span> (AUNBandEQ), or use{" "}
+              <span className="text-[#f4f4f5]">eqMac / SoundSource</span>. On Windows, drop the exported{" "}
+              <code className="text-[#f4f4f5]">siren_realme_eq.txt</code> into Equalizer APO&apos;s{" "}
+              <code className="text-[#f4f4f5]">config/</code> folder.
+            </p>
+          </motion.div>
+        )}
+      </AnimatePresence>
       {!canMutate && (
         <div className="px-6 py-2 border-b border-[#1c1c1f] bg-[#050506] font-mono text-[10px] text-[#a1a1aa] flex items-center justify-between gap-4 flex-wrap">
           <span>
@@ -260,6 +271,9 @@ export function EqualizerTab() {
                   if (canMutate) {
                     void commitEq([...preset.bands], preset.id);
                   } else {
+                    if (selectedDspPresetId !== preset.id) {
+                      hapticLevelChange();
+                    }
                     setSelectedDspPresetId(preset.id);
                   }
                 }}
@@ -279,13 +293,14 @@ export function EqualizerTab() {
                     </span>
                   )
                 )}
-                <span
-                  aria-hidden="true"
-                  className="absolute left-0 right-0 bottom-0 h-px"
-                  style={{
-                    backgroundColor: isSelected ? "#f4f4f5" : "transparent",
-                  }}
-                />
+                {isSelected && (
+                  <motion.span
+                    layoutId="eq-preset-underline"
+                    transition={INDICATOR_SPRING}
+                    aria-hidden="true"
+                    className="absolute left-0 right-0 bottom-0 h-px bg-[#f4f4f5]"
+                  />
+                )}
               </button>
             );
           })
@@ -446,6 +461,9 @@ function HairlineSliderColumn({
     if (!dragging || disabled) return;
     const next = valueFromY(e.clientY);
     if (next !== lastRef.current) {
+      if (next === 0 || next === EQ_MIN_DB || next === EQ_MAX_DB) {
+        hapticAlignment();
+      }
       lastRef.current = next;
       onChange(next);
     }
@@ -472,6 +490,11 @@ function HairlineSliderColumn({
 
     e.preventDefault();
     if (next !== value) {
+      if (next === 0 || next === EQ_MIN_DB || next === EQ_MAX_DB) {
+        hapticAlignment();
+      } else {
+        hapticLevelChange();
+      }
       lastRef.current = next;
       onChange(next);
       onCommit(next);

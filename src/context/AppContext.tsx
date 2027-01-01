@@ -42,6 +42,7 @@ import {
   supportsMutatingControls,
 } from "../lib/deviceCapabilities";
 import { BUILTIN_PRESETS, findMatchingPreset } from "../lib/presets";
+import { hapticGeneric, hapticLevelChange, setHapticsEnabled } from "../lib/haptics";
 import { APP_VERSION } from "../lib/version";
 import {
   DEFAULT_EQ,
@@ -185,6 +186,8 @@ interface AppContextValue {
   togglePassiveTrace: (enabled?: boolean) => Promise<void>;
   experimentalWrites: boolean;
   toggleExperimentalWrites: (enabled?: boolean) => Promise<void>;
+  hapticsEnabled: boolean;
+  toggleHapticsEnabled: (enabled?: boolean) => void;
   hostDsp: HostDspStatus | null;
   isDualUpdating: boolean;
   isLoading: boolean;
@@ -419,6 +422,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   );
   const [passiveTrace, setPassiveTrace] = useState<PassiveTraceSnapshot | null>(null);
   const [experimentalWrites, setExperimentalWrites] = useState(false);
+  const [hapticsEnabled, setHapticsEnabledState] = useState(true);
   const [hostDsp, setHostDsp] = useState<HostDspStatus | null>(null);
   const [isDualUpdating, setIsDualUpdating] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
@@ -656,6 +660,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
             void setExperimentalWritesBridge(true);
           }
         }
+        if (typeof offlineStore.hapticsEnabled === "boolean") {
+          setHapticsEnabledState(offlineStore.hapticsEnabled);
+          setHapticsEnabled(offlineStore.hapticsEnabled);
+        }
         if (offlineStore.presets.length > 0) {
           setCustomPresets(loadedCustomPresets);
         }
@@ -821,6 +829,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       selectedDeviceAddress: addressForProfile(selectedDeviceId),
       dualConnections,
       experimentalWrites,
+      hapticsEnabled,
       presets: customPresets.map((p) => ({
         id: p.id,
         label: p.label,
@@ -835,6 +844,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     customPresets,
     dualConnections,
     experimentalWrites,
+    hapticsEnabled,
     persistedEq,
     selectedDeviceId,
     selectedProfileLabel,
@@ -850,6 +860,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (!canControlAnc(caps, experimentalWrites)) {
         return;
       }
+      hapticLevelChange();
       const previous = ancMode;
       // Wait for real 0x8404 ACK on OPOv1 ch.6 before updating Active Mode.
       if (!isExpAnc && !isVerifiedAncOnly) {
@@ -861,6 +872,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
       try {
         await setAncModeBridge(nextMode);
         setAncMode(nextMode);
+        if (isVerifiedAncOnly || isExpAnc) {
+          // Confirmed 0x8404 status=0x00 ACK over OPOv1 ch.6.
+          hapticGeneric();
+        }
         pushTrace(
           "set_anc_mode",
           `${nextMode}${isVerifiedAncOnly ? " (OPOv1 ch.6)" : isExpAnc ? " (exp ch.6)" : ""}`,
@@ -912,6 +927,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setEqBands(nextBands);
       setPersistedEq(nextBands);
       setActivePresetId(nextPresetId);
+      if (resolvedPreset && explicitPresetId !== undefined) {
+        hapticLevelChange();
+      }
       savedEqRef.current = { presetId: nextPresetId, bands: [...nextBands] };
       if (resolvedPreset) {
         setSelectedProfileLabel(resolvedPreset.label);
@@ -1046,6 +1064,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const toggleExperimentalWrites = useCallback(
     async (explicit?: boolean) => {
       const next = explicit ?? !experimentalWrites;
+      hapticGeneric();
       try {
         const applied = await setExperimentalWritesBridge(next);
         setExperimentalWrites(applied);
@@ -1061,6 +1080,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }
     },
     [experimentalWrites, pushTrace, refreshPassiveTrace],
+  );
+
+  const toggleHapticsEnabled = useCallback(
+    (explicit?: boolean) => {
+      const next = explicit ?? !hapticsEnabled;
+      setHapticsEnabledState(next);
+      setHapticsEnabled(next);
+      if (next) {
+        hapticGeneric();
+      }
+    },
+    [hapticsEnabled],
   );
 
   useEffect(() => {
@@ -1225,6 +1256,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     async (explicit?: boolean) => {
       const next = explicit ?? !dualConnections;
       const previous = dualConnections;
+      hapticGeneric();
       setDualConnections(next);
       // Never retain cached secondary "Connected" state across Dual Connections toggles.
       setSecondaryDevice({ connected: false, name: null, known: false });
@@ -1626,6 +1658,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     togglePassiveTrace,
     experimentalWrites,
     toggleExperimentalWrites,
+    hapticsEnabled,
+    toggleHapticsEnabled,
     hostDsp,
     isDualUpdating,
     isLoading,

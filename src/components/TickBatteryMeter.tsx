@@ -46,7 +46,7 @@ export function TickBatteryMeter({
           return (
             <span
               key={idx}
-              className={`w-[2px] h-full shrink-0 ${
+              className={`w-[2px] h-full shrink-0 transition-colors duration-300 ease-out ${
                 isFilled && !muted ? "animate-tick" : ""
               }`}
               style={{

@@ -1,6 +1,8 @@
+import { AnimatePresence, motion } from "motion/react";
 import { Keycap, MacActionButton } from "./MacActionButton";
 import { useApp, type DocsModalKind } from "../context/AppContext";
 import { isTauriRuntime } from "../lib/audioBridge";
+import { MODAL_SPRING } from "../lib/motion";
 
 const TABS: readonly { id: Exclude<DocsModalKind, null>; label: string }[] = [
   { id: "shortcuts", label: "Shortcuts" },
@@ -43,8 +45,6 @@ export function ShortcutsModal() {
     showParticleStage,
   } = useApp();
 
-  if (!activeModal) return null;
-
   const isTauri = isTauriRuntime();
   const isConnected = device?.isConnected ?? false;
   const channelMatch = telemetryCodec.match(/ch\.(\d+)/i);
@@ -55,16 +55,28 @@ export function ShortcutsModal() {
     : "Browser Preview (in-memory)";
 
   return (
-    <div
-      className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-6"
-      onClick={() => setActiveModal(null)}
-    >
-      <div
-        role="dialog"
-        aria-label="Siren Documentation and Diagnostics"
-        onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-[600px] bg-black border border-[#2e2e33] flex flex-col max-h-[82vh]"
-      >
+    <AnimatePresence>
+      {activeModal && (
+        <motion.div
+          key="shortcuts-backdrop"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.14 }}
+          className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-6"
+          onClick={() => setActiveModal(null)}
+        >
+          <motion.div
+            key="shortcuts-dialog"
+            role="dialog"
+            aria-label="Siren Documentation and Diagnostics"
+            initial={{ opacity: 0, scale: 0.97 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0, scale: 0.97 }}
+            transition={MODAL_SPRING}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-[600px] bg-black border border-[#2e2e33] flex flex-col max-h-[82vh]"
+          >
         <div className="h-11 px-5 border-b border-[#1c1c1f] flex items-center justify-between">
           <div className="flex items-center gap-4">
             {TABS.map((tab) => {
@@ -166,8 +178,10 @@ export function ShortcutsModal() {
             </div>
           )}
         </div>
-      </div>
-    </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }
 

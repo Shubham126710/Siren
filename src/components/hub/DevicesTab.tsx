@@ -1,6 +1,9 @@
 import { useEffect, useState } from "react";
+import { motion } from "motion/react";
 import { HardwareRender } from "../HardwareRender";
 import { useApp } from "../../context/AppContext";
+import { hapticGeneric } from "../../lib/haptics";
+import { TAP_SCALE } from "../../lib/motion";
 import {
   isTauriRuntime,
   listPairedAudioDevices,
@@ -239,6 +242,7 @@ export function DevicesTab() {
         }
         return [...current, { side, gesture, actionCode, actionLabel: label }];
       });
+      hapticGeneric();
       setGestureMsg(`ACK 0x8401 OK · ${side} ${gesture} → ${label}`);
     } catch (err) {
       setGestureErr(err instanceof Error ? err.message : String(err));
@@ -420,15 +424,19 @@ export function DevicesTab() {
                       <span className="truncate">
                         {ch6ErrorText ?? "ch.6 disconnected — showing last-known hosts"}
                       </span>
-                      <button
+                      <motion.button
                         type="button"
+                        whileTap={!isReopeningCh6 ? TAP_SCALE : undefined}
                         disabled={isReopeningCh6}
                         title={ch6ErrorText ?? "Force Re-SDP and reopen OPOv1 ch.6"}
-                        onClick={() => void forceReopenCh6()}
+                        onClick={() => {
+                          hapticGeneric();
+                          void forceReopenCh6();
+                        }}
                         className="h-5 px-2 border border-[#3f2a0f] hover:border-[#fbbf24] text-[9px] uppercase tracking-[0.06em] cursor-pointer shrink-0 disabled:opacity-40"
                       >
                         {isReopeningCh6 ? "Retrying…" : "Retry ch.6"}
-                      </button>
+                      </motion.button>
                     </div>
                   )}
                 </div>
@@ -439,15 +447,19 @@ export function DevicesTab() {
                       ? `${ch6ErrorText} — toggle BT reconnect on buds if stuck.`
                       : "Waiting for OPOv1 0x0112 paired-host response…"}
                   </span>
-                  <button
+                  <motion.button
                     type="button"
+                    whileTap={!isReopeningCh6 ? TAP_SCALE : undefined}
                     disabled={isReopeningCh6}
                     title={ch6ErrorText ?? "Force Re-SDP and reopen OPOv1 ch.6"}
-                    onClick={() => void forceReopenCh6()}
+                    onClick={() => {
+                      hapticGeneric();
+                      void forceReopenCh6();
+                    }}
                     className="h-5 px-2 border border-[#27272a] hover:border-[#f4f4f5] text-[9px] uppercase tracking-[0.06em] text-[#d4d4d8] hover:text-[#f4f4f5] cursor-pointer shrink-0 disabled:opacity-40"
                   >
                     {isReopeningCh6 ? "Retrying…" : "Retry ch.6"}
-                  </button>
+                  </motion.button>
                 </div>
               )}
             </section>

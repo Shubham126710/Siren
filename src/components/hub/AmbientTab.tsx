@@ -1,6 +1,9 @@
+import { motion } from "motion/react";
 import { MacActionButton } from "../MacActionButton";
 import { useApp } from "../../context/AppContext";
 import { formatListeningEstimate } from "../../lib/battery";
+import { hapticGeneric, hapticLevelChange } from "../../lib/haptics";
+import { INDICATOR_SPRING, TAP_SCALE } from "../../lib/motion";
 import {
   ancModeToCapability,
   canControlAnc,
@@ -159,9 +162,10 @@ export function AmbientTab() {
           {visibleModes.map(({ id, code, title, detail }) => {
             const active = ancMode === id;
             return (
-              <button
+              <motion.button
                 key={id}
                 type="button"
+                whileTap={canControl && !isAncUpdating ? TAP_SCALE : undefined}
                 disabled={!canControl || isAncUpdating}
                 onClick={() => {
                   if (!active) void changeAncMode(id);
@@ -171,7 +175,9 @@ export function AmbientTab() {
                 } ${active ? "bg-[#0a0a0c]" : "hover:bg-[#050506]"}`}
               >
                 {active && (
-                  <span
+                  <motion.span
+                    layoutId="ambient-active-line"
+                    transition={INDICATOR_SPRING}
                     aria-hidden="true"
                     className="absolute left-0 right-0 top-0 h-px bg-[#f4f4f5]"
                   />
@@ -200,7 +206,7 @@ export function AmbientTab() {
                 <p className="text-[12px] leading-relaxed text-[#71717a] mt-6">
                   {detail}
                 </p>
-              </button>
+              </motion.button>
             );
           })}
         </div>
@@ -250,9 +256,13 @@ export function AmbientTab() {
                 step={1}
                 disabled={!strengthActive}
                 value={ambientPrefs.ancStrength}
-                onChange={(e) =>
-                  updateAmbientPrefs({ ancStrength: Number(e.target.value) })
-                }
+                onChange={(e) => {
+                  const next = Number(e.target.value);
+                  if (next !== ambientPrefs.ancStrength) {
+                    hapticLevelChange();
+                  }
+                  updateAmbientPrefs({ ancStrength: next });
+                }}
                 aria-label="Noise Cancellation Strength"
                 className="hairline-range w-full"
               />
@@ -288,9 +298,10 @@ export function AmbientTab() {
                 role="switch"
                 aria-checked={ambientPrefs.windReduction}
                 disabled={!windActive}
-                onClick={() =>
-                  updateAmbientPrefs({ windReduction: !ambientPrefs.windReduction })
-                }
+                onClick={() => {
+                  hapticGeneric();
+                  updateAmbientPrefs({ windReduction: !ambientPrefs.windReduction });
+                }}
                 className={`h-8 px-3.5 border font-mono text-[10.5px] uppercase tracking-[0.08em] transition-colors cursor-pointer disabled:opacity-35 ${
                   ambientPrefs.windReduction
                     ? "bg-[#f4f4f5] text-black border-[#f4f4f5]"

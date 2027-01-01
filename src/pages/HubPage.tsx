@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { AmbientTab } from "../components/hub/AmbientTab";
 import { DevicesTab } from "../components/hub/DevicesTab";
 import { DiagnosticsTab } from "../components/hub/DiagnosticsTab";
@@ -13,6 +14,7 @@ import { SirenLogo } from "../components/SirenLogo";
 import { useApp } from "../context/AppContext";
 import { formatListeningEstimate } from "../lib/battery";
 import { getDeviceCapabilities, supportsMutatingControls } from "../lib/deviceCapabilities";
+import { TAB_TRANSITION } from "../lib/motion";
 import type { HubTab } from "../types/audio";
 
 const TAB_META: Record<HubTab, { index: string; label: string }> = {
@@ -240,15 +242,24 @@ export function HubPage() {
             </div>
           )}
 
-          <div key={activeTab} className="siren-view-enter w-full min-w-0 min-h-full">
-            {activeTab === "overview" && <OverviewTab />}
-            {activeTab === "equalizer" && <EqualizerTab />}
-            {activeTab === "ambient" && <AmbientTab />}
-            {activeTab === "presets" && <PresetsTab />}
-            {activeTab === "devices" && <DevicesTab />}
-            {activeTab === "diagnostics" && <DiagnosticsTab />}
-            {activeTab === "settings" && <SettingsTab />}
-          </div>
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.div
+              key={activeTab}
+              initial={{ opacity: 0, y: 4 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -3 }}
+              transition={TAB_TRANSITION}
+              className="w-full min-w-0 min-h-full"
+            >
+              {activeTab === "overview" && <OverviewTab />}
+              {activeTab === "equalizer" && <EqualizerTab />}
+              {activeTab === "ambient" && <AmbientTab />}
+              {activeTab === "presets" && <PresetsTab />}
+              {activeTab === "devices" && <DevicesTab />}
+              {activeTab === "diagnostics" && <DiagnosticsTab />}
+              {activeTab === "settings" && <SettingsTab />}
+            </motion.div>
+          </AnimatePresence>
         </main>
       </div>
 
