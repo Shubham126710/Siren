@@ -1528,6 +1528,36 @@ impl RealmeDriver {
         self.address.as_deref()
     }
 
+    /// Release stale RFCOMM handles and mark telemetry offline when the OS
+    /// disconnects (or drops) the device, while keeping `self.address` so
+    /// reconnecting in OS Bluetooth automatically re-hydrates.
+    pub fn mark_os_disconnected(&mut self) {
+        self.close_vendor_channel();
+        self.close_passive_trace();
+        self.telemetry.link_state = "disconnected".to_string();
+        self.telemetry.battery = 0;
+        self.telemetry.battery_reported = false;
+        self.telemetry.battery_left = None;
+        self.telemetry.battery_right = None;
+        self.telemetry.battery_case = None;
+        self.telemetry.charging = false;
+        self.telemetry.codec = "OPOv1 · RFCOMM ch.6 (idle)".to_string();
+        self.telemetry.secondary_device = SecondaryDeviceStatus::default();
+        self.telemetry.telemetry_stale = false;
+        self.last_opov1_attempt_ms = 0;
+        self.consecutive_opov1_failures = 0;
+    }
+
+    /// Mark link back online when the OS reports the device reconnected so the
+    /// next `ensure_opov1_live()` call re-opens `ch.6` and re-hydrates automatically.
+    pub fn mark_os_connected(&mut self) {
+        if self.telemetry.link_state != "connected" {
+            self.telemetry.link_state = "connected".to_string();
+            self.last_opov1_attempt_ms = 0;
+            self.consecutive_opov1_failures = 0;
+        }
+    }
+
     /// Populate OS-reported identity before calling `connect_headset` so
     /// `pmset -g accps` battery lookup targets the exact connected device name.
     pub fn configure(&mut self, name: &str, address: &str, model: &str) {

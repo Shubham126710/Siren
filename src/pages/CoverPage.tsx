@@ -78,31 +78,36 @@ export function CoverPage() {
   useEffect(() => {
     if (!isTauriRuntime()) return;
     let active = true;
-    void listPairedAudioDevices()
-      .then((list) => {
-        if (!active) return;
-        const audio = list.filter((d) => {
-          const hay = `${d.name} ${d.model}`.toLowerCase();
-          return (
-            d.isSoundcore ||
-            d.vendor === "soundcore" ||
-            d.vendor === "realme" ||
-            hay.includes("realme") ||
-            hay.includes("soundcore") ||
-            hay.includes("buds") ||
-            hay.includes("q20") ||
-            hay.includes("q30") ||
-            hay.includes("q45") ||
-            hay.includes("t310")
-          );
+    const pollPaired = () => {
+      void listPairedAudioDevices()
+        .then((list) => {
+          if (!active) return;
+          const audio = list.filter((d) => {
+            const hay = `${d.name} ${d.model}`.toLowerCase();
+            return (
+              d.isSoundcore ||
+              d.vendor === "soundcore" ||
+              d.vendor === "realme" ||
+              hay.includes("realme") ||
+              hay.includes("soundcore") ||
+              hay.includes("buds") ||
+              hay.includes("q20") ||
+              hay.includes("q30") ||
+              hay.includes("q45") ||
+              hay.includes("t310")
+            );
+          });
+          setPairedPreview(audio);
+        })
+        .catch(() => {
+          if (active) setPairedPreview([]);
         });
-        setPairedPreview(audio);
-      })
-      .catch(() => {
-        if (active) setPairedPreview([]);
-      });
+    };
+    pollPaired();
+    const timer = window.setInterval(pollPaired, 4000);
     return () => {
       active = false;
+      window.clearInterval(timer);
     };
   }, [device?.name, device?.isConnected]);
 

@@ -376,24 +376,25 @@ impl HeadsetTransport for MultiVendorTransport {
             .as_deref()
             .or_else(|| self.realme.active_address());
         if let Some(target_addr) = target_addr_opt {
-            let target_norm = normalize_mac_address(target_addr);
             if let Ok(list) = self.soundcore.list_paired_audio_devices() {
-                if let Some(dev) = list
-                    .into_iter()
-                    .find(|d| normalize_mac_address(&d.address) == target_norm)
-                {
-                    if !dev.is_connected {
-                        snapshot.link_state = "disconnected".to_string();
-                        snapshot.battery = 0;
-                        snapshot.battery_reported = false;
-                        snapshot.charging = false;
-                        snapshot.secondary_device = SecondaryDeviceStatus::default();
-                        if self.active_vendor == VendorKind::Soundcore {
-                            snapshot.codec = "RFCOMM / SPP (idle)".to_string();
-                        }
-                    } else if self.active_vendor == VendorKind::Realme {
-                        snapshot.link_state = "connected".to_string();
-                    }
+                let connected = os_device_is_connected(&list, target_addr);
+                if !connected {
+                    snapshot.link_state = "disconnected".to_string();
+                    snapshot.battery = 0;
+                    snapshot.battery_reported = false;
+                    snapshot.battery_left = None;
+                    snapshot.battery_right = None;
+                    snapshot.battery_case = None;
+                    snapshot.charging = false;
+                    snapshot.secondary_device = SecondaryDeviceStatus::default();
+                    snapshot.telemetry_stale = false;
+                    snapshot.codec = match self.active_vendor {
+                        VendorKind::Soundcore => "RFCOMM / SPP (idle)".to_string(),
+                        VendorKind::Realme => "OPOv1 · RFCOMM ch.6 (idle)".to_string(),
+                        VendorKind::GenericBt => "OS Bluetooth Audio (idle)".to_string(),
+                    };
+                } else if self.active_vendor == VendorKind::Realme {
+                    snapshot.link_state = "connected".to_string();
                 }
             }
         }
@@ -449,17 +450,29 @@ impl HeadsetTransport for MultiVendorTransport {
     }
 
     fn ensure_live_session(&mut self) {
-        if let Some(target_addr) = self.active_address.clone() {
-            let target_norm = normalize_mac_address(&target_addr);
+        let target_addr_opt = self
+            .active_address
+            .clone()
+            .or_else(|| self.realme.active_address().map(|s| s.to_string()));
+        if let Some(target_addr) = target_addr_opt {
             if let Ok(list) = self.soundcore.list_paired_audio_devices() {
-                if let Some(dev) = list
-                    .into_iter()
-                    .find(|d| normalize_mac_address(&d.address) == target_norm)
-                {
-                    if !dev.is_connected && self.active_vendor == VendorKind::Soundcore {
-                        let _ = self.soundcore.disconnect_headset();
-                        return;
+                let connected = os_device_is_connected(&list, &target_addr);
+                if !connected {
+                    match self.active_vendor {
+                        VendorKind::Soundcore => {
+                            let _ = self.soundcore.disconnect_headset();
+                        }
+                        VendorKind::Realme => {
+                            self.realme.mark_os_disconnected();
+                        }
+                        VendorKind::GenericBt => {
+                            let _ = self.generic.disconnect_headset();
+                        }
                     }
+                    return;
+                }
+                if self.active_vendor == VendorKind::Realme {
+                    self.realme.mark_os_connected();
                 }
             }
         }
@@ -566,6 +579,19 @@ impl Default for SoundcoreState {
     fn default() -> Self {
         Self::new()
     }
+}
+
+/// Returns `true` only when `target_addr` is present in the OS paired-device
+/// list AND reported as currently connected. Devices that disappear from
+/// `IOBluetoothDevice.pairedDevices` on macOS are honestly treated as offline.
+pub(crate) fn os_device_is_connected(list: &[PairedAudioDevice], target_addr: &str) -> bool {
+    let target_norm = normalize_mac_address(target_addr);
+    if target_norm.is_empty() {
+        return false;
+    }
+    list.iter()
+        .find(|d| normalize_mac_address(&d.address) == target_norm)
+        .is_some_and(|d| d.is_connected)
 }
 
 /// Normalize Bluetooth MAC addresses so `B0:38:E2:6D:B5:C3` and
@@ -2057,5 +2083,37 @@ Now drawing from 'Battery Power'
         assert!(validate_eq_bands([-12, 0, 12, 0, 0, 0, 0, 0]).is_ok());
         assert!(validate_eq_bands([13, 0, 0, 0, 0, 0, 0, 0]).is_err());
         assert!(!default_paired_catalog().is_empty());
+    }
+
+    #[test]
+    fn os_device_is_connected_handles_absent_and_disconnected_devices() {
+        let list = vec![
+            PairedAudioDevice {
+                address: "b0-38-e2-6d-b5-c3".to_string(),
+                name: "soundcore Q20i".to_string(),
+                model: "A3004".to_string(),
+                rssi: -99,
+                is_paired: true,
+                is_connected: false,
+                is_soundcore: true,
+                vendor: VendorKind::Soundcore,
+            },
+            PairedAudioDevice {
+                address: "98-47-44-e9-22-a2".to_string(),
+                name: "realme Buds T310".to_string(),
+                model: "T310".to_string(),
+                rssi: -41,
+                is_paired: true,
+                is_connected: true,
+                is_soundcore: false,
+                vendor: VendorKind::Realme,
+            },
+        ];
+        assert!(!os_device_is_connected(&list, "B0:38:E2:6D:B5:C3"));
+        assert!(os_device_is_connected(&list, "98:47:44:E9:22:A2"));
+        // When macOS drops a disconnected device from pairedDevices entirely,
+        // it must report offline rather than staying stuck on Connected.
+        let without_t310 = &list[..1];
+        assert!(!os_device_is_connected(without_t310, "98:47:44:E9:22:A2"));
     }
 }

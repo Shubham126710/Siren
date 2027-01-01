@@ -1073,7 +1073,7 @@ pub fn run() {
                 }
             }
 
-            // Lightweight 15s background emitter for live OS battery / connection
+            // Lightweight 4s background emitter for live OS connection/battery
             // transitions and opt-in `SIREN_BT_TRACE=1` passive RX frames.
             let handle = app.handle().clone();
             let transport_arc = Arc::clone(&poll_transport);
