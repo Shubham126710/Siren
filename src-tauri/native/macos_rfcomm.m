@@ -668,8 +668,23 @@ int32_t siren_bt_write(const uint8_t *data, size_t len, int32_t timeout_ms, char
                 UInt16 chunk = (UInt16)(remaining > mtu ? mtu : remaining);
                 IOReturn res = [g_channel writeSync:(void *)(data + offset) length:chunk];
                 if (res != kIOReturnSuccess) {
-                    pthread_mutex_unlock(&g_lock);
-                    write_err(err_buf, err_len, [NSString stringWithFormat:@"RFCOMM writeSync failed (IOReturn 0x%08x)", (unsigned)res]);
+                    unsigned code = (unsigned)res;
+                    // Tear down stale/dropped channel handles so subsequent commands reopen cleanly
+                    // instead of stalling on 0xe00002e7 / kIOReturnNotOpen / pipe errors.
+                    if (code == 0xe00002e7 || code == 0xe00002c0 || code == 0xe00002d6 ||
+                        code == 0xe00002cd || code == 0xe00002f0 || ![g_channel isOpen]) {
+                        IOBluetoothRFCOMMChannel *stale = g_channel;
+                        g_channel = nil;
+                        pthread_mutex_unlock(&g_lock);
+                        @try {
+                            [stale setDelegate:nil];
+                            [stale closeChannel];
+                        } @catch (__unused NSException *ex) {
+                        }
+                    } else {
+                        pthread_mutex_unlock(&g_lock);
+                    }
+                    write_err(err_buf, err_len, [NSString stringWithFormat:@"RFCOMM writeSync failed (IOReturn 0x%08x)", code]);
                     return;
                 }
                 offset += chunk;

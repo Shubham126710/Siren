@@ -1356,7 +1356,26 @@ impl MacOsSoundcoreTransport {
         read_timeout_ms: i32,
     ) -> Result<Option<Vec<u8>>, String> {
         log_bt_frame("TX", packet);
-        macos_ffi::write(packet, 2000)?;
+        if let Err(err) = macos_ffi::write(packet, 2000) {
+            let lower = err.to_lowercase();
+            let fatal_link = lower.contains("0xe00002e7")
+                || lower.contains("0xe00002c0")
+                || lower.contains("0xe00002d6")
+                || lower.contains("0xe00002cd")
+                || lower.contains("0xe00002f0")
+                || lower.contains("not open");
+            if fatal_link {
+                if bt_debug_enabled() {
+                    eprintln!("[siren-rfcomm] closing stale RFCOMM handle after write error: {err}");
+                }
+                macos_ffi::close();
+                self.active_address = None;
+                self.opened_channel = None;
+                self.telemetry.link_state = "disconnected".to_string();
+                self.set_secondary_device_logged(SecondaryDeviceStatus::default());
+            }
+            return Err(err);
+        }
 
         let deadline =
             std::time::Instant::now() + std::time::Duration::from_millis(read_timeout_ms.max(200) as u64);

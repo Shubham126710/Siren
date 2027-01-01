@@ -3,8 +3,9 @@ use std::net::TcpListener;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
-use tauri::{async_runtime, AppHandle, Emitter, State};
+use serde::Deserialize;
+use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
+use tauri::{async_runtime, AppHandle, Emitter, Manager, State};
 
 mod adapters;
 mod profiles;
@@ -404,7 +405,61 @@ fn quit_app(app: tauri::AppHandle) {
     app.exit(0);
 }
 
-fn build_siren_menu<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<Menu<R>> {
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MenuDeviceEntry {
+    pub id: String,
+    pub name: String,
+    pub model: String,
+    #[serde(default)]
+    pub is_active: bool,
+    #[serde(default)]
+    pub is_connected: bool,
+}
+
+#[derive(Debug, Clone, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct MenuStateUpdate {
+    #[serde(default)]
+    pub devices: Vec<MenuDeviceEntry>,
+    #[serde(default)]
+    pub is_connected: bool,
+    #[serde(default)]
+    pub can_anc: bool,
+    #[serde(default)]
+    pub can_eq: bool,
+    #[serde(default)]
+    pub eq_bypassed: bool,
+    #[serde(default)]
+    pub active_device_name: Option<String>,
+}
+
+fn is_audio_paired_device(d: &PairedAudioDevice) -> bool {
+    let hay = format!("{} {}", d.name, d.model).to_lowercase();
+    d.is_soundcore
+        || matches!(
+            d.vendor,
+            transport::VendorKind::Soundcore | transport::VendorKind::Realme
+        )
+        || hay.contains("realme")
+        || hay.contains("soundcore")
+        || hay.contains("buds")
+        || hay.contains("q20")
+        || hay.contains("q30")
+        || hay.contains("q45")
+        || hay.contains("t310")
+        || hay.contains("headphone")
+        || hay.contains("airpods")
+        || hay.contains("wh-")
+        || hay.contains("wf-")
+        || hay.contains("bose")
+        || hay.contains("jbl")
+}
+
+fn build_siren_menu<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    state: &MenuStateUpdate,
+) -> tauri::Result<Menu<R>> {
     // Siren (Application Menu)
     let app_about = PredefinedMenuItem::about(app, Some("About Siren"), None)?;
     let app_prefs = MenuItem::with_id(app, "siren:prefs", "Preferences…", true, Some("CmdOrCtrl+,"))?;
@@ -424,16 +479,95 @@ fn build_siren_menu<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Resu
         ],
     )?;
 
-    // Audio Menu
-    let audio_connect = MenuItem::with_id(app, "audio:connect", "Connect / Disconnect Headphone", true, Some("CmdOrCtrl+N"))?;
-    let dev_q45 = MenuItem::with_id(app, "audio:device:space-q45", "Soundcore Space Q45", true, None::<&str>)?;
-    let dev_lib4 = MenuItem::with_id(app, "audio:device:liberty-4-nc", "Soundcore Liberty 4 NC", true, None::<&str>)?;
-    let dev_q30 = MenuItem::with_id(app, "audio:device:life-q30", "Soundcore Life Q30", true, None::<&str>)?;
-    let dev_q20i = MenuItem::with_id(app, "audio:device:q20i", "Soundcore Q20i", true, None::<&str>)?;
-    let switch_device = Submenu::with_items(app, "Switch Device", true, &[&dev_q45, &dev_lib4, &dev_q30, &dev_q20i])?;
-    let audio_anc = MenuItem::with_id(app, "audio:cycle-anc", "Cycle ANC / Transparency / Normal", true, Some("CmdOrCtrl+Shift+A"))?;
-    let audio_bypass = MenuItem::with_id(app, "audio:bypass-eq", "Bypass EQ", true, Some("CmdOrCtrl+B"))?;
-    let audio_codec = MenuItem::with_id(app, "audio:codec-info", "Sample Rate & Codec Info", true, None::<&str>)?;
+    // Audio Menu (dynamic Switch Device — zero hardcoded device arrays)
+    let connect_label = if state.is_connected {
+        if let Some(name) = state.active_device_name.as_deref() {
+            format!("Disconnect {name}")
+        } else {
+            "Disconnect Headphone".to_string()
+        }
+    } else {
+        "Connect Headphone".to_string()
+    };
+    let audio_connect =
+        MenuItem::with_id(app, "audio:connect", connect_label, true, Some("CmdOrCtrl+N"))?;
+
+    let switch_device = Submenu::new(app, "Switch Device", true)?;
+    if state.devices.is_empty() {
+        let empty_item = MenuItem::with_id(
+            app,
+            "audio:device:none",
+            "No Paired Devices",
+            false,
+            None::<&str>,
+        )?;
+        switch_device.append(&empty_item)?;
+    } else {
+        for dev in &state.devices {
+            let status_suffix = if dev.is_connected {
+                "Connected"
+            } else {
+                "Offline"
+            };
+            let label = if dev.model.trim().is_empty() || dev.model == "—" {
+                format!("{} · {status_suffix}", dev.name)
+            } else {
+                format!("{} ({}) · {status_suffix}", dev.name, dev.model)
+            };
+            let item = CheckMenuItem::with_id(
+                app,
+                format!("audio:device:{}", dev.id),
+                label,
+                true,
+                dev.is_active,
+                None::<&str>,
+            )?;
+            switch_device.append(&item)?;
+        }
+    }
+    switch_device.append(&PredefinedMenuItem::separator(app)?)?;
+    let discover_item = MenuItem::with_id(
+        app,
+        "audio:device:discover",
+        "Discover / Pair in Hub…",
+        true,
+        None::<&str>,
+    )?;
+    switch_device.append(&discover_item)?;
+
+    let anc_enabled = state.is_connected && state.can_anc;
+    let anc_label = if anc_enabled {
+        "Cycle ANC / Transparency / Normal"
+    } else {
+        "Cycle ANC (Unavailable)"
+    };
+    let audio_anc = MenuItem::with_id(
+        app,
+        "audio:cycle-anc",
+        anc_label,
+        anc_enabled,
+        Some("CmdOrCtrl+Shift+A"),
+    )?;
+
+    let eq_enabled = state.is_connected && state.can_eq;
+    let bypass_label = if eq_enabled {
+        "Bypass EQ"
+    } else {
+        "Bypass EQ (Unsupported)"
+    };
+    let audio_bypass = CheckMenuItem::with_id(
+        app,
+        "audio:bypass-eq",
+        bypass_label,
+        eq_enabled,
+        eq_enabled && state.eq_bypassed,
+        Some("CmdOrCtrl+B"),
+    )?;
+
+    let audio_sample_rate =
+        MenuItem::with_id(app, "audio:sample-rate", "Sample Rate & Output Info", true, None::<&str>)?;
+    let audio_codec =
+        MenuItem::with_id(app, "audio:codec-info", "Codec & Transport Info", true, None::<&str>)?;
     let audio_menu = Submenu::with_items(
         app,
         "Audio",
@@ -445,15 +579,22 @@ fn build_siren_menu<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Resu
             &audio_anc,
             &audio_bypass,
             &PredefinedMenuItem::separator(app)?,
+            &audio_sample_rate,
             &audio_codec,
         ],
     )?;
 
     // Profiles Menu
     let prof_save = MenuItem::with_id(app, "profiles:save", "Save EQ Preset", true, Some("CmdOrCtrl+S"))?;
-    let prof_export = MenuItem::with_id(app, "profiles:export", "Export Soundcore Profile…", true, None::<&str>)?;
-    let prof_reset = MenuItem::with_id(app, "profiles:reset-flat", "Reset to Flat", true, Some("CmdOrCtrl+0"))?;
-    let prof_sync = MenuItem::with_id(app, "profiles:sync", "Sync via Rust Adapter", true, None::<&str>)?;
+    let prof_export = MenuItem::with_id(app, "profiles:export", "Export Profile JSON…", true, None::<&str>)?;
+    let reset_label = if eq_enabled {
+        "Reset EQ to Flat"
+    } else {
+        "Reset EQ to Flat (Unsupported)"
+    };
+    let prof_reset =
+        MenuItem::with_id(app, "profiles:reset-flat", reset_label, eq_enabled, Some("CmdOrCtrl+0"))?;
+    let prof_sync = MenuItem::with_id(app, "profiles:sync", "Sync via Active Transport", true, None::<&str>)?;
     let profiles_menu = Submenu::with_items(
         app,
         "Profiles",
@@ -530,6 +671,13 @@ fn build_siren_menu<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Resu
     )
 }
 
+#[tauri::command]
+fn rebuild_device_menu(app: AppHandle, state: MenuStateUpdate) -> Result<(), String> {
+    let menu = build_siren_menu(&app, &state).map_err(|err| err.to_string())?;
+    app.set_menu(menu).map_err(|err| err.to_string())?;
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app_state = AppState::new(MockSoundcoreAdapter::new());
@@ -544,7 +692,32 @@ pub fn run() {
         .manage(app_state)
         .manage(soundcore_state)
         .setup(move |app| {
-            let menu = build_siren_menu(app.handle())?;
+            // Seed initial Switch Device menu dynamically from live OS-paired audio devices.
+            let initial_devices = poll_transport
+                .lock()
+                .ok()
+                .and_then(|g| g.list_paired_audio_devices().ok())
+                .unwrap_or_default()
+                .into_iter()
+                .filter(is_audio_paired_device)
+                .map(|d| MenuDeviceEntry {
+                    id: d.address,
+                    name: d.name,
+                    model: d.model,
+                    is_active: d.is_connected,
+                    is_connected: d.is_connected,
+                })
+                .collect::<Vec<_>>();
+            let initial_state = MenuStateUpdate {
+                is_connected: initial_devices.iter().any(|d| d.is_connected),
+                active_device_name: initial_devices
+                    .iter()
+                    .find(|d| d.is_connected)
+                    .map(|d| d.name.clone()),
+                devices: initial_devices,
+                ..MenuStateUpdate::default()
+            };
+            let menu = build_siren_menu(app.handle(), &initial_state)?;
             app.set_menu(menu)?;
 
             // Register custom `siren://` URL scheme for OAuth PKCE callbacks on Windows/Linux.
@@ -599,6 +772,11 @@ pub fn run() {
             Ok(())
         })
         .on_menu_event(|app, event| {
+            // Unminimize/focus the main window so actions fired while unfocused execute cleanly.
+            if let Some(win) = app.get_webview_window("main") {
+                let _ = win.unminimize();
+                let _ = win.set_focus();
+            }
             let _ = app.emit("siren:menu", event.id().0.clone());
         })
         .invoke_handler(tauri::generate_handler![
@@ -631,6 +809,7 @@ pub fn run() {
             save_offline_profiles,
             trigger_haptic_now,
             start_oauth_loopback,
+            rebuild_device_menu,
             quit_app,
         ])
         .build(tauri::generate_context!())
