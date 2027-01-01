@@ -443,6 +443,7 @@ pub fn run() {
     let exit_transport = Arc::clone(&soundcore_state.transport);
 
     let app = tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
         .plugin(tauri_macos_haptics::init())
         .manage(app_state)
         .manage(soundcore_state)

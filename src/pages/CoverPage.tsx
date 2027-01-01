@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { AnimatePresence, motion } from "motion/react";
 import { Maximize2, Minimize2, Pause, Play, Volume2, VolumeX } from "lucide-react";
 import { AmbientConstellation } from "../components/AmbientConstellation";
@@ -17,7 +18,7 @@ import {
   listPairedAudioDevices,
   type PairedAudioDevice,
 } from "../lib/audioBridge";
-import { getDeviceCapabilities } from "../lib/deviceCapabilities";
+import { DEVICE_CAPABILITIES, getDeviceCapabilities } from "../lib/deviceCapabilities";
 import { INDICATOR_SPRING, TAB_TRANSITION } from "../lib/motion";
 import { uiAudio } from "../lib/uiAudio";
 import { APP_VERSION } from "../lib/version";
@@ -70,7 +71,8 @@ export function CoverPage() {
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [pairedPreview, setPairedPreview] = useState<PairedAudioDevice[]>([]);
 
-  // Populate 02 Devices strictly from live runtime/OS paired audio state (zero hardcoded roster).
+  // Populate 02 Devices from live runtime/OS paired audio state, plus known
+  // registered models honestly tagged as "Not paired" when absent from OS pairing.
   useEffect(() => {
     if (!isTauriRuntime()) return;
     let active = true;
@@ -92,7 +94,7 @@ export function CoverPage() {
             hay.includes("t310")
           );
         });
-        setPairedPreview(audio.slice(0, 2));
+        setPairedPreview(audio);
       })
       .catch(() => {
         if (active) setPairedPreview([]);
@@ -103,36 +105,88 @@ export function CoverPage() {
   }, [device?.name, device?.isConnected]);
 
   const previewRows = (() => {
-    const rows: { key: string; name: string; meta: string; live: boolean }[] = [];
+    const rows: {
+      key: string;
+      name: string;
+      model: string;
+      meta: string;
+      live: boolean;
+      paired: boolean;
+    }[] = [];
+    const seen = new Set<string>();
+    const markSeen = (name: string, model: string) => {
+      seen.add(name.trim().toLowerCase());
+      if (model.trim()) seen.add(model.trim().toLowerCase());
+    };
+    const isSeen = (name: string, model: string) =>
+      seen.has(name.trim().toLowerCase()) ||
+      (model.trim() !== "" && seen.has(model.trim().toLowerCase()));
+
     if (device?.name) {
       const codecPart = telemetryCodec
         ? telemetryCodec.split("·")[0]?.trim()
         : "";
       const meta = device.isConnected
         ? `${device.model} · Connected${codecPart && !codecPart.toLowerCase().includes("idle") && !codecPart.toLowerCase().includes("offline") ? ` · ${codecPart}` : ""}`
-        : `${device.model} · Offline`;
+        : `${device.model} · Paired · Offline`;
       rows.push({
         key: `active-${device.model}-${device.name}`,
         name: device.name,
+        model: device.model,
         meta,
         live: device.isConnected,
+        paired: true,
       });
+      markSeen(device.name, device.model);
     }
-    for (const p of pairedPreview) {
-      if (rows.length >= 2) break;
-      const dup = rows.some(
-        (r) => r.name.toLowerCase() === p.name.toLowerCase(),
-      );
-      if (dup) continue;
+
+    const sortedPaired = [...pairedPreview].sort(
+      (a, b) => Number(b.isConnected) - Number(a.isConnected),
+    );
+    for (const p of sortedPaired) {
+      if (isSeen(p.name, p.model)) continue;
       rows.push({
         key: p.address,
         name: p.name,
+        model: p.model,
         meta: `${p.model} · ${p.isConnected ? "Connected" : "Paired · Offline"}`,
         live: p.isConnected,
+        paired: true,
       });
+      markSeen(p.name, p.model);
     }
+
+    // Ensure Siren's primary supported models (A3004 Q20i, T310 realme Buds T310)
+    // remain honestly represented as "Not paired" when absent from OS pairing.
+    for (const modelId of ["A3004", "T310"] as const) {
+      const cap = DEVICE_CAPABILITIES[modelId];
+      if (!cap || isSeen(cap.displayName, cap.modelId)) continue;
+      rows.push({
+        key: `known-${cap.modelId}`,
+        name: cap.displayName,
+        model: cap.modelId,
+        meta: `${cap.modelId} · Not paired`,
+        live: false,
+        paired: false,
+      });
+      markSeen(cap.displayName, cap.modelId);
+    }
+
     return rows;
   })();
+
+  const openExternalUrl = async (url: string) => {
+    uiAudio.playTick();
+    if (isTauriRuntime()) {
+      try {
+        await openUrl(url);
+        return;
+      } catch {
+        // Fallback outside Tauri or if opener fails
+      }
+    }
+    window.open(url, "_blank", "noopener,noreferrer");
+  };
 
   const selectCoverSection = (id: CoverSectionId) => {
     setCoverSectionId(id);
@@ -357,7 +411,7 @@ export function CoverPage() {
 
                 {section.id === "devices" && (
                   <div className="w-full max-w-[580px] h-[60px] border border-[#1c1c1f] bg-[#050506] px-4 flex items-center justify-between gap-4 text-left overflow-hidden">
-                    <div className="min-w-0 font-mono text-[10px] space-y-1">
+                    <div className="min-w-0 max-h-[46px] overflow-y-auto siren-scroll font-mono text-[10px] space-y-1 pr-1">
                       {previewRows.length === 0 ? (
                         <>
                           <div className="text-[#f4f4f5] truncate">
@@ -371,19 +425,25 @@ export function CoverPage() {
                         previewRows.map((row) => (
                           <div
                             key={row.key}
-                            className="flex items-center gap-1.5 min-w-0 truncate"
+                            className="flex items-center gap-1.5 min-w-0 truncate leading-tight"
                           >
                             <span
                               className="w-1.5 h-1.5 shrink-0"
                               style={{
-                                backgroundColor: row.live ? "#f4f4f5" : "#3f3f46",
+                                backgroundColor: row.live
+                                  ? "#f4f4f5"
+                                  : row.paired
+                                    ? "#52525b"
+                                    : "#27272a",
                               }}
                             />
                             <span
                               className={
                                 row.live
                                   ? "text-[#f4f4f5] truncate"
-                                  : "text-[#a1a1aa] truncate"
+                                  : row.paired
+                                    ? "text-[#a1a1aa] truncate"
+                                    : "text-[#71717a] truncate"
                               }
                             >
                               {row.name}
@@ -437,22 +497,20 @@ export function CoverPage() {
                       </div>
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
-                      <a
-                        href="https://shubham-upadhyay.vercel.app/"
-                        target="_blank"
-                        rel="noreferrer"
-                        className="h-7 px-2.5 border border-[#27272a] hover:border-[#f4f4f5] inline-flex items-center text-[9.5px] uppercase tracking-[0.06em] text-[#d4d4d8] hover:text-[#f4f4f5] shrink-0"
+                      <button
+                        type="button"
+                        onClick={() => void openExternalUrl("https://shubham-upadhyay.vercel.app/")}
+                        className="h-7 px-2.5 border border-[#27272a] hover:border-[#f4f4f5] inline-flex items-center text-[9.5px] uppercase tracking-[0.06em] text-[#d4d4d8] hover:text-[#f4f4f5] shrink-0 cursor-pointer"
                       >
                         Portfolio
-                      </a>
-                      <a
-                        href="https://github.com/Shubham126710/Siren"
-                        target="_blank"
-                        rel="noreferrer"
-                        className="h-7 px-2.5 border border-[#27272a] hover:border-[#f4f4f5] inline-flex items-center text-[9.5px] uppercase tracking-[0.06em] text-[#d4d4d8] hover:text-[#f4f4f5] shrink-0"
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void openExternalUrl("https://github.com/Shubham126710/Siren")}
+                        className="h-7 px-2.5 border border-[#27272a] hover:border-[#f4f4f5] inline-flex items-center text-[9.5px] uppercase tracking-[0.06em] text-[#d4d4d8] hover:text-[#f4f4f5] shrink-0 cursor-pointer"
                       >
                         GitHub
-                      </a>
+                      </button>
                     </div>
                   </div>
                 )}

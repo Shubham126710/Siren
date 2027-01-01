@@ -372,11 +372,12 @@ void main() {
   float across = mix(aPos.x / (pageHalf * 1.8), around / 3.7, head) + 0.5;
   float text = inked * step(0.0, across) * step(across, 0.7 + 0.3 * hash(row));
   float page = mix(front, smoothstep(-0.45, 0.0, n0.z), head);
-  float pass = min(fract(uTime * 0.28) / 0.6, 1.0);
-  float beamY = 1.15 - pass * 2.4;
+  float sweep = 0.5 + 0.5 * cos(uTime * 0.78);
+  float beamY = mix(-1.25, 1.15, sweep);
   float beam = exp(-pow((aPos.y - beamY) * 14.0, 2.0));
+  float beamFade = smoothstep(-1.25, -0.95, beamY) * (1.0 - smoothstep(0.85, 1.15, beamY));
   float ink = mix(0.62, 0.34, head);
-  glow += uRows * page * (text * smoothstep(beamY, beamY + 0.05, aPos.y) * ink + beam * 0.5);
+  glow += uRows * page * (text * smoothstep(beamY, beamY + 0.12, aPos.y) * ink + beam * 0.5 * beamFade);
 
   // ANALYSE
   float cell = aPos.x * 8.0 + 0.5;
