@@ -12,6 +12,11 @@ import {
   getCoverSectionById,
   type CoverSectionId,
 } from "../data/sirenStages";
+import {
+  isTauriRuntime,
+  listPairedAudioDevices,
+  type PairedAudioDevice,
+} from "../lib/audioBridge";
 import { getDeviceCapabilities } from "../lib/deviceCapabilities";
 import { INDICATOR_SPRING, TAB_TRANSITION } from "../lib/motion";
 import { uiAudio } from "../lib/uiAudio";
@@ -24,6 +29,7 @@ export function CoverPage() {
     continueAsGuest,
     completeOnboarding,
     device,
+    telemetryCodec,
     selectedDeviceId,
     activeStageId,
     setActiveStageId,
@@ -62,6 +68,71 @@ export function CoverPage() {
   const sectionIndex = COVER_SECTIONS.findIndex((item) => item.id === section.id);
   const [ambientSoundOn, setAmbientSoundOn] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [pairedPreview, setPairedPreview] = useState<PairedAudioDevice[]>([]);
+
+  // Populate 02 Devices strictly from live runtime/OS paired audio state (zero hardcoded roster).
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    let active = true;
+    void listPairedAudioDevices()
+      .then((list) => {
+        if (!active) return;
+        const audio = list.filter((d) => {
+          const hay = `${d.name} ${d.model}`.toLowerCase();
+          return (
+            d.isSoundcore ||
+            d.vendor === "soundcore" ||
+            d.vendor === "realme" ||
+            hay.includes("realme") ||
+            hay.includes("soundcore") ||
+            hay.includes("buds") ||
+            hay.includes("q20") ||
+            hay.includes("q30") ||
+            hay.includes("q45") ||
+            hay.includes("t310")
+          );
+        });
+        setPairedPreview(audio.slice(0, 2));
+      })
+      .catch(() => {
+        if (active) setPairedPreview([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [device?.name, device?.isConnected]);
+
+  const previewRows = (() => {
+    const rows: { key: string; name: string; meta: string; live: boolean }[] = [];
+    if (device?.name) {
+      const codecPart = telemetryCodec
+        ? telemetryCodec.split("·")[0]?.trim()
+        : "";
+      const meta = device.isConnected
+        ? `${device.model} · Connected${codecPart && !codecPart.toLowerCase().includes("idle") && !codecPart.toLowerCase().includes("offline") ? ` · ${codecPart}` : ""}`
+        : `${device.model} · Offline`;
+      rows.push({
+        key: `active-${device.model}-${device.name}`,
+        name: device.name,
+        meta,
+        live: device.isConnected,
+      });
+    }
+    for (const p of pairedPreview) {
+      if (rows.length >= 2) break;
+      const dup = rows.some(
+        (r) => r.name.toLowerCase() === p.name.toLowerCase(),
+      );
+      if (dup) continue;
+      rows.push({
+        key: p.address,
+        name: p.name,
+        meta: `${p.model} · ${p.isConnected ? "Connected" : "Paired · Offline"}`,
+        live: p.isConnected,
+      });
+    }
+    return rows;
+  })();
 
   const selectCoverSection = (id: CoverSectionId) => {
     setCoverSectionId(id);
@@ -74,6 +145,11 @@ export function CoverPage() {
   const openHubDevices = () => {
     completeOnboarding("Studio Reference");
     setActiveTab("devices");
+  };
+
+  const openHubDsp = () => {
+    completeOnboarding("Studio Reference");
+    setActiveTab("equalizer");
   };
 
   // Fade ambient soundscape cleanly when unmounting CoverPage (e.g. entering Auth / Hub),
@@ -258,80 +334,131 @@ export function CoverPage() {
         </div>
 
         <div className="relative z-20 w-full max-w-[680px] shrink-0 px-6 pb-8 pt-3 flex flex-col items-center text-center">
-          <AnimatePresence mode="wait" initial={false}>
-            <motion.div
-              key={section.id}
-              initial={{ opacity: 0, y: 4 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -3 }}
-              transition={TAB_TRANSITION}
-              className="w-full flex flex-col items-center min-h-[64px] justify-end"
-            >
-              {section.id === "spatial" && (
-                <>
-                  <p className="text-[14.5px] font-normal text-[#d4d4d8] tracking-[-0.01em] leading-snug">
-                    {heroSubtitle}
-                  </p>
-                  <p className="mt-2 font-mono text-[10.5px] uppercase tracking-[0.16em] text-[#8f8f96] tabular-nums">
-                    MACOS · {vendorLabel} · V{APP_VERSION.toUpperCase()}
-                  </p>
-                </>
-              )}
+          <div className="w-full h-[64px] min-h-[64px] max-h-[64px] overflow-hidden flex items-center justify-center">
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.div
+                key={section.id}
+                initial={{ opacity: 0, y: 4 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -3 }}
+                transition={TAB_TRANSITION}
+                className="w-full h-full flex flex-col items-center justify-center"
+              >
+                {section.id === "spatial" && (
+                  <>
+                    <p className="text-[14.5px] font-normal text-[#d4d4d8] tracking-[-0.01em] leading-snug">
+                      {heroSubtitle}
+                    </p>
+                    <p className="mt-2 font-mono text-[10.5px] uppercase tracking-[0.16em] text-[#8f8f96] tabular-nums">
+                      MACOS · {vendorLabel} · V{APP_VERSION.toUpperCase()}
+                    </p>
+                  </>
+                )}
 
-              {section.id === "devices" && (
-                <div className="w-full max-w-[560px] border border-[#1c1c1f] bg-[#050506] px-4 py-2.5 flex items-center justify-between gap-4 text-left">
-                  <div className="min-w-0 font-mono text-[10px] space-y-1">
-                    <div className="text-[#f4f4f5] truncate">
-                      realme Buds T310 <span className="text-[#71717a]">· OPOv1 ch.6 live telemetry &amp; ANC</span>
+                {section.id === "devices" && (
+                  <div className="w-full max-w-[580px] h-[60px] border border-[#1c1c1f] bg-[#050506] px-4 flex items-center justify-between gap-4 text-left overflow-hidden">
+                    <div className="min-w-0 font-mono text-[10px] space-y-1">
+                      {previewRows.length === 0 ? (
+                        <>
+                          <div className="text-[#f4f4f5] truncate">
+                            No paired audio transport cached yet
+                          </div>
+                          <div className="text-[#52525b] truncate">
+                            Open Hub to discover live Bluetooth hardware
+                          </div>
+                        </>
+                      ) : (
+                        previewRows.map((row) => (
+                          <div
+                            key={row.key}
+                            className="flex items-center gap-1.5 min-w-0 truncate"
+                          >
+                            <span
+                              className="w-1.5 h-1.5 shrink-0"
+                              style={{
+                                backgroundColor: row.live ? "#f4f4f5" : "#3f3f46",
+                              }}
+                            />
+                            <span
+                              className={
+                                row.live
+                                  ? "text-[#f4f4f5] truncate"
+                                  : "text-[#a1a1aa] truncate"
+                              }
+                            >
+                              {row.name}
+                            </span>
+                            <span className="text-[#52525b] truncate">
+                              · {row.meta}
+                            </span>
+                          </div>
+                        ))
+                      )}
                     </div>
-                    <div className="text-[#a1a1aa] truncate">
-                      soundcore Q20i <span className="text-[#52525b]">· A3004 RFCOMM ch.10 · 8-band EQ</span>
-                    </div>
+                    <button
+                      type="button"
+                      onClick={openHubDevices}
+                      className="h-7 px-2.5 border border-[#27272a] hover:border-[#f4f4f5] font-mono text-[9.5px] uppercase tracking-[0.06em] text-[#f4f4f5] shrink-0 cursor-pointer"
+                    >
+                      Open Hub
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    onClick={openHubDevices}
-                    className="h-7 px-2.5 border border-[#27272a] hover:border-[#f4f4f5] font-mono text-[9.5px] uppercase tracking-[0.06em] text-[#f4f4f5] shrink-0 cursor-pointer"
-                  >
-                    Open Hub
-                  </button>
-                </div>
-              )}
+                )}
 
-              {section.id === "dsp" && (
-                <div className="w-full max-w-[560px] border border-[#1c1c1f] bg-[#050506] px-4 py-2.5 text-left font-mono text-[10px] space-y-1">
-                  <div className="text-[#f4f4f5] uppercase tracking-[0.08em]">
-                    Host DSP &amp; Config Export
+                {section.id === "dsp" && (
+                  <div className="w-full max-w-[580px] h-[60px] border border-[#1c1c1f] bg-[#050506] px-4 flex items-center justify-between gap-4 text-left overflow-hidden">
+                    <div className="min-w-0 font-mono text-[10px] space-y-1">
+                      <div className="text-[#f4f4f5] uppercase tracking-[0.08em] truncate">
+                        Host DSP &amp; Config Export
+                      </div>
+                      <div className="text-[#a1a1aa] truncate">
+                        Equalizer APO (Windows) · BlackHole 2ch + AU Lab (macOS)
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={openHubDsp}
+                      className="h-7 px-2.5 border border-[#27272a] hover:border-[#f4f4f5] font-mono text-[9.5px] uppercase tracking-[0.06em] text-[#f4f4f5] shrink-0 cursor-pointer"
+                    >
+                      Open DSP
+                    </button>
                   </div>
-                  <div className="text-[#a1a1aa] leading-relaxed">
-                    Export <span className="text-[#f4f4f5]">Equalizer APO</span> profiles on Windows, or route{" "}
-                    <span className="text-[#f4f4f5]">BlackHole 2ch + AU Lab</span> on macOS when headsets expose zero custom HW EQ slots.
-                  </div>
-                </div>
-              )}
+                )}
 
-              {section.id === "about" && (
-                <div className="w-full max-w-[560px] border border-[#1c1c1f] bg-[#050506] px-4 py-2.5 flex items-center justify-between gap-4 text-left font-mono text-[10px]">
-                  <div className="min-w-0 space-y-1">
-                    <div className="text-[#f4f4f5] truncate">
-                      Shubham Upadhyay <span className="text-[#71717a]">· Siren v{APP_VERSION}</span>
+                {section.id === "about" && (
+                  <div className="w-full max-w-[580px] h-[60px] border border-[#1c1c1f] bg-[#050506] px-4 flex items-center justify-between gap-4 text-left font-mono text-[10px] overflow-hidden">
+                    <div className="min-w-0 space-y-1">
+                      <div className="text-[#f4f4f5] truncate">
+                        Shubham Upadhyay{" "}
+                        <span className="text-[#71717a]">· Siren v{APP_VERSION}</span>
+                      </div>
+                      <div className="text-[#71717a] truncate">
+                        ⌘K Commands · ← → Switch · Tauri v2 + Rust
+                      </div>
                     </div>
-                    <div className="text-[#71717a] truncate">
-                      github.com/Shubham126710/Siren · ⌘K Commands · ← → Switch
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <a
+                        href="https://shubham-upadhyay.vercel.app/"
+                        target="_blank"
+                        rel="noreferrer"
+                        className="h-7 px-2.5 border border-[#27272a] hover:border-[#f4f4f5] inline-flex items-center text-[9.5px] uppercase tracking-[0.06em] text-[#d4d4d8] hover:text-[#f4f4f5] shrink-0"
+                      >
+                        Portfolio
+                      </a>
+                      <a
+                        href="https://github.com/Shubham126710/Siren"
+                        target="_blank"
+                        rel="noreferrer"
+                        className="h-7 px-2.5 border border-[#27272a] hover:border-[#f4f4f5] inline-flex items-center text-[9.5px] uppercase tracking-[0.06em] text-[#d4d4d8] hover:text-[#f4f4f5] shrink-0"
+                      >
+                        GitHub
+                      </a>
                     </div>
                   </div>
-                  <a
-                    href="https://github.com/Shubham126710/Siren"
-                    target="_blank"
-                    rel="noreferrer"
-                    className="h-7 px-2.5 border border-[#27272a] hover:border-[#f4f4f5] inline-flex items-center text-[9.5px] uppercase tracking-[0.06em] text-[#d4d4d8] hover:text-[#f4f4f5] shrink-0"
-                  >
-                    GitHub
-                  </a>
-                </div>
-              )}
-            </motion.div>
-          </AnimatePresence>
+                )}
+              </motion.div>
+            </AnimatePresence>
+          </div>
 
           <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
             <MacActionButton
