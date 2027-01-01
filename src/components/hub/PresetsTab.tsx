@@ -1,13 +1,222 @@
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { EqCurveSvg } from "../EqCurveSvg";
 import { useApp } from "../../context/AppContext";
 import { getDeviceCapabilities, supportsMutatingControls } from "../../lib/deviceCapabilities";
-import { hapticLevelChange } from "../../lib/haptics";
+import { hapticAlignment, hapticLevelChange } from "../../lib/haptics";
 import { INDICATOR_SPRING, TAB_TRANSITION, TAP_SCALE } from "../../lib/motion";
 import { uiAudio } from "../../lib/uiAudio";
 import { findMatchingPreset, presetsForVendor } from "../../lib/presets";
 import { formatSyncStatusLabel } from "../../lib/presetSync";
+import {
+  DEFAULT_EQ,
+  EQ_FREQUENCIES,
+  EQ_MAX_DB,
+  EQ_MIN_DB,
+} from "../../types/audio";
+
+function clampBandDb(value: number): number {
+  return Math.max(EQ_MIN_DB, Math.min(EQ_MAX_DB, Math.round(value)));
+}
+
+function formatDb(value: number): string {
+  return value > 0 ? `+${value}` : `${value}`;
+}
+
+interface DraftCurveEditorProps {
+  bands: number[];
+  onChange: (next: number[]) => void;
+}
+
+/**
+ * Inline, pointer-captured 8-band curve editor clamped strictly to [-12, +12] dB
+ * (matching Rust `[i8; 8]` and Firestore security rules).
+ */
+function DraftCurveEditor({ bands, onChange }: DraftCurveEditorProps) {
+  const areaRef = useRef<HTMLDivElement>(null);
+  const draggingIdxRef = useRef<number | null>(null);
+  const [activeIdx, setActiveIdx] = useState<number | null>(null);
+  const lastValRef = useRef<number | null>(null);
+
+  const setBandFromClientY = (bandIdx: number, clientY: number) => {
+    const el = areaRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const padY = 12;
+    const usable = Math.max(1, rect.height - padY * 2);
+    const ratio = (clientY - rect.top - padY) / usable;
+    const raw = EQ_MAX_DB - ratio * (EQ_MAX_DB - EQ_MIN_DB);
+    const nextVal = clampBandDb(raw);
+    if (lastValRef.current === nextVal && activeIdx === bandIdx) return;
+    lastValRef.current = nextVal;
+    uiAudio.playTick();
+    if (nextVal === 0 || nextVal === EQ_MIN_DB || nextVal === EQ_MAX_DB) {
+      hapticAlignment();
+    }
+    const next = [...bands];
+    next[bandIdx] = nextVal;
+    onChange(next);
+  };
+
+  const handleNodePointerDown = (
+    bandIdx: number,
+    e: React.PointerEvent<HTMLDivElement>,
+  ) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    draggingIdxRef.current = bandIdx;
+    setActiveIdx(bandIdx);
+    lastValRef.current = bands[bandIdx] ?? 0;
+    uiAudio.unlock();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setBandFromClientY(bandIdx, e.clientY);
+  };
+
+  const handleNodePointerMove = (
+    bandIdx: number,
+    e: React.PointerEvent<HTMLDivElement>,
+  ) => {
+    if (draggingIdxRef.current !== bandIdx) return;
+    setBandFromClientY(bandIdx, e.clientY);
+  };
+
+  const finishDrag = (
+    bandIdx: number,
+    e: React.PointerEvent<HTMLDivElement>,
+  ) => {
+    if (draggingIdxRef.current !== bandIdx) return;
+    draggingIdxRef.current = null;
+    setActiveIdx(null);
+    lastValRef.current = null;
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // Ignore if already released
+    }
+  };
+
+  const handleKeyDown = (
+    bandIdx: number,
+    e: React.KeyboardEvent<HTMLDivElement>,
+  ) => {
+    const step = e.shiftKey ? 1 : 2;
+    const cur = bands[bandIdx] ?? 0;
+    let nextVal: number | null = null;
+    if (e.key === "ArrowUp") nextVal = clampBandDb(cur + step);
+    else if (e.key === "ArrowDown") nextVal = clampBandDb(cur - step);
+    else if (e.key === "0" || e.key === "Backspace") nextVal = 0;
+    if (nextVal === null) return;
+    e.preventDefault();
+    uiAudio.playTick();
+    if (nextVal === 0 || nextVal === EQ_MIN_DB || nextVal === EQ_MAX_DB) {
+      hapticAlignment();
+    }
+    const next = [...bands];
+    next[bandIdx] = nextVal;
+    onChange(next);
+  };
+
+  return (
+    <div className="border border-[#1c1c1f] bg-black px-3 pt-2.5 pb-2 select-none">
+      <div className="flex items-center justify-between font-mono text-[9px] text-[#52525b] mb-1.5 uppercase tracking-[0.08em]">
+        <span>Drag nodes · ↑↓ ±2dB · Shift+↑↓ ±1dB</span>
+        <span className="tabular-nums">+12 / 0 / -12 dB</span>
+      </div>
+
+      <div ref={areaRef} className="relative h-[132px] w-full">
+        {/* Horizontal dB gridlines */}
+        {[12, 6, 0, -6, -12].map((db) => {
+          const pct = ((EQ_MAX_DB - db) / (EQ_MAX_DB - EQ_MIN_DB)) * 100;
+          return (
+            <span
+              key={db}
+              aria-hidden="true"
+              className="pointer-events-none absolute left-0 right-0 h-px"
+              style={{
+                top: `calc(12px + (100% - 24px) * ${pct / 100})`,
+                backgroundColor: db === 0 ? "#27272a" : "#141417",
+              }}
+            />
+          );
+        })}
+
+        {/* Live monochrome SVG curve aligned with node columns */}
+        <div className="pointer-events-none absolute inset-0">
+          <EqCurveSvg
+            bands={bands}
+            width={640}
+            height={132}
+            paddingX={40}
+            paddingY={12}
+            showNodes={false}
+            strokeWidth={1.5}
+          />
+        </div>
+
+        {/* 8 interactive pointer-captured band columns with crisp square handles */}
+        <div className="relative z-10 h-full grid grid-cols-8">
+          {EQ_FREQUENCIES.map((freq, idx) => {
+            const val = clampBandDb(bands[idx] ?? 0);
+            const pct = ((EQ_MAX_DB - val) / (EQ_MAX_DB - EQ_MIN_DB)) * 100;
+            const isDragging = activeIdx === idx;
+            return (
+              <div
+                key={freq}
+                role="slider"
+                tabIndex={0}
+                aria-label={`${freq} draft band gain`}
+                aria-valuemin={EQ_MIN_DB}
+                aria-valuemax={EQ_MAX_DB}
+                aria-valuenow={val}
+                aria-valuetext={`${formatDb(val)} dB`}
+                data-fx="custom"
+                onPointerDown={(e) => handleNodePointerDown(idx, e)}
+                onPointerMove={(e) => handleNodePointerMove(idx, e)}
+                onPointerUp={(e) => finishDrag(idx, e)}
+                onPointerCancel={(e) => finishDrag(idx, e)}
+                onKeyDown={(e) => handleKeyDown(idx, e)}
+                className={`relative h-full touch-none focus:outline-none group ${
+                  isDragging ? "cursor-grabbing" : "cursor-ns-resize"
+                }`}
+              >
+                <span
+                  aria-hidden="true"
+                  className={`absolute left-1/2 -translate-x-1/2 -translate-y-1/2 border transition-transform duration-75 ${
+                    isDragging
+                      ? "w-3 h-3 bg-[#f4f4f5] border-[#f4f4f5] scale-110"
+                      : "w-2.5 h-2.5 bg-black border-[#f4f4f5] group-hover:bg-[#f4f4f5] group-focus-visible:bg-[#f4f4f5]"
+                  }`}
+                  style={{
+                    top: `calc(12px + (100% - 24px) * ${pct / 100})`,
+                  }}
+                />
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Band frequencies and live dB readouts */}
+      <div className="grid grid-cols-8 pt-1.5 border-t border-[#141417] font-mono tabular-nums text-center">
+        {EQ_FREQUENCIES.map((freq, idx) => {
+          const val = clampBandDb(bands[idx] ?? 0);
+          return (
+            <div key={freq} className="leading-tight">
+              <div
+                className={`text-[10px] ${
+                  activeIdx === idx ? "text-[#f4f4f5]" : val === 0 ? "text-[#52525b]" : "text-[#d4d4d8]"
+                }`}
+              >
+                {formatDb(val)}
+              </div>
+              <div className="text-[9px] text-[#52525b] mt-0.5">{freq}</div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
 
 export function PresetsTab() {
   const {
@@ -40,9 +249,24 @@ export function PresetsTab() {
       : null;
 
   const [showCreator, setShowCreator] = useState(false);
+  const [isEditingCurve, setIsEditingCurve] = useState(false);
+  const [draftBands, setDraftBands] = useState<number[]>(() => [...eqBands]);
   const [showMacGuide, setShowMacGuide] = useState(false);
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
+
+  const openCreatorWithBands = (
+    nextBands: readonly number[],
+    nextName = "",
+    nextDesc = "",
+    openCurveEditor = false,
+  ) => {
+    setDraftBands(nextBands.map((b) => clampBandDb(b)));
+    setName(nextName);
+    setDescription(nextDesc);
+    setIsEditingCurve(openCurveEditor);
+    setShowCreator(true);
+  };
 
   const exportEqualizerApoConfig = () => {
     const selectedPreset =
@@ -79,9 +303,15 @@ export function PresetsTab() {
   const handleCreate = (event: FormEvent) => {
     event.preventDefault();
     if (!name.trim()) return;
-    saveCustomPreset(name, description || "Custom 8-band profile.", eqBands);
+    saveCustomPreset(
+      name,
+      description || "Custom 8-band profile.",
+      draftBands.map((b) => clampBandDb(b)),
+    );
     setName("");
     setDescription("");
+    setDraftBands([...eqBands]);
+    setIsEditingCurve(false);
     setShowCreator(false);
   };
 
@@ -106,7 +336,14 @@ export function PresetsTab() {
         {canMutate ? (
           <button
             type="button"
-            onClick={() => setShowCreator((open) => !open)}
+            onClick={() => {
+              if (showCreator) {
+                setShowCreator(false);
+                setIsEditingCurve(false);
+              } else {
+                openCreatorWithBands(eqBands);
+              }
+            }}
             className="h-8 px-3.5 bg-[#f4f4f5] text-black hover:bg-white font-mono text-[10.5px] uppercase tracking-[0.06em] font-medium transition-colors cursor-pointer"
           >
             {showCreator ? "Close" : "New Preset"}
@@ -202,25 +439,49 @@ export function PresetsTab() {
             />
           </div>
 
-          <div className="h-12 border border-[#1c1c1f] bg-black px-2">
-            <EqCurveSvg
-              bands={eqBands}
-              width={600}
-              height={48}
-              paddingX={12}
-              paddingY={8}
-              showNodes
-              strokeWidth={1.4}
-            />
-          </div>
-
-          <div className="flex justify-end gap-2">
+          {isEditingCurve ? (
+            <DraftCurveEditor bands={draftBands} onChange={setDraftBands} />
+          ) : (
             <button
               type="button"
-              onClick={() => setActiveTab("equalizer")}
-              className="h-8 px-3 border border-[#1c1c1f] hover:border-[#3f3f46] font-mono text-[10.5px] uppercase tracking-[0.06em] text-[#a1a1aa] cursor-pointer"
+              onClick={() => setIsEditingCurve(true)}
+              title="Click to edit draft curve inline"
+              className="w-full h-12 border border-[#1c1c1f] hover:border-[#3f3f46] bg-black px-2 block cursor-pointer transition-colors"
             >
-              Edit Curve
+              <EqCurveSvg
+                bands={draftBands}
+                width={600}
+                height={48}
+                paddingX={12}
+                paddingY={8}
+                showNodes
+                strokeWidth={1.4}
+              />
+            </button>
+          )}
+
+          <div className="flex items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                hapticLevelChange();
+                setDraftBands([...DEFAULT_EQ]);
+              }}
+              className="h-8 px-3 border border-[#1c1c1f] hover:border-[#3f3f46] font-mono text-[10.5px] uppercase tracking-[0.06em] text-[#71717a] hover:text-[#f4f4f5] cursor-pointer"
+            >
+              Flat
+            </button>
+            <button
+              type="button"
+              aria-pressed={isEditingCurve}
+              onClick={() => setIsEditingCurve((open) => !open)}
+              className={`h-8 px-3 border font-mono text-[10.5px] uppercase tracking-[0.06em] cursor-pointer ${
+                isEditingCurve
+                  ? "border-[#f4f4f5] bg-[#0a0a0c] text-[#f4f4f5]"
+                  : "border-[#1c1c1f] hover:border-[#3f3f46] text-[#a1a1aa] hover:text-[#f4f4f5]"
+              }`}
+            >
+              {isEditingCurve ? "Done Editing" : "Edit Curve"}
             </button>
             <button
               type="submit"
@@ -347,10 +608,11 @@ export function PresetsTab() {
                   type="button"
                   disabled={!canMutate}
                   onClick={() =>
-                    saveCustomPreset(
+                    openCreatorWithBands(
+                      preset.bands,
                       `${preset.label} Copy`,
                       preset.description,
-                      preset.bands,
+                      true,
                     )
                   }
                   className="h-7 px-2.5 border border-[#1c1c1f] hover:border-[#3f3f46] font-mono text-[10px] uppercase text-[#71717a] hover:text-[#f4f4f5] cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
