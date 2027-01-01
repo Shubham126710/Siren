@@ -142,7 +142,7 @@ export function OverviewTab() {
   return (
     <div className="h-full min-h-0 flex flex-col bg-black overflow-hidden">
       {/* Monumental Typography Hero + Studio Hardware Render */}
-      <section className="grid grid-cols-12 items-center border-b border-[#1c1c1f] px-6 py-4 flex-1 min-h-[228px] max-h-[270px] min-w-0">
+      <section className="grid grid-cols-12 items-center border-b border-[#1c1c1f] px-6 py-3 flex-1 min-h-[236px] min-w-0 overflow-hidden">
         <div className="col-span-6 min-w-0 flex flex-col justify-center">
           <div className="font-mono text-[10.5px] uppercase tracking-[0.12em] text-[#71717a] mb-2.5 inline-flex items-center gap-2 flex-wrap">
             <span
@@ -166,14 +166,14 @@ export function OverviewTab() {
 
           <div className="flex items-end gap-3 flex-wrap">
             <div
-              className={`text-[88px] leading-[0.9] font-light tracking-[-0.055em] tabular-nums ${
+              className={`text-[96px] leading-[0.88] font-light tracking-[-0.055em] tabular-nums ${
                 batteryKnown ? "text-[#f4f4f5]" : "text-[#52525b]"
               }`}
             >
               {batteryKnown ? (
                 <>
                   {headlineBattery}
-                  <span className="text-[44px] text-[#71717a] ml-1 font-light">%</span>
+                  <span className="text-[48px] text-[#71717a] ml-1 font-light">%</span>
                 </>
               ) : (
                 "—"
@@ -193,12 +193,12 @@ export function OverviewTab() {
           </p>
         </div>
 
-        <div className="col-span-6 min-w-0 h-[200px] flex items-center justify-center bg-black overflow-hidden">
+        <div className="col-span-6 min-w-0 h-full flex items-center justify-center bg-black overflow-hidden">
           <HardwareRender
             deviceId={selectedDeviceId}
             name={device?.name ?? "Bluetooth Headset"}
             formFactor={formFactor}
-            className="w-full h-full max-w-[300px]"
+            className="w-full h-full max-w-[400px]"
           />
         </div>
       </section>
@@ -258,7 +258,7 @@ export function OverviewTab() {
       {/* Clean 3-Column Bottom Telemetry Strip */}
       <section className="shrink-0 grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-[#1c1c1f]">
         {/* Cell 1: Listening Time Left */}
-        <div className="px-6 py-4 flex flex-col justify-between bg-black min-h-[124px]">
+        <div className="px-6 py-4.5 flex flex-col justify-between bg-black min-h-[142px]">
           <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#71717a]">
             Listening Time Left
           </span>
@@ -295,7 +295,7 @@ export function OverviewTab() {
           type="button"
           disabled={!isConnected || !canAnc || isAncUpdating}
           onClick={() => void cycleAncMode()}
-          className="px-6 py-4 flex flex-col justify-between text-left bg-black hover:bg-[#050506] transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed min-h-[124px]"
+          className="px-6 py-4.5 flex flex-col justify-between text-left bg-black hover:bg-[#050506] transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed min-h-[142px]"
         >
           <div className="flex items-center justify-between gap-2 w-full">
             <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#71717a]">
@@ -327,7 +327,7 @@ export function OverviewTab() {
         <button
           type="button"
           onClick={() => setActiveTab("equalizer")}
-          className="px-6 py-4 flex flex-col justify-between text-left bg-black hover:bg-[#050506] transition-colors cursor-pointer min-h-[124px]"
+          className="px-6 py-4.5 flex flex-col justify-between text-left bg-black hover:bg-[#050506] transition-colors cursor-pointer min-h-[142px]"
         >
           <div className="flex items-center justify-between gap-2 w-full">
             <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#71717a]">
