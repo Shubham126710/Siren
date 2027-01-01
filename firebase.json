@@ -1,0 +1,20 @@
+{
+  "auth": {
+    "providers": {
+      "emailPassword": true,
+      "googleSignIn": {
+        "oAuthBrandDisplayName": "Siren",
+        "supportEmail": "shubham360upadhyay@gmail.com",
+        "authorizedRedirectUris": [
+          "https://siren-audio-hub.firebaseapp.com/__/auth/handler",
+          "http://localhost:1420"
+        ]
+      }
+    }
+  },
+  "firestore": {
+    "rules": "firestore.rules",
+    "indexes": "firestore.indexes.json",
+    "location": "asia-south1"
+  }
+}

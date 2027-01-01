@@ -1,60 +1,38 @@
 # Siren Authentication Setup (Firebase Auth + Cloud Firestore)
 
-Siren uses **Firebase Auth** (Email/Password + Google OAuth) and **Cloud Firestore** for optional cloud profile & EQ preset sync. Local `profiles.json` remains the fast offline source of truth, and **Guest mode** stays 100% usable without configuring Firebase.
+Siren is wired to Firebase project **`siren-audio-hub`** (`asia-south1`) with **Email/Password** and **Google** authentication enabled, **Cloud Firestore** provisioned, and owner-scoped rules deployed from [`firestore.rules`](../firestore.rules). Local `profiles.json` remains the fast offline source of truth, and **Guest mode** stays 100% usable offline.
 
-## 1. Authenticate Firebase CLI & Create/Select Project
+## Provisioned Resources
 
-This environment has no active Firebase CLI login (`FIREBASE_TOKEN`, `GOOGLE_APPLICATION_CREDENTIALS`, and local login cache are absent). Run once on your machine:
+- **Project ID:** `siren-audio-hub` (`387035375509`)
+- **Web App:** `Siren Desktop` (`1:387035375509:web:7c62518f48855e80deb89c`)
+- **Auth Providers:** `email/password` and `Google sign-in` (enabled via `firebase.json`)
+- **Firestore Database:** `(default)` (Standard edition, `asia-south1`)
+- **Security Rules:** `firestore.rules` (deployed, strictly owner-only on `users/{userId}` and `users/{userId}/eq_presets/{presetId}`)
 
-```bash
-npx -y firebase-tools@latest login
-npx -y firebase-tools@latest projects:create siren-audio-hub --display-name "Siren"
-npx -y firebase-tools@latest use siren-audio-hub
-```
+## Local `.env` Setup
 
-*(Or run `npx -y firebase-tools@latest use <YOUR_EXISTING_PROJECT_ID>` to reuse an existing project.)*
-
-## 2. Enable Auth Providers & Cloud Firestore
-
-In the **Firebase Console** (`https://console.firebase.google.com`):
-
-1. **Authentication → Sign-in method**:
-   - Enable **Email/Password**.
-   - Enable **Google** (select a support email and save).
-2. **Authentication → Settings → Authorized domains**:
-   - Confirm `localhost` is listed (no protocol/port).
-3. **Cloud Firestore**:
-   - Create a database in your preferred region.
-   - Deploy the owner-scoped security rules checked into this repo:
-     ```bash
-     npx -y firebase-tools@latest deploy --only firestore:rules
-     ```
-
-## 3. Register a Web App & Populate `.env`
-
-1. In **Project Settings → Your apps → Web (`</>`)**, register an app named `Siren Desktop`.
-2. Copy `.env.example` to `.env` at the repository root and paste the 6 config values:
+The 6 `VITE_FIREBASE_*` keys are already written to `.env` locally (gitignored — never commit `.env`). On a fresh clone:
 
 ```bash
 cp .env.example .env
+npx -y firebase-tools@latest apps:sdkconfig WEB 1:387035375509:web:7c62518f48855e80deb89c --project siren-audio-hub
 ```
 
-```env
-VITE_FIREBASE_API_KEY=...
-VITE_FIREBASE_AUTH_DOMAIN=...
-VITE_FIREBASE_PROJECT_ID=...
-VITE_FIREBASE_STORAGE_BUCKET=...
-VITE_FIREBASE_MESSAGING_SENDER_ID=...
-VITE_FIREBASE_APP_ID=...
+Paste the returned values into `.env` and restart `npm run tauri dev` (or rebuild).
+
+## Redeploying Auth or Firestore Rules
+
+```bash
+npx -y firebase-tools@latest deploy --only auth --project siren-audio-hub
+npx -y firebase-tools@latest deploy --only firestore --project siren-audio-hub
 ```
 
-Restart `npm run tauri dev` (or rebuild) so Vite picks up the `.env` values. `.env` is ignored by `.gitignore` and must never be committed.
+## Desktop Google Sign-In (`siren://auth/callback`)
 
-## 4. Desktop Google Sign-In (`siren://auth/callback`)
+Google blocks OAuth inside embedded desktop WebViews (`disallowed_useragent`):
 
-Google blocks OAuth inside embedded desktop WebViews (`disallowed_useragent`). Siren routes desktop Google OAuth through the system browser using `@tauri-apps/plugin-opener` and catches the returning token via `@tauri-apps/plugin-deep-link` (`siren://auth/callback`):
-
-- **Plain browser dev previews** (`npm run dev`): uses `signInWithPopup` automatically.
-- **Tauri desktop builds:** set `VITE_FIREBASE_OAUTH_BRIDGE_URL` (recommended: a tiny HTTPS page on Firebase Hosting that completes Google Sign-In and redirects to `siren://auth/callback#id_token=...&access_token=...`) or `VITE_GOOGLE_OAUTH_CLIENT_ID` in `.env`.
+- **Browser preview (`npm run dev`):** uses `signInWithPopup` directly (ensure `localhost` is listed under **Authentication → Settings → Authorized domains**).
+- **Tauri desktop builds:** uses `@tauri-apps/plugin-opener` (system browser) + `@tauri-apps/plugin-deep-link` (`siren://auth/callback`). Set `VITE_FIREBASE_OAUTH_BRIDGE_URL` (recommended: a small HTTPS redirect page on Firebase Hosting that completes Google Sign-In and redirects to `siren://auth/callback#id_token=...&access_token=...`) or `VITE_GOOGLE_OAUTH_CLIENT_ID` in `.env`.
 - **macOS:** `siren://` is declared in `src-tauri/Info.plist` and `src-tauri/tauri.conf.json`.
 - **Windows:** `tauri-plugin-deep-link` registers `siren://` on launch via `app.deep_link().register_all()`.
