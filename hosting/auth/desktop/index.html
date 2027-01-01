@@ -248,6 +248,27 @@
         color: var(--faint);
       }
 
+      .foot-links {
+        margin-top: 10px;
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        font-family: var(--mono);
+        font-size: 9.5px;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+        color: var(--faint);
+      }
+
+      .foot-links a {
+        color: var(--dim);
+        text-decoration: none;
+      }
+
+      .foot-links a:hover {
+        color: var(--fg);
+      }
+
       .hidden {
         display: none !important;
       }
@@ -298,6 +319,13 @@
       </div>
 
       <p id="foot-note" class="foot-note">siren-audio-hub.web.app</p>
+      <nav class="foot-links" aria-label="Legal and links">
+        <a href="/privacy">Privacy</a>
+        <span>·</span>
+        <a href="/terms">Terms</a>
+        <span>·</span>
+        <a href="https://github.com/Shubham126710/Siren" target="_blank" rel="noopener noreferrer">GitHub</a>
+      </nav>
     </main>
 
     <script>

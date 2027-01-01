@@ -1,0 +1,338 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="referrer" content="no-referrer" />
+    <link rel="icon" type="image/png" href="/logo.png" />
+    <title>Siren — Privacy Policy</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #000000;
+        --surface: #050506;
+        --fg: #f4f4f5;
+        --muted: #a1a1aa;
+        --dim: #71717a;
+        --faint: #52525b;
+        --hairline: #1c1c1f;
+        --hairline-strong: #2e2e33;
+        --sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
+        --mono: ui-monospace, "DM Mono", SFMono-Regular, Menlo, monospace;
+      }
+
+      * { box-sizing: border-box; }
+
+      html, body {
+        margin: 0;
+        min-height: 100%;
+        background: var(--bg);
+        color: var(--fg);
+        font-family: var(--sans);
+        -webkit-font-smoothing: antialiased;
+        line-height: 1.6;
+      }
+
+      .wrap {
+        max-width: 720px;
+        margin: 0 auto;
+        padding: 48px 24px 72px;
+      }
+
+      header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        padding-bottom: 24px;
+        border-bottom: 1px solid var(--hairline);
+      }
+
+      .brand {
+        display: inline-flex;
+        align-items: center;
+        gap: 12px;
+        text-decoration: none;
+        color: var(--fg);
+      }
+
+      .siren-logo {
+        position: relative;
+        width: 32px;
+        height: 32px;
+        border-radius: 8px;
+        overflow: hidden;
+        background: #000000;
+        border: 1px solid var(--hairline);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+      }
+
+      .siren-logo-fill {
+        position: absolute;
+        inset: 6%;
+        border-radius: 6px;
+        background: #f4f4f5;
+      }
+
+      .siren-logo img {
+        position: relative;
+        z-index: 1;
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+        transform: scale(1.246);
+        filter: contrast(1.08);
+      }
+
+      .wordmark {
+        font-size: 13px;
+        font-weight: 800;
+        letter-spacing: 0.28em;
+        text-transform: uppercase;
+      }
+
+      .eyebrow {
+        font-family: var(--mono);
+        font-size: 10px;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: var(--dim);
+      }
+
+      .hero {
+        padding: 36px 0 28px;
+        border-bottom: 1px solid var(--hairline);
+      }
+
+      h1 {
+        margin: 10px 0 8px;
+        font-size: 28px;
+        font-weight: 600;
+        letter-spacing: -0.03em;
+        line-height: 1.15;
+      }
+
+      .meta {
+        font-family: var(--mono);
+        font-size: 10.5px;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: var(--faint);
+        margin: 0;
+      }
+
+      section {
+        padding: 26px 0;
+        border-bottom: 1px solid var(--hairline);
+      }
+
+      h2 {
+        margin: 0 0 10px;
+        font-size: 15px;
+        font-weight: 500;
+        letter-spacing: -0.015em;
+        color: var(--fg);
+      }
+
+      p, li {
+        font-size: 13.5px;
+        color: var(--muted);
+        margin: 0 0 10px;
+      }
+
+      p:last-child, ul:last-child { margin-bottom: 0; }
+
+      ul {
+        margin: 0;
+        padding-left: 18px;
+      }
+
+      li { margin-bottom: 6px; }
+
+      code {
+        font-family: var(--mono);
+        font-size: 12px;
+        color: var(--fg);
+        background: var(--surface);
+        border: 1px solid var(--hairline);
+        padding: 1px 5px;
+      }
+
+      a {
+        color: var(--fg);
+        text-decoration: none;
+        border-bottom: 1px solid var(--hairline-strong);
+      }
+
+      a:hover { border-bottom-color: var(--fg); }
+
+      .contact-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+        gap: 1px;
+        background: var(--hairline);
+        border: 1px solid var(--hairline);
+        margin-top: 12px;
+      }
+
+      .contact-cell {
+        background: var(--bg);
+        padding: 14px 16px;
+      }
+
+      .contact-cell .label {
+        font-family: var(--mono);
+        font-size: 9.5px;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        color: var(--faint);
+        margin-bottom: 4px;
+      }
+
+      .contact-cell .value {
+        font-size: 13px;
+        color: var(--fg);
+        word-break: break-word;
+      }
+
+      footer {
+        padding-top: 24px;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        font-family: var(--mono);
+        font-size: 10px;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+        color: var(--faint);
+      }
+
+      footer nav {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+      }
+
+      footer a {
+        color: var(--dim);
+        border-bottom: none;
+      }
+
+      footer a:hover { color: var(--fg); }
+    </style>
+  </head>
+  <body>
+    <main class="wrap">
+      <header>
+        <a class="brand" href="/">
+          <span class="siren-logo" aria-hidden="true">
+            <span class="siren-logo-fill"></span>
+            <img src="/logo.png" alt="Siren" width="32" height="32" />
+          </span>
+          <span class="wordmark">Siren</span>
+        </a>
+        <span class="eyebrow">01 · Legal</span>
+      </header>
+
+      <div class="hero">
+        <p class="eyebrow">Trust &amp; Data Hygiene</p>
+        <h1>Privacy Policy</h1>
+        <p class="meta">Last Updated: January 2, 2027</p>
+      </div>
+
+      <section>
+        <h2>1. Local-First by Default</h2>
+        <p>
+          Siren is designed as a local desktop utility for macOS and Windows. In <strong>Guest mode</strong>,
+          all data stays strictly on your computer inside your OS application data directory
+          (<code>profiles.json</code>), including:
+        </p>
+        <ul>
+          <li>Custom 8-band EQ presets and active profile selections</li>
+          <li>Device metadata, colorway preference (<code>0x010B</code>), and gesture backups</li>
+          <li>Local <code>last_seen</code> connection breadcrumbs (timestamps, transport, RFCOMM channel)</li>
+          <li>Optional, opt-in coordinate breadcrumbs (disabled by default via <code>locationOptIn</code>)</li>
+          <li>Hard-capped local usage stats (up to 7 days of sessions and 48 battery samples)</li>
+        </ul>
+        <p>
+          Siren contains <strong>zero ads</strong>, <strong>zero third-party analytics SDKs</strong>,
+          and <strong>zero background telemetry tracking</strong>.
+        </p>
+      </section>
+
+      <section>
+        <h2>2. Optional Cloud Sync (Firebase Auth &amp; Cloud Firestore)</h2>
+        <p>
+          Signing in is completely optional. If you choose to sign in with Email/Password or Google,
+          Siren authenticates via <strong>Firebase Authentication</strong> using the desktop OAuth
+          bridge at <code>siren-audio-hub.web.app/auth/desktop</code> and returns to your app via
+          <code>siren://auth/callback</code> (or a one-shot local <code>127.0.0.1</code> loopback port).
+        </p>
+        <p>
+          When cloud sync is enabled, Siren stores and syncs <strong>only your custom EQ presets</strong>
+          under owner-only Cloud Firestore security rules at <code>users/{uid}/eq_presets/{presetId}</code>.
+          No other account can read or write your presets. Device breadcrumbs, opt-in GPS coordinates,
+          and usage statistics are <strong>never</strong> uploaded to Firestore.
+        </p>
+      </section>
+
+      <section>
+        <h2>3. Hardware &amp; Bluetooth Access</h2>
+        <p>
+          Bluetooth Classic RFCOMM communication (<code>OPOv1</code> for realme Buds T310 and
+          Soundcore vendor RFCOMM) as well as CoreAudio (macOS) and Windows Audio
+          (<code>IAudioEndpointVolume</code>) access run strictly on-device. These permissions are
+          used exclusively to read live battery/link status, adjust ANC/EQ controls, synchronize
+          system output volume, and play Find My Device locator tones when you request them.
+        </p>
+      </section>
+
+      <section>
+        <h2>4. Data Deletion &amp; Control</h2>
+        <ul>
+          <li><strong>Local data:</strong> Delete <code>profiles.json</code> from your OS app data directory (e.g. <code>~/Library/Application Support/com.siren.desktop/</code> on macOS) or toggle off breadcrumbs in <code>07 / Settings</code>.</li>
+          <li><strong>Synced cloud presets:</strong> Delete presets inside <code>04 / Presets</code> (propagates via <code>deletedAt</code> tombstone) or disable <code>Auto-Sync</code> / sign out in <code>07 / Settings</code>.</li>
+          <li><strong>Account removal:</strong> Open an issue or contact the developer below to request deletion of your Firebase Auth account and Firestore preset documents.</li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>5. Contact</h2>
+        <div class="contact-grid">
+          <div class="contact-cell">
+            <div class="label">Developer</div>
+            <div class="value">Shubham Upadhyay</div>
+          </div>
+          <div class="contact-cell">
+            <div class="label">Portfolio</div>
+            <div class="value"><a href="https://shubham-upadhyay.vercel.app/" target="_blank" rel="noopener noreferrer">shubham-upadhyay.vercel.app</a></div>
+          </div>
+          <div class="contact-cell">
+            <div class="label">LinkedIn</div>
+            <div class="value"><a href="https://www.linkedin.com/in/upadhyay-shubham/" target="_blank" rel="noopener noreferrer">linkedin.com/in/upadhyay-shubham</a></div>
+          </div>
+          <div class="contact-cell">
+            <div class="label">Repository &amp; Issues</div>
+            <div class="value"><a href="https://github.com/Shubham126710/Siren" target="_blank" rel="noopener noreferrer">github.com/Shubham126710/Siren</a></div>
+          </div>
+        </div>
+      </section>
+
+      <footer>
+        <span>siren-audio-hub.web.app</span>
+        <nav aria-label="Footer navigation">
+          <a href="/privacy">Privacy</a>
+          <span>·</span>
+          <a href="/terms">Terms</a>
+          <span>·</span>
+          <a href="https://github.com/Shubham126710/Siren" target="_blank" rel="noopener noreferrer">GitHub</a>
+        </nav>
+      </footer>
+    </main>
+  </body>
+</html>

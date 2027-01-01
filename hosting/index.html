@@ -12,14 +12,26 @@
         color: #f4f4f5;
         font-family: -apple-system, BlinkMacSystemFont, "Inter", sans-serif;
         display: flex;
+        flex-direction: column;
         align-items: center;
         justify-content: center;
+        gap: 20px;
       }
-      a { color: #f4f4f5; text-decoration: none; border: 1px solid #27272a; padding: 8px 14px; font-family: ui-monospace, monospace; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; }
-      a:hover { border-color: #f4f4f5; }
+      a.cta { color: #f4f4f5; text-decoration: none; border: 1px solid #27272a; padding: 8px 14px; font-family: ui-monospace, monospace; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; }
+      a.cta:hover { border-color: #f4f4f5; }
+      footer { display: inline-flex; align-items: center; gap: 10px; font-family: ui-monospace, monospace; font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; color: #52525b; }
+      footer a { color: #71717a; text-decoration: none; }
+      footer a:hover { color: #f4f4f5; }
     </style>
   </head>
   <body>
-    <a href="/auth/desktop">Open Desktop Auth Bridge</a>
+    <a class="cta" href="/auth/desktop">Open Desktop Auth Bridge</a>
+    <footer>
+      <a href="/privacy">Privacy</a>
+      <span>·</span>
+      <a href="/terms">Terms</a>
+      <span>·</span>
+      <a href="https://github.com/Shubham126710/Siren" target="_blank" rel="noopener noreferrer">GitHub</a>
+    </footer>
   </body>
 </html>
