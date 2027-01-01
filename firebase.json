@@ -7,6 +7,7 @@
         "supportEmail": "shubham360upadhyay@gmail.com",
         "authorizedRedirectUris": [
           "https://siren-audio-hub.firebaseapp.com/__/auth/handler",
+          "https://siren-audio-hub.web.app/__/auth/handler",
           "http://localhost:1420"
         ]
       }
