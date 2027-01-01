@@ -8,6 +8,7 @@ import { Keycap, MacActionButton } from "../components/MacActionButton";
 import { ParticleAgent } from "../components/ParticleAgent";
 import { SirenLogo } from "../components/SirenLogo";
 import { useApp } from "../context/AppContext";
+import { useAuth } from "../context/AuthContext";
 import {
   COVER_SECTIONS,
   getCoverSectionById,
@@ -43,6 +44,7 @@ export function CoverPage() {
     pressedKey,
     flashKey,
   } = useApp();
+  const { enterGuestMode } = useAuth();
 
   const activeCaps = getDeviceCapabilities(
     device?.model ?? (selectedDeviceId === "realme-t310" ? "T310" : undefined),
@@ -532,7 +534,10 @@ export function CoverPage() {
             <MacActionButton
               label="Explore as Guest"
               className="h-9 px-4"
-              onClick={continueAsGuest}
+              onClick={() => {
+                enterGuestMode();
+                continueAsGuest();
+              }}
             />
           </div>
         </div>

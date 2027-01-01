@@ -12,6 +12,7 @@
     "core:window:allow-set-size",
     "core:window:allow-center",
     "opener:default",
+    "deep-link:default",
     "tauri-macos-haptics:default"
   ]
 }

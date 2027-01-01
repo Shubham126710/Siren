@@ -444,12 +444,23 @@ pub fn run() {
 
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_macos_haptics::init())
         .manage(app_state)
         .manage(soundcore_state)
         .setup(move |app| {
             let menu = build_siren_menu(app.handle())?;
             app.set_menu(menu)?;
+
+            // Register custom `siren://` URL scheme for OAuth PKCE callbacks on Windows/Linux.
+            // macOS handles scheme association via Info.plist / app bundle metadata.
+            #[cfg(any(windows, target_os = "linux"))]
+            {
+                use tauri_plugin_deep_link::DeepLinkExt;
+                if let Err(err) = app.deep_link().register_all() {
+                    eprintln!("[siren-deep-link] failed to register schemes: {err}");
+                }
+            }
 
             // Lightweight 15s background emitter for live OS battery / connection
             // transitions and opt-in `SIREN_BT_TRACE=1` passive RX frames.

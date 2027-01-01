@@ -6,5 +6,16 @@
   <string>Siren uses Bluetooth Classic RFCOMM to read battery telemetry and control ANC and EQ settings on your paired Soundcore headphones.</string>
   <key>NSBluetoothPeripheralUsageDescription</key>
   <string>Siren uses Bluetooth to communicate with paired Soundcore headphones.</string>
+  <key>CFBundleURLTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleURLName</key>
+      <string>com.siren.desktop.auth</string>
+      <key>CFBundleURLSchemes</key>
+      <array>
+        <string>siren</string>
+      </array>
+    </dict>
+  </array>
 </dict>
 </plist>

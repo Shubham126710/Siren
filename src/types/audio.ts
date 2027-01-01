@@ -51,7 +51,7 @@ export interface EqPreset {
 export interface AuthSession {
   email: string;
   name: string;
-  provider: "email" | "apple" | "google" | "guest";
+  provider: "email" | "google" | "guest";
   signedInAt: string;
 }
 

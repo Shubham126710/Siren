@@ -15,6 +15,7 @@ src-tauri/gen/
 
 # Environment variables
 .env*
+!.env.example
 
 # OS & logs
 .DS_Store

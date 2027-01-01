@@ -1,10 +1,16 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
 import { AnimatePresence, motion, MotionConfig } from "motion/react";
 import { CommandPalette } from "./components/CommandPalette";
 import { ShortcutsModal } from "./components/ShortcutsModal";
 import { AppProvider, useApp } from "./context/AppContext";
+import {
+  AuthProvider,
+  getAuthDisplayName,
+  getAuthProviderLabel,
+  useAuth,
+} from "./context/AuthContext";
 import {
   canControlAnc,
   getDeviceCapabilities,
@@ -53,9 +59,33 @@ function AppShell() {
     activeModal,
     setActiveModal,
     replayOnboarding,
+    signIn,
     quitSiren,
     flashKey,
   } = useApp();
+
+  const { user, isAuthenticated } = useAuth();
+  const lastSyncedUserIdRef = useRef<string | null>(null);
+
+  // Sync Supabase sessions (including `siren://auth/callback` Google OAuth PKCE returns)
+  // straight into AppContext and enter onboarding/hub automatically.
+  useEffect(() => {
+    if (!isAuthenticated || !user) {
+      lastSyncedUserIdRef.current = null;
+      return;
+    }
+    if (lastSyncedUserIdRef.current === user.id) return;
+    lastSyncedUserIdRef.current = user.id;
+
+    if (route === "auth" || route === "cover") {
+      signIn({
+        email: user.email ?? "",
+        name: getAuthDisplayName(user, false),
+        provider: getAuthProviderLabel(user, false),
+        signedInAt: new Date().toISOString(),
+      });
+    }
+  }, [isAuthenticated, route, signIn, user]);
 
   // Global delegated tactile feedback across every button, tab, switch, and select.
   // Fires synchronously inside pointerdown so macOS Taptic Engine (Now) and Web Audio
@@ -370,9 +400,11 @@ function AppShell() {
 export default function App() {
   return (
     <MotionConfig reducedMotion="user">
-      <AppProvider>
-        <AppShell />
-      </AppProvider>
+      <AuthProvider>
+        <AppProvider>
+          <AppShell />
+        </AppProvider>
+      </AuthProvider>
     </MotionConfig>
   );
 }

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { Keycap } from "./MacActionButton";
 import { useApp } from "../context/AppContext";
+import { useAuth } from "../context/AuthContext";
 import { getDeviceCapabilities, supportsMutatingControls } from "../lib/deviceCapabilities";
 import { MODAL_SPRING } from "../lib/motion";
 import { DEFAULT_EQ } from "../types/audio";
@@ -35,6 +36,7 @@ export function CommandPalette() {
     signOut,
     quitSiren,
   } = useApp();
+  const { signOut: authSignOut } = useAuth();
 
   const [query, setQuery] = useState("");
   const [cursor, setCursor] = useState(0);
@@ -73,10 +75,11 @@ export function CommandPalette() {
       { id: "docs-diag", group: "Docs", label: "Adapter Diagnostics", action: () => setActiveModal("diagnostics") },
       { id: "docs-codec", group: "Docs", label: "Sample Rate & Codec Info", action: () => setActiveModal("codec") },
       { id: "sys-onboarding", group: "Session", label: "Replay Onboarding", action: () => replayOnboarding() },
-      { id: "sys-signout", group: "Session", label: "Sign Out / Log Off", action: () => signOut() },
+      { id: "sys-signout", group: "Session", label: "Sign Out / Log Off", action: () => { void authSignOut().finally(() => signOut()); } },
       { id: "sys-quit", group: "App", label: "Quit Siren", hint: "⌘Q", action: () => void quitSiren() },
     ],
     [
+      authSignOut,
       canMutate,
       commitEq,
       cycleAncMode,

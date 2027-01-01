@@ -2,6 +2,11 @@ import { useEffect, useState } from "react";
 import { HardwareRender } from "../HardwareRender";
 import { SirenLogo } from "../SirenLogo";
 import { useApp } from "../../context/AppContext";
+import {
+  getAuthDisplayName,
+  getAuthProviderLabel,
+  useAuth,
+} from "../../context/AuthContext";
 import { isTauriRuntime } from "../../lib/audioBridge";
 import {
   HapticPattern,
@@ -9,6 +14,7 @@ import {
   isSupported as isHapticsSupported,
   performNow,
 } from "../../lib/haptics";
+import { syncPresetsToCloud } from "../../lib/supabase";
 import { uiAudio } from "../../lib/uiAudio";
 import {
   formatSupportBadge,
@@ -22,6 +28,7 @@ export function SettingsTab() {
   const {
     device,
     authSession,
+    customPresets,
     selectedDeviceId,
     isConnUpdating,
     isSwitchingDevice,
@@ -42,6 +49,58 @@ export function SettingsTab() {
     signOut,
     quitSiren,
   } = useApp();
+
+  const { user, isAuthenticated, isGuest, signOut: authSignOut } = useAuth();
+  const [cloudSyncStatus, setCloudSyncStatus] = useState<string | null>(null);
+  const [isCloudSyncing, setIsCloudSyncing] = useState(false);
+
+  const accountName = isAuthenticated
+    ? getAuthDisplayName(user, false)
+    : authSession?.name ?? (isGuest ? "Guest" : "Offline Guest");
+  const accountEmail = isAuthenticated
+    ? user?.email ?? ""
+    : authSession?.email ?? "guest@local.siren";
+  const accountProvider = isAuthenticated
+    ? getAuthProviderLabel(user, false)
+    : authSession?.provider ?? "guest";
+  const accountInitial = (accountName || accountEmail || "G").trim().charAt(0).toUpperCase();
+
+  const handleCloudSync = async () => {
+    if (!user || isCloudSyncing) return;
+    setIsCloudSyncing(true);
+    setCloudSyncStatus(null);
+    const res = await syncPresetsToCloud(
+      user.id,
+      device?.model ?? "A3004",
+      customPresets.map((p) => ({
+        id: p.id,
+        label: p.label,
+        description: p.description,
+        bands: [
+          Math.round(p.bands[0] ?? 0),
+          Math.round(p.bands[1] ?? 0),
+          Math.round(p.bands[2] ?? 0),
+          Math.round(p.bands[3] ?? 0),
+          Math.round(p.bands[4] ?? 0),
+          Math.round(p.bands[5] ?? 0),
+          Math.round(p.bands[6] ?? 0),
+          Math.round(p.bands[7] ?? 0),
+        ],
+        isCustom: true,
+      })),
+    );
+    setIsCloudSyncing(false);
+    setCloudSyncStatus(
+      res.error
+        ? `Sync error: ${res.error}`
+        : `Synced ${res.synced} custom preset${res.synced === 1 ? "" : "s"}`,
+    );
+  };
+
+  const handleSignOut = async () => {
+    await authSignOut();
+    signOut();
+  };
 
   const isConnected = device?.isConnected ?? false;
   const isTauri = isTauriRuntime();
@@ -314,18 +373,37 @@ export function SettingsTab() {
 
       {/* Session & Testing */}
       <section className="px-6 py-5 flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h3 className="text-[13px] font-medium text-[#f4f4f5]">
-            Session & Flow Controls
-          </h3>
-          <p className="font-mono text-[10.5px] text-[#52525b] mt-0.5">
-            {authSession
-              ? `${authSession.name} (${authSession.provider})`
-              : "Guest session"}
-          </p>
+        <div className="flex items-center gap-3 min-w-0">
+          <span
+            aria-hidden="true"
+            className="w-9 h-9 shrink-0 border border-[#27272a] bg-[#0a0a0c] font-mono text-[13px] font-medium text-[#f4f4f5] inline-flex items-center justify-center"
+          >
+            {accountInitial}
+          </span>
+          <div className="min-w-0">
+            <h3 className="text-[13px] font-medium text-[#f4f4f5] flex items-center gap-2 flex-wrap">
+              <span className="truncate">{accountName}</span>
+              <span className="px-1.5 py-0.5 border border-[#27272a] bg-[#070708] font-mono text-[8.5px] uppercase tracking-[0.08em] text-[#a1a1aa]">
+                {accountProvider}
+              </span>
+            </h3>
+            <p className="font-mono text-[10.5px] text-[#52525b] mt-0.5 truncate">
+              {cloudSyncStatus ?? accountEmail}
+            </p>
+          </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
+          {isAuthenticated && (
+            <button
+              type="button"
+              disabled={isCloudSyncing}
+              onClick={() => void handleCloudSync()}
+              className="h-8 px-3 border border-[#1c1c1f] hover:border-[#f4f4f5] font-mono text-[10.5px] uppercase tracking-[0.06em] text-[#d4d4d8] hover:text-[#f4f4f5] cursor-pointer disabled:opacity-45"
+            >
+              {isCloudSyncing ? "Syncing…" : "Sync Presets"}
+            </button>
+          )}
           <button
             type="button"
             onClick={() => void syncAll()}
@@ -342,7 +420,7 @@ export function SettingsTab() {
           </button>
           <button
             type="button"
-            onClick={signOut}
+            onClick={() => void handleSignOut()}
             className="h-8 px-3 border border-[#1c1c1f] hover:border-[#dc2626] font-mono text-[10.5px] uppercase tracking-[0.06em] text-[#a1a1aa] hover:text-[#dc2626] cursor-pointer"
           >
             Sign Out

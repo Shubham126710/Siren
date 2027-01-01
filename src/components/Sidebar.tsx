@@ -3,6 +3,7 @@ import {
   Bookmark,
   Headphones,
   LayoutDashboard,
+  LogOut,
   Power,
   RotateCcw,
   Settings,
@@ -11,6 +12,7 @@ import {
 } from "lucide-react";
 import { motion } from "motion/react";
 import { useApp } from "../context/AppContext";
+import { getAuthDisplayName, useAuth } from "../context/AuthContext";
 import { getDeviceCapabilities, isOpov1LiveCodec } from "../lib/deviceCapabilities";
 import { INDICATOR_SPRING } from "../lib/motion";
 import type { HubTab } from "../types/audio";
@@ -51,7 +53,18 @@ export function Sidebar() {
     isConnUpdating,
     toggleConnection,
     replayOnboarding,
+    signOut: appSignOut,
   } = useApp();
+
+  const { user, isAuthenticated, signOut: authSignOut } = useAuth();
+  const userName = isAuthenticated ? getAuthDisplayName(user, false) : null;
+  const userEmail = isAuthenticated ? user?.email ?? null : null;
+  const userInitial = (userName ?? userEmail ?? "S").trim().charAt(0).toUpperCase();
+
+  const handleSignOut = async () => {
+    await authSignOut();
+    appSignOut();
+  };
 
   const collapsed = preferences.sidebarCollapsed;
   const isConnected = device?.isConnected ?? false;
@@ -187,6 +200,38 @@ export function Sidebar() {
           );
         })}
       </nav>
+
+      {/* Signed-in account summary */}
+      {isAuthenticated && (
+        <div
+          className={`border-t border-[#1c1c1f] h-10 flex items-center shrink-0 ${
+            collapsed ? "justify-center px-0" : "px-3 gap-2"
+          }`}
+        >
+          <span
+            aria-hidden="true"
+            className="w-5 h-5 shrink-0 border border-[#27272a] bg-[#0a0a0c] font-mono text-[9.5px] font-medium text-[#f4f4f5] inline-flex items-center justify-center"
+          >
+            {userInitial}
+          </span>
+          {!collapsed && (
+            <>
+              <span className="min-w-0 flex-1 font-mono text-[10px] text-[#a1a1aa] truncate">
+                {userEmail ?? userName}
+              </span>
+              <button
+                type="button"
+                onClick={() => void handleSignOut()}
+                title="Sign Out"
+                aria-label="Sign Out"
+                className="w-6 h-6 shrink-0 flex items-center justify-center text-[#52525b] hover:text-[#dc2626] transition-colors cursor-pointer"
+              >
+                <LogOut className="w-3 h-3" strokeWidth={1.6} />
+              </button>
+            </>
+          )}
+        </div>
+      )}
 
       {/* Minimal Setup / Drop actions */}
       <div
