@@ -20,6 +20,8 @@ import {
   updateProfile,
   type User,
 } from "firebase/auth";
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { isTauriRuntime } from "../lib/audioBridge";
@@ -124,16 +126,27 @@ function extractOAuthCallback(rawUrl: string): {
   isAuthCallback: boolean;
   idToken: string | null;
   accessToken: string | null;
+  state: string | null;
   error: string | null;
 } {
   try {
     const parsed = new URL(rawUrl);
-    const isAuthCallback =
-      (parsed.protocol === "siren:" &&
-        (parsed.hostname === "auth" || parsed.pathname.includes("auth/callback"))) ||
-      parsed.pathname === "/auth/callback";
-    if (!isAuthCallback) {
-      return { isAuthCallback: false, idToken: null, accessToken: null, error: null };
+    const isDeepLink =
+      parsed.protocol === "siren:" &&
+      (parsed.hostname === "auth" || parsed.pathname.includes("auth/callback"));
+    const isLoopback =
+      parsed.protocol === "http:" &&
+      parsed.hostname === "127.0.0.1" &&
+      parsed.pathname === "/callback";
+    const isWebCallback = parsed.pathname === "/auth/callback";
+    if (!isDeepLink && !isLoopback && !isWebCallback) {
+      return {
+        isAuthCallback: false,
+        idToken: null,
+        accessToken: null,
+        state: null,
+        error: null,
+      };
     }
 
     const hashParams = new URLSearchParams(
@@ -142,15 +155,22 @@ function extractOAuthCallback(rawUrl: string): {
     const idToken = parsed.searchParams.get("id_token") ?? hashParams.get("id_token");
     const accessToken =
       parsed.searchParams.get("access_token") ?? hashParams.get("access_token");
+    const state = parsed.searchParams.get("state") ?? hashParams.get("state");
     const error =
       parsed.searchParams.get("error_description") ??
       parsed.searchParams.get("error") ??
       hashParams.get("error_description") ??
       hashParams.get("error");
 
-    return { isAuthCallback: true, idToken, accessToken, error };
+    return { isAuthCallback: true, idToken, accessToken, state, error };
   } catch {
-    return { isAuthCallback: false, idToken: null, accessToken: null, error: null };
+    return {
+      isAuthCallback: false,
+      idToken: null,
+      accessToken: null,
+      state: null,
+      error: null,
+    };
   }
 }
 
@@ -183,6 +203,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [authError, setAuthError] = useState<string | null>(null);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
   const handledUrlsRef = useRef<Set<string>>(new Set());
+  const expectedOAuthStateRef = useRef<string | null>(null);
 
   const bringWindowToFront = useCallback(async () => {
     if (!isTauriRuntime()) return;
@@ -198,9 +219,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const handleOAuthCallbackUrl = useCallback(
     async (rawUrl: string) => {
       if (!auth || handledUrlsRef.current.has(rawUrl)) return;
-      const { isAuthCallback, idToken, accessToken, error } =
+      const { isAuthCallback, idToken, accessToken, state, error } =
         extractOAuthCallback(rawUrl);
       if (!isAuthCallback) return;
+
+      // Reject mismatched CSRF state when returned via local loopback listener.
+      if (
+        expectedOAuthStateRef.current &&
+        rawUrl.startsWith("http://127.0.0.1:") &&
+        state !== expectedOAuthStateRef.current
+      ) {
+        setAuthError("OAuth state verification failed. Please try signing in again.");
+        return;
+      }
+      expectedOAuthStateRef.current = null;
 
       handledUrlsRef.current.add(rawUrl);
       await bringWindowToFront();
@@ -260,12 +292,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  // Register Tauri v2 deep-link listener for `siren://auth/callback`.
+  // Register Tauri v2 listeners for BOTH local loopback callbacks (`tauri dev` + packaged)
+  // and `siren://auth/callback` deep links.
   useEffect(() => {
     if (!isTauriRuntime() || !auth) return;
 
-    let unlisten: (() => void) | undefined;
+    let unlistenDeepLink: (() => void) | undefined;
+    let unlistenLoopback: (() => void) | undefined;
     let active = true;
+
+    void listen<string>("siren:oauth-callback", ({ payload }) => {
+      if (active) void handleOAuthCallbackUrl(payload);
+    }).then((stop) => {
+      if (!active) stop();
+      else unlistenLoopback = stop;
+    });
 
     void import("@tauri-apps/plugin-deep-link")
       .then(async ({ getCurrent, onOpenUrl }) => {
@@ -284,7 +325,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (!active) {
           stop();
         } else {
-          unlisten = stop;
+          unlistenDeepLink = stop;
         }
       })
       .catch(() => {
@@ -293,7 +334,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     return () => {
       active = false;
-      unlisten?.();
+      unlistenLoopback?.();
+      unlistenDeepLink?.();
     };
   }, [handleOAuthCallbackUrl]);
 
@@ -391,7 +433,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         )?.trim();
 
         if (bridgeUrl) {
-          const target = `${bridgeUrl}${bridgeUrl.includes("?") ? "&" : "?"}redirect=${encodeURIComponent(FIREBASE_TAURI_REDIRECT)}`;
+          // Prefer a one-shot 127.0.0.1 loopback callback so OAuth works reliably in
+          // `tauri dev` (unregistered scheme) AND packaged desktop builds.
+          let redirectTarget = FIREBASE_TAURI_REDIRECT;
+          let stateParam = "";
+          try {
+            const loopback = await invoke<{ callbackUrl: string; state: string }>(
+              "start_oauth_loopback",
+            );
+            redirectTarget = loopback.callbackUrl;
+            stateParam = loopback.state;
+            expectedOAuthStateRef.current = loopback.state;
+          } catch {
+            expectedOAuthStateRef.current = null;
+          }
+          const qs = new URLSearchParams({ redirect: redirectTarget });
+          if (stateParam) qs.set("state", stateParam);
+          const target = `${bridgeUrl}${bridgeUrl.includes("?") ? "&" : "?"}${qs.toString()}`;
           await openUrl(target);
           const notice =
             "Complete Google sign-in in your browser — Siren will resume automatically.";

@@ -1,4 +1,7 @@
+use std::io::{Read, Write};
+use std::net::TcpListener;
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::{async_runtime, AppHandle, Emitter, State};
@@ -304,6 +307,86 @@ fn trigger_haptic_now(pattern: u64) {
     }
 }
 
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct OAuthLoopbackInfo {
+    callback_url: String,
+    state: String,
+}
+
+/// Starts a short-lived, one-shot `127.0.0.1:0` HTTP callback server so desktop
+/// Google Sign-In works seamlessly in BOTH `tauri dev` and packaged `.app`/`.exe`
+/// builds without relying on OS URL-scheme registration.
+#[tauri::command]
+fn start_oauth_loopback(app: AppHandle) -> Result<OAuthLoopbackInfo, String> {
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .map_err(|err| format!("Failed to start local OAuth callback server: {err}"))?;
+    let port = listener
+        .local_addr()
+        .map_err(|err| format!("Failed to read local OAuth port: {err}"))?
+        .port();
+    listener
+        .set_nonblocking(true)
+        .map_err(|err| format!("Failed to configure OAuth socket: {err}"))?;
+
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let state = format!("{:x}{:x}", nonce, port);
+    let callback_url = format!("http://127.0.0.1:{port}/callback");
+    let full_prefix = format!("http://127.0.0.1:{port}");
+
+    std::thread::spawn(move || {
+        let deadline = Instant::now() + Duration::from_secs(180);
+        while Instant::now() < deadline {
+            match listener.accept() {
+                Ok((mut stream, _)) => {
+                    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+                    let mut buf = [0u8; 8192];
+                    let n = match stream.read(&mut buf) {
+                        Ok(n) if n > 0 => n,
+                        _ => continue,
+                    };
+                    let req = String::from_utf8_lossy(&buf[..n]);
+                    let first_line = req.lines().next().unwrap_or("");
+                    let path = first_line.split_whitespace().nth(1).unwrap_or("/");
+
+                    // Ignore favicon / preflight requests and keep listening.
+                    if !path.starts_with("/callback") {
+                        let resp = "HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n";
+                        let _ = stream.write_all(resp.as_bytes());
+                        let _ = stream.flush();
+                        continue;
+                    }
+
+                    let html = "<!doctype html><html lang='en'><head><meta charset='utf-8'/><title>Siren — Signed In</title><style>html,body{margin:0;height:100%;background:#000;color:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,Inter,sans-serif;display:flex;align-items:center;justify-content:center}.box{border:1px solid #1c1c1f;padding:28px 32px;max-width:360px;text-align:center}.k{font-family:ui-monospace,monospace;font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:#71717a;margin-bottom:10px}h1{font-size:18px;font-weight:500;margin:0 0 8px}p{font-size:12.5px;color:#a1a1aa;margin:0;line-height:1.5}</style></head><body><div class='box'><div class='k'>Siren · Auth Complete</div><h1>Signed in</h1><p>Returning to Siren now — you can close this browser tab.</p></div><script>setTimeout(()=>window.close(),1200)</script></body></html>";
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{}",
+                        html.len(),
+                        html
+                    );
+                    let _ = stream.write_all(resp.as_bytes());
+                    let _ = stream.flush();
+
+                    let received_url = format!("{full_prefix}{path}");
+                    let _ = app.emit("siren:oauth-callback", received_url);
+                    break;
+                }
+                Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    std::thread::sleep(Duration::from_millis(80));
+                }
+                Err(_) => break,
+            }
+        }
+    });
+
+    Ok(OAuthLoopbackInfo {
+        callback_url,
+        state,
+    })
+}
+
 #[tauri::command]
 fn quit_app(app: tauri::AppHandle) {
     app.exit(0);
@@ -535,6 +618,7 @@ pub fn run() {
             load_offline_profiles,
             save_offline_profiles,
             trigger_haptic_now,
+            start_oauth_loopback,
             quit_app,
         ])
         .build(tauri::generate_context!())

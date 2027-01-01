@@ -79,17 +79,6 @@
         opacity: 0.45;
         cursor: not-allowed;
       }
-      .btn-secondary {
-        margin-top: 10px;
-        background: #000000;
-        border-color: #27272a;
-        color: #d4d4d8;
-      }
-      .btn-secondary:hover {
-        border-color: #f4f4f5;
-        color: #f4f4f5;
-        opacity: 1;
-      }
       .status {
         margin-top: 18px;
         padding: 10px 12px;
@@ -142,8 +131,11 @@
         signOut,
       } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js";
 
-      const ALLOWED_REDIRECT = "siren://auth/callback";
+      const ALLOWED_DEEP_LINK = "siren://auth/callback";
+      const LOOPBACK_RE = /^http:\/\/127\.0\.0\.1:\d{2,5}\/callback$/;
       const REDIRECT_FLAG = "siren_oauth_redirect_started";
+      const TARGET_KEY = "siren_oauth_target";
+      const STATE_KEY = "siren_oauth_state";
 
       // Use hosting domain as authDomain so redirect auth stays first-party across Safari/Chrome/Arc.
       const firebaseConfig = {
@@ -161,10 +153,26 @@
       const googleBtn = document.getElementById("google-btn");
       const returnLink = document.getElementById("return-link");
 
+      function isAllowedTarget(url) {
+        return url === ALLOWED_DEEP_LINK || LOOPBACK_RE.test(url);
+      }
+
+      // Persist redirect target & CSRF state across the accounts.google.com round-trip.
       const params = new URLSearchParams(window.location.search);
       const requestedRedirect = params.get("redirect");
-      const targetRedirect =
-        requestedRedirect === ALLOWED_REDIRECT ? requestedRedirect : ALLOWED_REDIRECT;
+      const requestedState = params.get("state");
+      if (requestedRedirect && isAllowedTarget(requestedRedirect)) {
+        sessionStorage.setItem(TARGET_KEY, requestedRedirect);
+      }
+      if (requestedState) {
+        sessionStorage.setItem(STATE_KEY, requestedState);
+      }
+
+      function getTargetRedirect() {
+        const stored = sessionStorage.getItem(TARGET_KEY);
+        if (stored && isAllowedTarget(stored)) return stored;
+        return ALLOWED_DEEP_LINK;
+      }
 
       function setStatus(message, isError = false) {
         statusEl.textContent = message;
@@ -188,12 +196,24 @@
           throw new Error("Google did not return an OAuth token. Please try again.");
         }
 
-        const hash = new URLSearchParams();
-        if (idToken) hash.set("id_token", idToken);
-        if (accessToken) hash.set("access_token", accessToken);
-        const callbackUrl = `${targetRedirect}#${hash.toString()}`;
+        const targetRedirect = getTargetRedirect();
+        const state = sessionStorage.getItem(STATE_KEY) || "";
+        const payload = new URLSearchParams();
+        if (idToken) payload.set("id_token", idToken);
+        if (accessToken) payload.set("access_token", accessToken);
+        if (state) payload.set("state", state);
+
+        // Localhost HTTP loopback callbacks receive query params (fragments aren't sent in HTTP).
+        // Custom scheme deep links keep tokens in the URL hash fragment.
+        const isLoopback = LOOPBACK_RE.test(targetRedirect);
+        const callbackUrl = isLoopback
+          ? `${targetRedirect}?${payload.toString()}`
+          : `${targetRedirect}#${payload.toString()}`;
 
         sessionStorage.removeItem(REDIRECT_FLAG);
+        sessionStorage.removeItem(TARGET_KEY);
+        sessionStorage.removeItem(STATE_KEY);
+
         googleBtn.classList.add("hidden");
         returnLink.href = callbackUrl;
         returnLink.classList.remove("hidden");
@@ -202,7 +222,7 @@
         subtitleEl.textContent = result.user?.email
           ? `Signed in as ${result.user.email}. Returning to Siren — you can close this tab.`
           : "Authentication complete. Returning to Siren — you can close this tab.";
-        setStatus("Launching siren://auth/callback…");
+        setStatus(isLoopback ? "Handing session to local Siren window…" : "Launching siren://auth/callback…");
 
         // Clear browser-side bridge session after handing the credential to the desktop app.
         void signOut(auth).catch(() => {});
