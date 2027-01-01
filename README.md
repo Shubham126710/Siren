@@ -13,7 +13,7 @@
     <img src="https://img.shields.io/badge/TypeScript-000000?style=flat-square&color=000000&labelColor=161618" alt="TypeScript" />&nbsp;
     <img src="https://img.shields.io/badge/Tailwind-000000?style=flat-square&color=000000&labelColor=161618" alt="Tailwind CSS" />&nbsp;
     <img src="https://img.shields.io/badge/v0.3.2--alpha-000000?style=flat-square&color=000000&labelColor=161618" alt="v0.3.2-alpha" />&nbsp;
-    <img src="https://komarev.com/ghpvc/?username=Shubham126710&repo=Siren&label=VIEWS&color=000000&style=flat-square" alt="Views" />
+    <img src="https://visitor-badge.laobi.icu/badge?page_id=Shubham126710.Siren&left_text=VIEWS&left_color=%23161618&right_color=%23000000" alt="Views" />
   </p>
 
   <p align="center">
