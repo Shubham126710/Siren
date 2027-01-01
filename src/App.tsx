@@ -67,15 +67,15 @@ function AppShell() {
   const { user, isAuthenticated } = useAuth();
   const lastSyncedUserIdRef = useRef<string | null>(null);
 
-  // Sync Supabase sessions (including `siren://auth/callback` Google OAuth PKCE returns)
+  // Sync Firebase sessions (including `siren://auth/callback` Google OAuth returns)
   // straight into AppContext and enter onboarding/hub automatically.
   useEffect(() => {
     if (!isAuthenticated || !user) {
       lastSyncedUserIdRef.current = null;
       return;
     }
-    if (lastSyncedUserIdRef.current === user.id) return;
-    lastSyncedUserIdRef.current = user.id;
+    if (lastSyncedUserIdRef.current === user.uid) return;
+    lastSyncedUserIdRef.current = user.uid;
 
     if (route === "auth" || route === "cover") {
       signIn({

@@ -8,16 +8,27 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import type { Session, User } from "@supabase/supabase-js";
+import {
+  createUserWithEmailAndPassword,
+  GoogleAuthProvider,
+  onAuthStateChanged,
+  sendPasswordResetEmail,
+  signInWithCredential,
+  signInWithEmailAndPassword,
+  signInWithPopup,
+  signOut as firebaseSignOut,
+  updateProfile,
+  type User,
+} from "firebase/auth";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { isTauriRuntime } from "../lib/audioBridge";
 import {
-  isSupabaseConfigured,
-  SUPABASE_TAURI_REDIRECT,
-  supabase,
+  auth,
+  FIREBASE_TAURI_REDIRECT,
+  isFirebaseConfigured,
   upsertCloudProfile,
-} from "../lib/supabase";
+} from "../lib/firebase";
 
 const GUEST_STORAGE_KEY = "siren:guest-mode:v1";
 
@@ -30,7 +41,7 @@ export interface AuthResult {
 
 export interface AuthContextValue {
   user: User | null;
-  session: Session | null;
+  session: User | null;
   isLoading: boolean;
   isAuthenticated: boolean;
   isGuest: boolean;
@@ -54,37 +65,42 @@ export interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 function formatAuthError(err: unknown): string {
+  const code =
+    err && typeof err === "object" && "code" in err
+      ? String((err as { code: unknown }).code)
+      : "";
   const raw =
     typeof err === "string"
       ? err
       : err && typeof err === "object" && "message" in err
         ? String((err as { message: unknown }).message)
         : "Authentication failed. Please try again.";
-  const lower = raw.toLowerCase();
 
-  if (lower.includes("invalid login credentials")) {
-    return "Invalid email or password.";
+  switch (code) {
+    case "auth/invalid-credential":
+    case "auth/wrong-password":
+    case "auth/user-not-found":
+      return "Invalid email or password.";
+    case "auth/email-already-in-use":
+      return "An account with this email already exists. Try signing in instead.";
+    case "auth/weak-password":
+      return "Password is too weak. Use at least 6 characters.";
+    case "auth/invalid-email":
+      return "Enter a valid email address.";
+    case "auth/network-request-failed":
+      return "Network error — check your connection and try again.";
+    case "auth/too-many-requests":
+      return "Too many attempts. Wait a moment and try again.";
+    case "auth/popup-closed-by-user":
+    case "auth/cancelled-popup-request":
+      return "Google sign-in was cancelled.";
+    case "auth/unauthorized-domain":
+      return "This domain is not authorized in Firebase Auth → Settings → Authorized domains.";
+    case "auth/operation-not-allowed":
+      return "This sign-in provider is disabled in Firebase Console → Authentication → Sign-in method.";
+    default:
+      return raw.replace(/^Firebase:\s*/i, "");
   }
-  if (lower.includes("email not confirmed")) {
-    return "Please confirm your email address before signing in.";
-  }
-  if (lower.includes("password should be at least") || lower.includes("weak password")) {
-    return "Password is too weak. Use at least 6 characters.";
-  }
-  if (lower.includes("user already registered") || lower.includes("already exists")) {
-    return "An account with this email already exists. Try signing in instead.";
-  }
-  if (
-    lower.includes("failed to fetch") ||
-    lower.includes("networkerror") ||
-    lower.includes("load failed")
-  ) {
-    return "Network error — check your connection and Supabase URL.";
-  }
-  if (lower.includes("rate limit")) {
-    return "Too many attempts. Wait a moment and try again.";
-  }
-  return raw;
 }
 
 function readStoredGuest(): boolean {
@@ -104,10 +120,11 @@ function writeStoredGuest(guest: boolean) {
   }
 }
 
-function extractCallbackParams(rawUrl: string): {
-  code: string | null;
-  error: string | null;
+function extractOAuthCallback(rawUrl: string): {
   isAuthCallback: boolean;
+  idToken: string | null;
+  accessToken: string | null;
+  error: string | null;
 } {
   try {
     const parsed = new URL(rawUrl);
@@ -116,32 +133,42 @@ function extractCallbackParams(rawUrl: string): {
         (parsed.hostname === "auth" || parsed.pathname.includes("auth/callback"))) ||
       parsed.pathname === "/auth/callback";
     if (!isAuthCallback) {
-      return { code: null, error: null, isAuthCallback: false };
+      return { isAuthCallback: false, idToken: null, accessToken: null, error: null };
     }
-    const code = parsed.searchParams.get("code");
-    const errDesc =
-      parsed.searchParams.get("error_description") ?? parsed.searchParams.get("error");
-    return { code, error: errDesc, isAuthCallback: true };
+
+    const hashParams = new URLSearchParams(
+      parsed.hash.startsWith("#") ? parsed.hash.slice(1) : parsed.hash,
+    );
+    const idToken = parsed.searchParams.get("id_token") ?? hashParams.get("id_token");
+    const accessToken =
+      parsed.searchParams.get("access_token") ?? hashParams.get("access_token");
+    const error =
+      parsed.searchParams.get("error_description") ??
+      parsed.searchParams.get("error") ??
+      hashParams.get("error_description") ??
+      hashParams.get("error");
+
+    return { isAuthCallback: true, idToken, accessToken, error };
   } catch {
-    return { code: null, error: null, isAuthCallback: false };
+    return { isAuthCallback: false, idToken: null, accessToken: null, error: null };
   }
 }
 
 function inferDisplayName(user: User | null): string {
   if (!user) return "Siren User";
-  const meta = user.user_metadata ?? {};
   const candidate =
-    (typeof meta.full_name === "string" && meta.full_name.trim()) ||
-    (typeof meta.name === "string" && meta.name.trim()) ||
+    (user.displayName && user.displayName.trim()) ||
     (user.email ? user.email.split("@")[0].replace(/[._-]+/g, " ") : "Siren User");
   return candidate.replace(/\b\w/g, (ch) => ch.toUpperCase());
 }
 
-export function getAuthProviderLabel(user: User | null, isGuest: boolean): "email" | "google" | "guest" {
+export function getAuthProviderLabel(
+  user: User | null,
+  isGuest: boolean,
+): "email" | "google" | "guest" {
   if (isGuest || !user) return "guest";
-  const provider = user.app_metadata?.provider;
-  if (provider === "google") return "google";
-  return "email";
+  const isGoogle = user.providerData.some((p) => p.providerId === "google.com");
+  return isGoogle ? "google" : "email";
 }
 
 export function getAuthDisplayName(user: User | null, isGuest: boolean): string {
@@ -150,9 +177,8 @@ export function getAuthDisplayName(user: User | null, isGuest: boolean): string 
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [session, setSession] = useState<Session | null>(null);
   const [user, setUser] = useState<User | null>(null);
-  const [isLoading, setIsLoading] = useState<boolean>(isSupabaseConfigured);
+  const [isLoading, setIsLoading] = useState<boolean>(isFirebaseConfigured);
   const [isGuest, setIsGuest] = useState<boolean>(() => readStoredGuest());
   const [authError, setAuthError] = useState<string | null>(null);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
@@ -171,8 +197,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const handleOAuthCallbackUrl = useCallback(
     async (rawUrl: string) => {
-      if (!supabase || handledUrlsRef.current.has(rawUrl)) return;
-      const { code, error, isAuthCallback } = extractCallbackParams(rawUrl);
+      if (!auth || handledUrlsRef.current.has(rawUrl)) return;
+      const { isAuthCallback, idToken, accessToken, error } =
+        extractOAuthCallback(rawUrl);
       if (!isAuthCallback) return;
 
       handledUrlsRef.current.add(rawUrl);
@@ -182,33 +209,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setAuthError(formatAuthError(error));
         return;
       }
-      if (!code) {
-        setAuthError("OAuth callback was missing an authorization code.");
+      if (!idToken && !accessToken) {
+        setAuthError("OAuth callback was missing a Google token.");
         return;
       }
 
       setIsLoading(true);
       setAuthError(null);
       try {
-        const { data, error: exchangeError } =
-          await supabase.auth.exchangeCodeForSession(code);
-        if (exchangeError) {
-          setAuthError(formatAuthError(exchangeError));
-          return;
-        }
-        if (data.session) {
-          setSession(data.session);
-          setUser(data.session.user);
-          setIsGuest(false);
-          writeStoredGuest(false);
-          setAuthNotice(null);
-          void upsertCloudProfile(
-            data.session.user.id,
-            inferDisplayName(data.session.user),
-          ).catch(() => {
-            // Non-blocking profile sync
-          });
-        }
+        const credential = GoogleAuthProvider.credential(
+          idToken ?? undefined,
+          accessToken ?? undefined,
+        );
+        const result = await signInWithCredential(auth, credential);
+        setUser(result.user);
+        setIsGuest(false);
+        writeStoredGuest(false);
+        setAuthNotice(null);
+        void upsertCloudProfile(result.user).catch(() => {
+          // Non-blocking profile sync
+        });
       } catch (err) {
         setAuthError(formatAuthError(err));
       } finally {
@@ -218,55 +238,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [bringWindowToFront],
   );
 
-  // Restore persisted Supabase session & listen for auth state transitions.
+  // Restore persisted Firebase Auth session & listen for auth state transitions.
   useEffect(() => {
-    if (!supabase) {
+    if (!auth) {
       setIsLoading(false);
       return;
     }
 
-    let active = true;
-
-    void supabase.auth
-      .getSession()
-      .then(({ data, error }) => {
-        if (!active) return;
-        if (error) {
-          setAuthError(formatAuthError(error));
-        } else if (data.session) {
-          setSession(data.session);
-          setUser(data.session.user);
-          setIsGuest(false);
-          writeStoredGuest(false);
-        }
-      })
-      .catch((err) => {
-        if (active) setAuthError(formatAuthError(err));
-      })
-      .finally(() => {
-        if (active) setIsLoading(false);
-      });
-
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
-      if (!active) return;
-      setSession(nextSession);
-      setUser(nextSession?.user ?? null);
-      if (nextSession) {
+    const unsubscribe = onAuthStateChanged(auth, (nextUser) => {
+      setUser(nextUser);
+      if (nextUser) {
         setIsGuest(false);
         writeStoredGuest(false);
         setAuthError(null);
       }
+      setIsLoading(false);
     });
 
     return () => {
-      active = false;
-      listener.subscription.unsubscribe();
+      unsubscribe();
     };
   }, []);
 
-  // Register Tauri v2 deep-link listener for `siren://auth/callback?code=...`.
+  // Register Tauri v2 deep-link listener for `siren://auth/callback`.
   useEffect(() => {
-    if (!isTauriRuntime() || !supabase) return;
+    if (!isTauriRuntime() || !auth) return;
 
     let unlisten: (() => void) | undefined;
     let active = true;
@@ -303,9 +299,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signInWithEmail = useCallback(
     async (email: string, password: string): Promise<AuthResult> => {
-      if (!supabase) {
+      if (!auth) {
         const msg =
-          "Auth not configured — add VITE_SUPABASE_URL & VITE_SUPABASE_ANON_KEY to .env.";
+          "Firebase not configured — add VITE_FIREBASE_* keys to .env.";
         setAuthError(msg);
         return { ok: false, error: msg };
       }
@@ -314,25 +310,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setAuthNotice(null);
 
       try {
-        const { data, error } = await supabase.auth.signInWithPassword({
-          email: email.trim(),
-          password,
-        });
-        if (error) {
-          const msg = formatAuthError(error);
-          setAuthError(msg);
-          return { ok: false, error: msg };
-        }
-        if (data.session) {
-          setSession(data.session);
-          setUser(data.session.user);
-          setIsGuest(false);
-          writeStoredGuest(false);
-          void upsertCloudProfile(
-            data.session.user.id,
-            inferDisplayName(data.session.user),
-          ).catch(() => {});
-        }
+        const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
+        setUser(cred.user);
+        setIsGuest(false);
+        writeStoredGuest(false);
+        void upsertCloudProfile(cred.user).catch(() => {});
         return { ok: true };
       } catch (err) {
         const msg = formatAuthError(err);
@@ -349,9 +331,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       password: string,
       displayName?: string,
     ): Promise<AuthResult> => {
-      if (!supabase) {
+      if (!auth) {
         const msg =
-          "Auth not configured — add VITE_SUPABASE_URL & VITE_SUPABASE_ANON_KEY to .env.";
+          "Firebase not configured — add VITE_FIREBASE_* keys to .env.";
         setAuthError(msg);
         return { ok: false, error: msg };
       }
@@ -368,35 +350,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           .replace(/\b\w/g, (ch) => ch.toUpperCase());
 
       try {
-        const { data, error } = await supabase.auth.signUp({
-          email: trimmedEmail,
-          password,
-          options: {
-            data: { full_name: trimmedName },
-            emailRedirectTo: isTauriRuntime()
-              ? SUPABASE_TAURI_REDIRECT
-              : `${window.location.origin}/auth/callback`,
-          },
-        });
-        if (error) {
-          const msg = formatAuthError(error);
-          setAuthError(msg);
-          return { ok: false, error: msg };
+        const cred = await createUserWithEmailAndPassword(auth, trimmedEmail, password);
+        if (trimmedName) {
+          await updateProfile(cred.user, { displayName: trimmedName }).catch(() => {});
         }
-
-        if (data.session) {
-          setSession(data.session);
-          setUser(data.session.user);
-          setIsGuest(false);
-          writeStoredGuest(false);
-          void upsertCloudProfile(data.session.user.id, trimmedName).catch(() => {});
-          return { ok: true };
-        }
-
-        const notice =
-          "Account created. Check your inbox to confirm your email before signing in.";
-        setAuthNotice(notice);
-        return { ok: true, requiresConfirmation: true, notice };
+        setUser(cred.user);
+        setIsGuest(false);
+        writeStoredGuest(false);
+        void upsertCloudProfile(cred.user).catch(() => {});
+        return { ok: true };
       } catch (err) {
         const msg = formatAuthError(err);
         setAuthError(msg);
@@ -407,9 +369,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const signInWithGoogle = useCallback(async (): Promise<AuthResult> => {
-    if (!supabase) {
+    if (!auth) {
       const msg =
-        "Auth not configured — add VITE_SUPABASE_URL & VITE_SUPABASE_ANON_KEY to .env.";
+        "Firebase not configured — add VITE_FIREBASE_* keys to .env.";
       setAuthError(msg);
       return { ok: false, error: msg };
     }
@@ -418,35 +380,54 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setAuthNotice(null);
 
     try {
-      const inTauri = isTauriRuntime();
-      const { data, error } = await supabase.auth.signInWithOAuth({
-        provider: "google",
-        options: {
-          redirectTo: inTauri
-            ? SUPABASE_TAURI_REDIRECT
-            : `${window.location.origin}/auth/callback`,
-          skipBrowserRedirect: inTauri,
-        },
-      });
-      if (error) {
-        const msg = formatAuthError(error);
+      if (isTauriRuntime()) {
+        // Google OAuth blocks embedded WKWebView/WebView2 (`disallowed_useragent`).
+        // Open the external OAuth bridge in the system browser and return via `siren://auth/callback`.
+        const bridgeUrl = (
+          import.meta.env.VITE_FIREBASE_OAUTH_BRIDGE_URL as string | undefined
+        )?.trim();
+        const clientId = (
+          import.meta.env.VITE_GOOGLE_OAUTH_CLIENT_ID as string | undefined
+        )?.trim();
+
+        if (bridgeUrl) {
+          const target = `${bridgeUrl}${bridgeUrl.includes("?") ? "&" : "?"}redirect=${encodeURIComponent(FIREBASE_TAURI_REDIRECT)}`;
+          await openUrl(target);
+          const notice =
+            "Complete Google sign-in in your browser — Siren will resume automatically.";
+          setAuthNotice(notice);
+          return { ok: true, notice };
+        }
+
+        if (clientId) {
+          const nonce = Math.random().toString(36).slice(2) + Date.now().toString(36);
+          const oauthUrl =
+            `https://accounts.google.com/o/oauth2/v2/auth` +
+            `?client_id=${encodeURIComponent(clientId)}` +
+            `&redirect_uri=${encodeURIComponent(FIREBASE_TAURI_REDIRECT)}` +
+            `&response_type=id_token%20token` +
+            `&scope=${encodeURIComponent("openid email profile")}` +
+            `&nonce=${encodeURIComponent(nonce)}`;
+          await openUrl(oauthUrl);
+          const notice =
+            "Complete Google sign-in in your browser — Siren will resume automatically.";
+          setAuthNotice(notice);
+          return { ok: true, notice };
+        }
+
+        const msg =
+          "Desktop Google Sign-In needs VITE_FIREBASE_OAUTH_BRIDGE_URL (or VITE_GOOGLE_OAUTH_CLIENT_ID) in .env. See docs/AUTH_SETUP.md.";
         setAuthError(msg);
         return { ok: false, error: msg };
       }
 
-      if (inTauri) {
-        if (!data.url) {
-          const msg = "Could not generate Google sign-in URL.";
-          setAuthError(msg);
-          return { ok: false, error: msg };
-        }
-        await openUrl(data.url);
-        const notice =
-          "Complete Google sign-in in your browser — Siren will resume automatically.";
-        setAuthNotice(notice);
-        return { ok: true, notice };
-      }
-
+      const provider = new GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: "select_account" });
+      const result = await signInWithPopup(auth, provider);
+      setUser(result.user);
+      setIsGuest(false);
+      writeStoredGuest(false);
+      void upsertCloudProfile(result.user).catch(() => {});
       return { ok: true };
     } catch (err) {
       const msg = formatAuthError(err);
@@ -456,9 +437,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const resetPassword = useCallback(async (email: string): Promise<AuthResult> => {
-    if (!supabase) {
+    if (!auth) {
       const msg =
-        "Auth not configured — add VITE_SUPABASE_URL & VITE_SUPABASE_ANON_KEY to .env.";
+        "Firebase not configured — add VITE_FIREBASE_* keys to .env.";
       setAuthError(msg);
       return { ok: false, error: msg };
     }
@@ -467,16 +448,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setAuthNotice(null);
 
     try {
-      const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
-        redirectTo: isTauriRuntime()
-          ? SUPABASE_TAURI_REDIRECT
-          : `${window.location.origin}/auth/callback`,
-      });
-      if (error) {
-        const msg = formatAuthError(error);
-        setAuthError(msg);
-        return { ok: false, error: msg };
-      }
+      await sendPasswordResetEmail(auth, email.trim());
       const notice =
         "Password reset link sent. Check your email inbox to choose a new password.";
       setAuthNotice(notice);
@@ -500,14 +472,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setAuthNotice(null);
     setIsGuest(false);
     writeStoredGuest(false);
-    if (supabase) {
+    if (auth) {
       try {
-        await supabase.auth.signOut();
+        await firebaseSignOut(auth);
       } catch {
         // Always clear local state even when offline
       }
     }
-    setSession(null);
     setUser(null);
   }, []);
 
@@ -517,11 +488,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const value = useMemo<AuthContextValue>(
     () => ({
       user,
-      session,
+      session: user,
       isLoading,
-      isAuthenticated: Boolean(session && user),
-      isGuest: isGuest && !session,
-      isConfigured: isSupabaseConfigured,
+      isAuthenticated: Boolean(user),
+      isGuest: isGuest && !user,
+      isConfigured: isFirebaseConfigured,
       authError,
       authNotice,
       signInWithEmail,
@@ -542,7 +513,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       isGuest,
       isLoading,
       resetPassword,
-      session,
       signInWithEmail,
       signInWithGoogle,
       signOut,

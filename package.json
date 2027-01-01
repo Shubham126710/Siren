@@ -10,10 +10,10 @@
     "tauri": "tauri"
   },
   "dependencies": {
-    "@supabase/supabase-js": "^2.121.0",
     "@tauri-apps/api": "^2.13.0",
     "@tauri-apps/plugin-deep-link": "^2.6.3",
     "@tauri-apps/plugin-opener": "^2.7.3",
+    "firebase": "^11.10.0",
     "framer-motion": "^15.0.4",
     "lucide-react": "^1.97.0",
     "motion": "^15.1.0",

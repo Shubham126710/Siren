@@ -23,7 +23,7 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 /**
  * Refined sharp 2-column hairline authentication frame on pure #000000.
  * Zero rounded corners, zero gradients, zero glow, zero drop shadows.
- * Powered by Supabase Auth (Email/Password + Google OAuth via system browser).
+ * Powered by Firebase Auth (Email/Password + Google OAuth via system browser).
  */
 export function AuthPage() {
   const {
@@ -319,9 +319,8 @@ export function AuthPage() {
                   role="status"
                   className="mb-4 px-3 py-2.5 border border-[#3f2a0f] bg-[#0a0702] font-mono text-[10px] leading-relaxed text-[#d4d4d8]"
                 >
-                  <span className="text-[#f59e0b]">Auth not configured</span> — add{" "}
-                  <code className="text-[#f4f4f5]">VITE_SUPABASE_URL</code> &amp;{" "}
-                  <code className="text-[#f4f4f5]">VITE_SUPABASE_ANON_KEY</code> to{" "}
+                  <span className="text-[#f59e0b]">Firebase not configured</span> — add{" "}
+                  <code className="text-[#f4f4f5]">VITE_FIREBASE_*</code> keys to{" "}
                   <code className="text-[#f4f4f5]">.env</code>. Guest mode works offline.
                 </div>
               )}
@@ -392,7 +391,7 @@ export function AuthPage() {
 
                   {mode === "forgot" && (
                     <p className="font-mono text-[10.5px] leading-relaxed text-[#71717a]">
-                      Enter your account email and we will send a Supabase password reset
+                      Enter your account email and we will send a Firebase password reset
                       link.
                     </p>
                   )}

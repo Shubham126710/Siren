@@ -1,59 +1,60 @@
-# Siren Authentication Setup (Supabase + Google OAuth)
+# Siren Authentication Setup (Firebase Auth + Cloud Firestore)
 
-Siren uses **Supabase Auth** with **PKCE** flow for Email/Password login and desktop-safe **Google OAuth** (system browser + `siren://auth/callback` deep link via Tauri v2). Guest mode remains available offline without any configuration.
+Siren uses **Firebase Auth** (Email/Password + Google OAuth) and **Cloud Firestore** for optional cloud profile & EQ preset sync. Local `profiles.json` remains the fast offline source of truth, and **Guest mode** stays 100% usable without configuring Firebase.
 
-## 1. Create a Supabase Project
+## 1. Authenticate Firebase CLI & Create/Select Project
 
-1. Sign in at [supabase.com](https://supabase.com) and create a new project.
-2. In **Project Settings → API**, copy:
-   - **Project URL** (`https://<ref>.supabase.co`)
-   - **anon / public key** (do **not** use the `service_role` key in client builds)
+This environment has no active Firebase CLI login (`FIREBASE_TOKEN`, `GOOGLE_APPLICATION_CREDENTIALS`, and local login cache are absent). Run once on your machine:
 
-## 2. Configure Local Environment Variables
+```bash
+npx -y firebase-tools@latest login
+npx -y firebase-tools@latest projects:create siren-audio-hub --display-name "Siren"
+npx -y firebase-tools@latest use siren-audio-hub
+```
 
-Copy `.env.example` to `.env` at the repository root and paste your keys:
+*(Or run `npx -y firebase-tools@latest use <YOUR_EXISTING_PROJECT_ID>` to reuse an existing project.)*
+
+## 2. Enable Auth Providers & Cloud Firestore
+
+In the **Firebase Console** (`https://console.firebase.google.com`):
+
+1. **Authentication → Sign-in method**:
+   - Enable **Email/Password**.
+   - Enable **Google** (select a support email and save).
+2. **Authentication → Settings → Authorized domains**:
+   - Confirm `localhost` is listed (no protocol/port).
+3. **Cloud Firestore**:
+   - Create a database in your preferred region.
+   - Deploy the owner-scoped security rules checked into this repo:
+     ```bash
+     npx -y firebase-tools@latest deploy --only firestore:rules
+     ```
+
+## 3. Register a Web App & Populate `.env`
+
+1. In **Project Settings → Your apps → Web (`</>`)**, register an app named `Siren Desktop`.
+2. Copy `.env.example` to `.env` at the repository root and paste the 6 config values:
 
 ```bash
 cp .env.example .env
 ```
 
 ```env
-VITE_SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co
-VITE_SUPABASE_ANON_KEY=YOUR_SUPABASE_ANON_KEY
+VITE_FIREBASE_API_KEY=...
+VITE_FIREBASE_AUTH_DOMAIN=...
+VITE_FIREBASE_PROJECT_ID=...
+VITE_FIREBASE_STORAGE_BUCKET=...
+VITE_FIREBASE_MESSAGING_SENDER_ID=...
+VITE_FIREBASE_APP_ID=...
 ```
 
-Restart `npm run tauri dev` (or rebuild) so Vite embeds the updated environment variables.
+Restart `npm run tauri dev` (or rebuild) so Vite picks up the `.env` values. `.env` is ignored by `.gitignore` and must never be committed.
 
-## 3. Configure Redirect URLs
+## 4. Desktop Google Sign-In (`siren://auth/callback`)
 
-In **Authentication → URL Configuration**:
+Google blocks OAuth inside embedded desktop WebViews (`disallowed_useragent`). Siren routes desktop Google OAuth through the system browser using `@tauri-apps/plugin-opener` and catches the returning token via `@tauri-apps/plugin-deep-link` (`siren://auth/callback`):
 
-1. Add the following to **Redirect URLs**:
-   - `siren://auth/callback` *(required for macOS & Windows desktop OAuth)*
-   - `http://localhost:1420/auth/callback` *(optional, for browser preview)*
-
-## 4. Enable Email & Google Providers
-
-In **Authentication → Providers**:
-
-1. **Email**: enabled by default. Leave **Confirm email** on for production or turn it off during local testing.
-2. **Google**:
-   - Create an OAuth 2.0 Client ID (**Web application**) in [Google Cloud Console](https://console.cloud.google.com/apis/credentials).
-   - Add your Supabase callback URL (`https://<ref>.supabase.co/auth/v1/callback`) to **Authorized redirect URIs**.
-   - Paste the **Client ID** and **Client Secret** into **Supabase → Authentication → Providers → Google**, then toggle it **Enabled**.
-
-## 5. Run the Profiles & Presets Migration (Optional Cloud Sync)
-
-Open **SQL Editor** in your Supabase Dashboard and execute:
-
-```
-supabase/migrations/001_user_profiles.sql
-```
-
-This creates RLS-protected `public.profiles` and `public.eq_presets` tables strictly scoped to `auth.uid() = user_id`. Local `profiles.json` remains the fast offline source of truth.
-
-## 6. Notes for Desktop Builds
-
-- **macOS:** The `siren://` URL scheme is declared in `src-tauri/Info.plist` and `src-tauri/tauri.conf.json`. Packaged `.app` / `.dmg` bundles register it automatically when installed in `/Applications`.
+- **Plain browser dev previews** (`npm run dev`): uses `signInWithPopup` automatically.
+- **Tauri desktop builds:** set `VITE_FIREBASE_OAUTH_BRIDGE_URL` (recommended: a tiny HTTPS page on Firebase Hosting that completes Google Sign-In and redirects to `siren://auth/callback#id_token=...&access_token=...`) or `VITE_GOOGLE_OAUTH_CLIENT_ID` in `.env`.
+- **macOS:** `siren://` is declared in `src-tauri/Info.plist` and `src-tauri/tauri.conf.json`.
 - **Windows:** `tauri-plugin-deep-link` registers `siren://` on launch via `app.deep_link().register_all()`.
-- **Guest Mode:** If `.env` is missing, Siren displays a clear notice on the Sign In screen and lets you continue offline via **Continue as Guest**.

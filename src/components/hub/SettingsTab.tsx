@@ -14,7 +14,7 @@ import {
   isSupported as isHapticsSupported,
   performNow,
 } from "../../lib/haptics";
-import { syncPresetsToCloud } from "../../lib/supabase";
+import { syncPresetsToCloud } from "../../lib/firebase";
 import { uiAudio } from "../../lib/uiAudio";
 import {
   formatSupportBadge,
@@ -70,8 +70,7 @@ export function SettingsTab() {
     setIsCloudSyncing(true);
     setCloudSyncStatus(null);
     const res = await syncPresetsToCloud(
-      user.id,
-      device?.model ?? "A3004",
+      user.uid,
       customPresets.map((p) => ({
         id: p.id,
         label: p.label,
@@ -88,6 +87,7 @@ export function SettingsTab() {
         ],
         isCustom: true,
       })),
+      device?.model ?? "A3004",
     );
     setIsCloudSyncing(false);
     setCloudSyncStatus(

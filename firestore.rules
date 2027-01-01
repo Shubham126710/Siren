@@ -1,0 +1,174 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// This security rules file assumes the following data structures
+// for the Siren desktop audio hub application:
+//
+// Collection: users
+// Document ID: {userId} (Firebase Auth UID)
+// Fields:
+//   - displayName: string (required, length 0..120) - user display name
+//   - email: string (optional, length 0..254, valid email if non-empty) - private user email (PII)
+//   - updatedAt: timestamp | ISO-8601 string (required, string length 19..40) - last profile sync time
+//
+// Collection: users/{userId}/eq_presets
+// Document ID: {presetId} (must match `id` field, length 1..120)
+// Fields:
+//   - id: string (required, immutable, length 1..120, must equal presetId) - preset identifier
+//   - deviceModel: string (required, length 1..64) - target headset model identifier (e.g. "A3040")
+//   - name: string (required, length 1..80) - user-facing preset label
+//   - bands: list<number> (required, exact size 8, each element in [-12, 12]) - 8-band EQ gains in dB
+//   - updatedAt: timestamp | ISO-8601 string (required, string length 19..40) - last preset sync time
+//
+// Notes / Assumptions:
+//   - Both collections are strictly private to their authenticated owner
+//     (`request.auth != null && request.auth.uid == userId`). No public or
+//     cross-user access is granted.
+//   - Subcollection rules do not check `exists(/databases/$(database)/documents/users/$(userId))`
+//     so offline-first preset sync and standalone preset writes succeed even
+//     if the parent profile document has not yet been written (and to avoid
+//     an extra document read on every preset operation).
+//   - `updatedAt` accepts either a Firestore timestamp (preferred) or a
+//     bounded ISO-8601 date string. It does not restrict `updatedAt` to a
+//     narrow window around `request.time` because desktop clients may sync
+//     presets edited offline. Note that regex validation checks ISO-8601
+//     format only, not calendar logic (e.g. Feb 31).
+//   - No role/admin/privilege fields are permitted in client-written docs;
+//     strict `hasOnly(...)` schema checks block all extraneous fields.
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the request is from an authenticated user
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Check if the authenticated user owns the path scoped to userId
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Validate that the document contains all required fields
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    // Validate that the document contains only allowed fields
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    // Ensure specified fields were not modified on update
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // Validate string value and length bounds
+    function isValidString(value, minLen, maxLen) {
+      return value is string &&
+        value.size() >= minLen &&
+        value.size() <= maxLen;
+    }
+
+    // Validate email format
+    function isValidEmail(email) {
+      return email is string &&
+        email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    // Validate bounded ISO-8601 date-time string format (YYYY-MM-DDTHH:MM:SS...)
+    function isValidDateString(dateStr) {
+      return dateStr is string &&
+        dateStr.size() >= 19 &&
+        dateStr.size() <= 40 &&
+        dateStr.matches("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})?$");
+    }
+
+    // Validate updatedAt as a Firestore timestamp or bounded ISO-8601 string
+    function isValidUpdatedAt(value) {
+      return value is timestamp || isValidDateString(value);
+    }
+
+    // Validate a single EQ band gain value (finite number in [-12, 12] dB)
+    function isValidBand(value) {
+      return value is number && value >= -12 && value <= 12;
+    }
+
+    // Validate an 8-band EQ array with explicit per-element type and range checks
+    function isValidBands(bands) {
+      return bands is list &&
+        bands.size() == 8 &&
+        isValidBand(bands[0]) &&
+        isValidBand(bands[1]) &&
+        isValidBand(bands[2]) &&
+        isValidBand(bands[3]) &&
+        isValidBand(bands[4]) &&
+        isValidBand(bands[5]) &&
+        isValidBand(bands[6]) &&
+        isValidBand(bands[7]);
+    }
+
+    // ===============================================================
+    // Domain Validators (Used in BOTH create and update rules)
+    // ===============================================================
+
+    function isValidUser(data) {
+      return hasOnlyAllowedFields(['displayName', 'email', 'updatedAt']) &&
+        hasRequiredFields(['displayName', 'updatedAt']) &&
+        isValidString(data.displayName, 0, 120) &&
+        (!('email' in data) ||
+          (isValidString(data.email, 0, 254) &&
+            (data.email.size() == 0 || isValidEmail(data.email)))) &&
+        isValidUpdatedAt(data.updatedAt);
+    }
+
+    function isValidEqPreset(data, presetId) {
+      return hasOnlyAllowedFields(['id', 'deviceModel', 'name', 'bands', 'updatedAt']) &&
+        hasRequiredFields(['id', 'deviceModel', 'name', 'bands', 'updatedAt']) &&
+        isValidString(data.id, 1, 120) &&
+        data.id == presetId &&
+        isValidString(data.deviceModel, 1, 64) &&
+        isValidString(data.name, 1, 80) &&
+        isValidBands(data.bands) &&
+        isValidUpdatedAt(data.updatedAt);
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // Private user profile documents (contains PII: email)
+    match /users/{userId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId) && isValidUser(request.resource.data);
+      allow update: if isOwner(userId) && isValidUser(request.resource.data);
+      allow delete: if isOwner(userId);
+
+      // User-owned custom EQ presets scoped to the owner UID
+      match /eq_presets/{presetId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+          isValidEqPreset(request.resource.data, presetId);
+        allow update: if isOwner(userId) &&
+          isValidEqPreset(request.resource.data, presetId) &&
+          areImmutableFieldsUnchanged(['id']);
+        allow delete: if isOwner(userId);
+      }
+    }
+
+    // Default deny all other paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
