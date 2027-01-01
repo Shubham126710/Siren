@@ -252,6 +252,83 @@ async fn set_realme_touch_binding(
     .await
 }
 
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ApoWriteResult {
+    written: bool,
+    path: Option<String>,
+    timestamp: String,
+    include_line: String,
+    reason: Option<String>,
+}
+
+/// Writes `siren_realme_eq.txt` directly into the Windows Equalizer APO config folder
+/// when available and writable; returns `written: false` cleanly so the UI falls back
+/// to Save-As download without throwing hard errors.
+#[tauri::command]
+fn write_equalizer_apo_config(
+    content: String,
+    filename: Option<String>,
+) -> Result<ApoWriteResult, String> {
+    let raw_name = filename.unwrap_or_else(|| "siren_realme_eq.txt".to_string());
+    let safe_name: String = raw_name
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-' || *c == '.')
+        .collect();
+    let final_name = if safe_name.is_empty() || !safe_name.ends_with(".txt") || safe_name.contains("..") {
+        "siren_realme_eq.txt".to_string()
+    } else {
+        safe_name
+    };
+    let include_line = format!("Include: {final_name}");
+    let timestamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs().to_string())
+        .unwrap_or_else(|_| "0".to_string());
+
+    #[cfg(target_os = "windows")]
+    {
+        let dir = std::path::Path::new(r"C:\Program Files\EqualizerAPO\config");
+        if !dir.exists() {
+            return Ok(ApoWriteResult {
+                written: false,
+                path: None,
+                timestamp,
+                include_line,
+                reason: Some("Equalizer APO config directory not found.".to_string()),
+            });
+        }
+        let target = dir.join(&final_name);
+        match std::fs::write(&target, content) {
+            Ok(()) => Ok(ApoWriteResult {
+                written: true,
+                path: Some(target.to_string_lossy().to_string()),
+                timestamp,
+                include_line,
+                reason: None,
+            }),
+            Err(err) => Ok(ApoWriteResult {
+                written: false,
+                path: None,
+                timestamp,
+                include_line,
+                reason: Some(format!("Permission or write error: {err}")),
+            }),
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = content;
+        Ok(ApoWriteResult {
+            written: false,
+            path: None,
+            timestamp,
+            include_line,
+            reason: Some("Direct Equalizer APO write is Windows-only — downloaded file instead.".to_string()),
+        })
+    }
+}
+
 #[tauri::command]
 fn get_host_dsp_status() -> HostDspStatus {
     detect_host_dsp_status()
@@ -803,6 +880,7 @@ pub fn run() {
             query_realme_touch_bindings,
             set_realme_touch_binding,
             get_host_dsp_status,
+            write_equalizer_apo_config,
             list_vendor_drivers,
             probe_bluetooth_device,
             load_offline_profiles,

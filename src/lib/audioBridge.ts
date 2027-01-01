@@ -61,6 +61,33 @@ export interface HostDspStatus {
   backend: string;
   status: string;
   active: boolean;
+  configPath?: string | null;
+  blackholeDetected?: boolean;
+  auLabDetected?: boolean;
+}
+
+export interface ApoWriteResult {
+  written: boolean;
+  path?: string | null;
+  timestamp: string;
+  includeLine: string;
+  reason?: string | null;
+}
+
+export async function writeEqualizerApoConfig(
+  content: string,
+  filename = "siren_realme_eq.txt",
+): Promise<ApoWriteResult> {
+  if (isTauriRuntime()) {
+    return invoke<ApoWriteResult>("write_equalizer_apo_config", { content, filename });
+  }
+  return {
+    written: false,
+    path: null,
+    timestamp: String(Math.floor(Date.now() / 1000)),
+    includeLine: `Include: ${filename}`,
+    reason: "Browser preview — downloaded file instead.",
+  };
 }
 
 export interface Opov1ProbeReport {

@@ -1,9 +1,17 @@
 import { useRef, useState } from "react";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { AnimatePresence, motion } from "motion/react";
 import { EqCurveSvg } from "../EqCurveSvg";
 import { MacActionButton } from "../MacActionButton";
 import { useApp } from "../../context/AppContext";
+import { isTauriRuntime, writeEqualizerApoConfig } from "../../lib/audioBridge";
 import { getDeviceCapabilities, supportsMutatingControls } from "../../lib/deviceCapabilities";
+import {
+  buildBandSummaryText,
+  buildEqJsonText,
+  buildEqualizerApoText,
+  triggerBrowserDownload,
+} from "../../lib/dspExport";
 import { hapticAlignment, hapticLevelChange } from "../../lib/haptics";
 import { INDICATOR_SPRING, TAB_TRANSITION } from "../../lib/motion";
 import { uiAudio } from "../../lib/uiAudio";
@@ -64,32 +72,53 @@ export function EqualizerTab() {
   const [presetName, setPresetName] = useState("");
   const [savedNotice, setSavedNotice] = useState(false);
   const [showMacGuide, setShowMacGuide] = useState(false);
+  const [dspActionMsg, setDspActionMsg] = useState<string | null>(null);
 
-  const exportEqualizerApoConfig = () => {
-    const apoBands = [60, 230, 910, 3600, 7500, 14000];
-    const gains = [
-      displayedBands[0] ?? 0,
-      displayedBands[2] ?? 0,
-      displayedBands[4] ?? 0,
-      displayedBands[5] ?? 0,
-      displayedBands[6] ?? 0,
-      displayedBands[7] ?? 0,
-    ];
-    const clamped = gains.map((g) => Math.max(-6, Math.min(6, g)).toFixed(1));
-    const graphic = apoBands.map((hz, i) => `${hz} ${clamped[i]}`).join("; ");
-    const content = [
-      `# Written by Siren (${activePreset?.label ?? "Local DSP Profile"})`,
-      `# Compatible with Equalizer APO (Windows) — place in C:\\Program Files\\EqualizerAPO\\config\\`,
-      `GraphicEQ: ${graphic}`,
-      "",
-    ].join("\n");
-    const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "siren_realme_eq.txt";
-    a.click();
-    URL.revokeObjectURL(url);
+  const openExternalLink = async (url: string) => {
+    if (isTauriRuntime()) {
+      try {
+        await openUrl(url);
+        return;
+      } catch {
+        // Fallback below
+      }
+    }
+    window.open(url, "_blank", "noopener,noreferrer");
+  };
+
+  const exportEqualizerApoConfig = async () => {
+    const label = activePreset?.label ?? "Local DSP Profile";
+    const content = buildEqualizerApoText(displayedBands, label);
+    const res = await writeEqualizerApoConfig(content, "siren_realme_eq.txt");
+    if (res.written && res.path) {
+      setDspActionMsg(`Updated live APO config: ${res.path} (${new Date().toLocaleTimeString()})`);
+      return;
+    }
+    triggerBrowserDownload("siren_realme_eq.txt", content);
+    setDspActionMsg(
+      `Downloaded siren_realme_eq.txt · Add "${res.includeLine}" to Equalizer APO config.txt`,
+    );
+  };
+
+  const copyBandValues = async () => {
+    const text = buildBandSummaryText(displayedBands, activePreset?.label ?? "Local DSP Profile");
+    try {
+      await navigator.clipboard.writeText(text);
+      setDspActionMsg("Copied 8-band Freq / Gain / Q values to clipboard.");
+    } catch {
+      triggerBrowserDownload("siren_eq_bands.txt", text);
+      setDspActionMsg("Clipboard unavailable — downloaded siren_eq_bands.txt instead.");
+    }
+  };
+
+  const exportJsonCurve = () => {
+    const text = buildEqJsonText(
+      displayedBands,
+      activePreset?.label ?? "Local DSP Profile",
+      device?.model ?? "UNKNOWN",
+    );
+    triggerBrowserDownload("siren_eq_profile.json", text, "application/json;charset=utf-8");
+    setDspActionMsg("Exported siren_eq_profile.json.");
   };
 
   const handleSave = () => {
@@ -161,17 +190,17 @@ export function EqualizerTab() {
           <div className="flex items-center gap-2 flex-wrap">
             <button
               type="button"
-              onClick={exportEqualizerApoConfig}
+              onClick={() => void exportEqualizerApoConfig()}
               className="h-7 px-2.5 border border-[#27272a] hover:border-[#f4f4f5] font-mono text-[9.5px] uppercase tracking-[0.08em] text-[#d4d4d8] hover:text-[#f4f4f5] cursor-pointer"
             >
-              Export Equalizer APO
+              Save / Update Live APO
             </button>
             <button
               type="button"
               onClick={() => setShowMacGuide((open) => !open)}
               className="h-7 px-2.5 border border-[#27272a] hover:border-[#f4f4f5] font-mono text-[9.5px] uppercase tracking-[0.08em] text-[#a1a1aa] hover:text-[#f4f4f5] cursor-pointer"
             >
-              {showMacGuide ? "Hide macOS Guide" : "macOS AU Guide"}
+              {showMacGuide ? "Hide Host DSP Setup" : "Host DSP Setup"}
             </button>
           </div>
         )}
@@ -216,22 +245,106 @@ export function EqualizerTab() {
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -4 }}
             transition={TAB_TRANSITION}
-            className="px-6 py-3 border-b border-[#1c1c1f] bg-[#070708] font-mono text-[10px] text-[#a1a1aa] space-y-1"
+            className="px-6 py-3.5 border-b border-[#1c1c1f] bg-[#070708] font-mono text-[10px] text-[#a1a1aa] space-y-3"
           >
-            <div className="text-[#f4f4f5] uppercase tracking-[0.08em]">
-              macOS System-Wide EQ Setup (No Fake Active State)
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[#f4f4f5] uppercase tracking-[0.08em]">
+                Host DSP Setup ·{" "}
+                {hostDsp?.blackholeDetected
+                  ? "BlackHole Detected"
+                  : hostDsp?.backend === "Equalizer APO" && hostDsp?.available
+                    ? "Equalizer APO Detected"
+                    : "Virtual Audio Driver Not Detected"}
+              </span>
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => void copyBandValues()}
+                  className="h-6 px-2 border border-[#27272a] hover:border-[#f4f4f5] text-[9px] uppercase tracking-[0.06em] text-[#f4f4f5] cursor-pointer"
+                >
+                  Copy Band Values
+                </button>
+                <button
+                  type="button"
+                  onClick={exportJsonCurve}
+                  className="h-6 px-2 border border-[#27272a] hover:border-[#f4f4f5] text-[9px] uppercase tracking-[0.06em] text-[#d4d4d8] cursor-pointer"
+                >
+                  Export .json
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void exportEqualizerApoConfig()}
+                  className="h-6 px-2 border border-[#27272a] hover:border-[#f4f4f5] text-[9px] uppercase tracking-[0.06em] text-[#d4d4d8] cursor-pointer"
+                >
+                  Export APO .txt
+                </button>
+              </div>
             </div>
-            <p>
-              macOS CoreAudio does not allow unsigned apps to inject global output EQ directly. Route system output through{" "}
-              <span className="text-[#f4f4f5]">BlackHole 2ch</span> +{" "}
-              <span className="text-[#f4f4f5]">AU Lab</span> (AUNBandEQ), or use{" "}
-              <span className="text-[#f4f4f5]">eqMac / SoundSource</span>. On Windows, drop the exported{" "}
-              <code className="text-[#f4f4f5]">siren_realme_eq.txt</code> into Equalizer APO&apos;s{" "}
-              <code className="text-[#f4f4f5]">config/</code> folder.
-            </p>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+              <div className="border border-[#1c1c1f] bg-black p-2.5 space-y-1">
+                <div className="text-[#f4f4f5]">01 · Install Driver / Host</div>
+                <p className="text-[#71717a] leading-relaxed">
+                  macOS:{" "}
+                  <button
+                    type="button"
+                    onClick={() => void openExternalLink("https://existential.audio/blackhole/")}
+                    className="underline hover:text-[#f4f4f5] cursor-pointer"
+                  >
+                    BlackHole 2ch
+                  </button>{" "}
+                  +{" "}
+                  <button
+                    type="button"
+                    onClick={() => void openExternalLink("https://www.apple.com/apple-music/apple-digital-masters/")}
+                    className="underline hover:text-[#f4f4f5] cursor-pointer"
+                  >
+                    AU Lab
+                  </button>{" "}
+                  (or eqMac). Windows:{" "}
+                  <button
+                    type="button"
+                    onClick={() => void openExternalLink("https://sourceforge.net/projects/equalizerapo/")}
+                    className="underline hover:text-[#f4f4f5] cursor-pointer"
+                  >
+                    Equalizer APO
+                  </button>
+                  .
+                </p>
+              </div>
+              <div className="border border-[#1c1c1f] bg-black p-2.5 space-y-1">
+                <div className="text-[#f4f4f5]">02 · Route System Output</div>
+                <p className="text-[#71717a] leading-relaxed">
+                  Set output to BlackHole 2ch in macOS Sound Settings, insert AUNBandEQ in AU Lab, and send AU Lab output to your headset.
+                </p>
+              </div>
+              <div className="border border-[#1c1c1f] bg-black p-2.5 space-y-1">
+                <div className="text-[#f4f4f5]">03 · Apply Curve</div>
+                <p className="text-[#71717a] leading-relaxed">
+                  Paste copied Freq / Gain / Q bands into AUNBandEQ, or add{" "}
+                  <code className="text-[#f4f4f5]">Include: siren_realme_eq.txt</code> to APO config.txt.
+                </p>
+              </div>
+            </div>
+
+            {dspActionMsg && (
+              <div className="text-[#d4d4d8] pt-1">{dspActionMsg}</div>
+            )}
           </motion.div>
         )}
       </AnimatePresence>
+      {!canMutate && !showMacGuide && dspActionMsg && (
+        <div className="px-6 py-2 border-b border-[#1c1c1f] bg-[#070708] font-mono text-[10px] text-[#d4d4d8] flex items-center justify-between gap-2">
+          <span>{dspActionMsg}</span>
+          <button
+            type="button"
+            onClick={() => setDspActionMsg(null)}
+            className="text-[#71717a] hover:text-[#f4f4f5] cursor-pointer"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
       {!canMutate && (
         <div className="px-6 py-2 border-b border-[#1c1c1f] bg-[#050506] font-mono text-[10px] text-[#a1a1aa] flex items-center justify-between gap-4 flex-wrap">
           <span>

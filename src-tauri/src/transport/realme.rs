@@ -279,31 +279,70 @@ pub struct HostDspStatus {
     pub backend: String,
     pub status: String,
     pub active: bool,
+    #[serde(default)]
+    pub config_path: Option<String>,
+    #[serde(default)]
+    pub blackhole_detected: bool,
+    #[serde(default)]
+    pub au_lab_detected: bool,
 }
 
 pub fn detect_host_dsp_status() -> HostDspStatus {
     #[cfg(target_os = "windows")]
     {
-        let apo_cfg = std::path::Path::new(r"C:\Program Files\EqualizerAPO\config\config.txt");
-        let detected = apo_cfg.exists();
+        let apo_dir = std::path::Path::new(r"C:\Program Files\EqualizerAPO\config");
+        let apo_cfg = apo_dir.join("config.txt");
+        let detected = apo_dir.exists();
         return HostDspStatus {
             available: detected,
             backend: "Equalizer APO".to_string(),
-            status: if detected {
-                "Equalizer APO detected — export siren_realme_eq.txt to config/".to_string()
+            status: if apo_cfg.exists() {
+                "Equalizer APO detected — ready to write live siren_realme_eq.txt".to_string()
+            } else if detected {
+                "Equalizer APO config folder detected — export siren_realme_eq.txt".to_string()
             } else {
-                "Equalizer APO not detected — install it or export config for later".to_string()
+                "Equalizer APO not detected — Save-As fallback available".to_string()
             },
             active: false,
+            config_path: if detected {
+                Some(apo_dir.to_string_lossy().to_string())
+            } else {
+                None
+            },
+            blackhole_detected: false,
+            au_lab_detected: false,
         };
     }
     #[cfg(target_os = "macos")]
     {
+        let hal_dir = std::path::Path::new("/Library/Audio/Plug-Ins/HAL");
+        let blackhole_detected = std::fs::read_dir(hal_dir)
+            .ok()
+            .map(|entries| {
+                entries
+                    .flatten()
+                    .any(|e| e.file_name().to_string_lossy().to_lowercase().contains("blackhole"))
+            })
+            .unwrap_or(false);
+        let au_lab_detected = std::path::Path::new("/Applications/AU Lab.app").exists()
+            || std::path::Path::new("/System/Applications/Utilities/Audio MIDI Setup.app").exists();
+        let status = if blackhole_detected {
+            "BlackHole driver detected — route output through AU Lab (AUNBandEQ)".to_string()
+        } else {
+            "Host DSP unavailable — install BlackHole 2ch + AU Lab or eqMac/SoundSource".to_string()
+        };
         return HostDspStatus {
-            available: false,
+            available: blackhole_detected,
             backend: "CoreAudio".to_string(),
-            status: "Host DSP unavailable — macOS requires a virtual audio driver for system-wide EQ".to_string(),
+            status,
             active: false,
+            config_path: if blackhole_detected {
+                Some(hal_dir.to_string_lossy().to_string())
+            } else {
+                None
+            },
+            blackhole_detected,
+            au_lab_detected,
         };
     }
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
@@ -313,6 +352,9 @@ pub fn detect_host_dsp_status() -> HostDspStatus {
             backend: "System Audio".to_string(),
             status: "Host DSP unavailable on this platform".to_string(),
             active: false,
+            config_path: None,
+            blackhole_detected: false,
+            au_lab_detected: false,
         }
     }
 }
