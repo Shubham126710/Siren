@@ -13,7 +13,12 @@ import { Sidebar } from "../components/Sidebar";
 import { SirenLogo } from "../components/SirenLogo";
 import { useApp } from "../context/AppContext";
 import { formatListeningEstimate } from "../lib/battery";
-import { getDeviceCapabilities, supportsMutatingControls } from "../lib/deviceCapabilities";
+import {
+  classifyCh6LinkState,
+  getDeviceCapabilities,
+  isOpov1LiveCodec,
+  supportsMutatingControls,
+} from "../lib/deviceCapabilities";
 import { TAB_TRANSITION } from "../lib/motion";
 import type { HubTab } from "../types/audio";
 
@@ -35,6 +40,8 @@ export function HubPage() {
     device,
     telemetryCodec,
     telemetryStale,
+    lastOpov1Error,
+    isReopeningCh6,
     ancMode,
     charging,
     dualConnections,
@@ -52,6 +59,15 @@ export function HubPage() {
   const isConnected = device?.isConnected ?? false;
   const activeCaps = getDeviceCapabilities(device?.model);
   const canMutate = supportsMutatingControls(activeCaps.supportStatus);
+  const isRealme = activeCaps.vendorLabel === "REALME";
+  const ch6Status = isRealme
+    ? classifyCh6LinkState(
+        isConnected,
+        isConnected && isOpov1LiveCodec(telemetryCodec) && !telemetryStale,
+        isReopeningCh6,
+        lastOpov1Error,
+      )
+    : null;
   const fwDisplay =
     device?.firmware && device.firmware !== "—" ? device.firmware : "—";
   const codecDisplay =
@@ -275,7 +291,11 @@ export function HubPage() {
           <span className="truncate">
             {isConnected
               ? `${codecDisplay} · ${device?.model ?? "—"} · FW ${fwDisplay}${
-                  telemetryStale ? " · STALE" : ""
+                  ch6Status && ch6Status.label !== "Connected"
+                    ? ` · ${ch6Status.label.toUpperCase()}`
+                    : telemetryStale
+                      ? " · STALE"
+                      : ""
                 }${canMutate && isEqBypassed ? " · BYPASSED" : ""}`
               : `OFFLINE · ${device?.model ?? "—"} · FW ${fwDisplay}`}
           </span>

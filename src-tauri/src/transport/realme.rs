@@ -764,6 +764,47 @@ pub struct RealmeDriver {
 
 const OPOV1_RETRY_BASE_MS: u64 = 10_000;
 const OPOV1_RETRY_MAX_MS: u64 = 60_000;
+const CH6_FAST_RETRY_BASE_MS: [u64; 3] = [400, 1000, 2200];
+
+/// Returns true when an IOBluetooth / WinRT error indicates another host or process
+/// is likely holding the vendor RFCOMM control socket.
+fn is_contention_error(err: &str) -> bool {
+    let lower = err.to_lowercase();
+    lower.contains("0xe00002bc")
+        || lower.contains("0xe00002d5")
+        || lower.contains("0xe00002d6")
+        || lower.contains("busy")
+        || lower.contains("already open")
+        || lower.contains("in use")
+}
+
+/// Returns true when an open error warrants a short in-flight retry after releasing
+/// any lingering handle.
+fn is_transient_ch6_error(err: &str) -> bool {
+    if is_contention_error(err) {
+        return true;
+    }
+    let lower = err.to_lowercase();
+    lower.contains("0xe00002e7")
+        || lower.contains("0xe00002c0")
+        || lower.contains("timeout")
+        || lower.contains("reset")
+        || lower.contains("not open")
+}
+
+/// Jittered short retry delay (`400ms`, `1000ms`, `2200ms` ±15%).
+fn ch6_jittered_backoff_ms(attempt_idx: usize, seed: u64) -> u64 {
+    let base = CH6_FAST_RETRY_BASE_MS
+        .get(attempt_idx)
+        .copied()
+        .unwrap_or(*CH6_FAST_RETRY_BASE_MS.last().unwrap());
+    let span = (base * 15) / 100;
+    let mixed = seed
+        .wrapping_mul(6364136223846793005)
+        .wrapping_add(1442695040888963407);
+    let offset = (mixed % (span.saturating_mul(2).max(1) + 1)) as i64 - span as i64;
+    (base as i64 + offset).max(100) as u64
+}
 
 /// Bounded exponential backoff: 10s → 20s → 40s → 60s cap.
 fn opov1_backoff_ms(consecutive_failures: u32) -> u64 {
@@ -1281,27 +1322,45 @@ impl RealmeDriver {
                 self.trace_channel_open = false;
             }
             if !self.vendor_channel_open {
-                // Non-blocking async open with strict 2.5s worker-thread timeout (zero UI stall).
-                let open_res =
-                    super::macos_ffi::open_rfcomm_exact(address, VENDOR_RFCOMM_CHANNEL, 2500);
-                match open_res {
-                    Ok(()) => {
-                        self.vendor_channel_open = true;
-                        self.vendor_handshake_done = false;
-                        self.telemetry.codec = "OPOv1 · RFCOMM ch.6".to_string();
-                        self.trace.vendor_status =
-                            "Live OPOv1 ch.6 connected (hydrating telemetry)".to_string();
-                    }
-                    Err(err) => {
-                        self.vendor_channel_open = false;
-                        self.vendor_handshake_done = false;
-                        // Preserve any already-hydrated telemetry tagged stale; fall back to pmset only when missing.
-                        if !self.has_cached_opov1_telemetry() {
-                            self.telemetry.codec = "Bluetooth Audio · pmset fallback".to_string();
+                // Retry transient busy/contention/reset failures up to 3 times with jittered
+                // backoff (400ms, 1000ms, 2200ms) after releasing any lingering handle.
+                let mut opened = false;
+                let mut last_err = String::new();
+                for attempt in 0..=CH6_FAST_RETRY_BASE_MS.len() {
+                    match super::macos_ffi::open_rfcomm_exact(address, VENDOR_RFCOMM_CHANNEL, 2500) {
+                        Ok(()) => {
+                            opened = true;
+                            break;
                         }
-                        self.log_opov1_error(format!("ch.6 open failed ({err})"));
-                        return;
+                        Err(err) => {
+                            last_err = err;
+                            if attempt < CH6_FAST_RETRY_BASE_MS.len()
+                                && is_transient_ch6_error(&last_err)
+                            {
+                                super::macos_ffi::close();
+                                let delay = ch6_jittered_backoff_ms(attempt, now_epoch_ms());
+                                std::thread::sleep(std::time::Duration::from_millis(delay));
+                                continue;
+                            }
+                            break;
+                        }
                     }
+                }
+                if opened {
+                    self.vendor_channel_open = true;
+                    self.vendor_handshake_done = false;
+                    self.telemetry.codec = "OPOv1 · RFCOMM ch.6".to_string();
+                    self.trace.vendor_status =
+                        "Live OPOv1 ch.6 connected (hydrating telemetry)".to_string();
+                } else {
+                    self.vendor_channel_open = false;
+                    self.vendor_handshake_done = false;
+                    // Preserve any already-hydrated telemetry tagged stale; fall back to pmset only when missing.
+                    if !self.has_cached_opov1_telemetry() {
+                        self.telemetry.codec = "Bluetooth Audio · pmset fallback".to_string();
+                    }
+                    self.log_opov1_error(format!("ch.6 open failed ({last_err})"));
+                    return;
                 }
             }
             if !self.vendor_handshake_done {
@@ -2124,5 +2183,22 @@ mod tests {
         assert!(recovery_hint_for_error(Some("IOReturn 0xe00002bc")).contains("multipoint peer"));
         assert!(recovery_hint_for_error(Some("IOReturn 0xe00002d6")).contains("Force Re-SDP"));
         assert!(recovery_hint_for_error(Some("IOReturn 0xe00002cd")).contains("not open"));
+    }
+
+    #[test]
+    fn classifies_contention_and_jittered_ch6_backoff() {
+        assert!(is_contention_error("RFCOMM open failed (IOReturn 0xe00002bc)"));
+        assert!(is_contention_error("Channel busy or in use"));
+        assert!(!is_contention_error("device out of range"));
+        assert!(is_transient_ch6_error("RFCOMM writeSync failed (IOReturn 0xe00002e7)"));
+        assert!(is_transient_ch6_error("SDP query timeout"));
+        assert!(!is_transient_ch6_error("unsupported service UUID"));
+
+        let d0 = ch6_jittered_backoff_ms(0, 1234);
+        let d1 = ch6_jittered_backoff_ms(1, 5678);
+        let d2 = ch6_jittered_backoff_ms(2, 9012);
+        assert!((340..=460).contains(&d0), "d0={d0}");
+        assert!((850..=1150).contains(&d1), "d1={d1}");
+        assert!((1870..=2530).contains(&d2), "d2={d2}");
     }
 }

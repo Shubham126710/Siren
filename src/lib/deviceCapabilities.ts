@@ -101,6 +101,58 @@ export function isOpov1LiveCodec(codec: string | undefined): boolean {
   );
 }
 
+export interface Ch6LinkStatus {
+  label:
+    | "Connected"
+    | "Standby / Reconnecting"
+    | "Channel Busy — Held by Another Host"
+    | "Offline";
+  hint: string | null;
+  isContention: boolean;
+}
+
+/** Honest 4-state classifier for vendor RFCOMM ch.6 / multipoint control links. */
+export function classifyCh6LinkState(
+  isConnected: boolean,
+  isOpov1Live: boolean,
+  isReopening: boolean,
+  errorText: string | null | undefined,
+): Ch6LinkStatus {
+  if (!isConnected) {
+    return { label: "Offline", hint: null, isContention: false };
+  }
+  if (isReopening) {
+    return {
+      label: "Standby / Reconnecting",
+      hint: "Releasing stale handle and retrying ch.6…",
+      isContention: false,
+    };
+  }
+  if (isOpov1Live) {
+    return { label: "Connected", hint: null, isContention: false };
+  }
+  const lower = (errorText ?? "").toLowerCase();
+  const isContention =
+    lower.includes("0xe00002bc") ||
+    lower.includes("0xe00002d5") ||
+    lower.includes("0xe00002d6") ||
+    lower.includes("busy") ||
+    lower.includes("in use") ||
+    lower.includes("already open");
+  if (isContention) {
+    return {
+      label: "Channel Busy — Held by Another Host",
+      hint: "Close realme Link on your phone or toggle Bluetooth, then retry.",
+      isContention: true,
+    };
+  }
+  return {
+    label: "Standby / Reconnecting",
+    hint: errorText ? "Retrying with backoff or click Retry Link." : null,
+    isContention: false,
+  };
+}
+
 /**
  * Single source of truth for per-model hardware capabilities, battery ratings,
  * and physical button mappings. UI controls, Ambient Sound options, Devices

@@ -13,6 +13,7 @@ import {
   type TouchBindingEntry,
 } from "../../lib/audioBridge";
 import {
+  classifyCh6LinkState,
   formatFeatureLevel,
   formatSupportBadge,
   getDeviceCapabilities,
@@ -161,6 +162,12 @@ export function DevicesTab() {
     passiveTrace?.vendorStatus?.toLowerCase().includes("0xe00002bc")
       ? passiveTrace.vendorStatus
       : null);
+  const ch6Status = classifyCh6LinkState(
+    isConnected,
+    isOpov1Live,
+    isReopeningCh6,
+    ch6ErrorText,
+  );
   const effectiveBindings =
     liveBindings && liveBindings.length > 0
       ? liveBindings
@@ -387,7 +394,7 @@ export function DevicesTab() {
                   <span>
                     {pairedHosts.length > 0
                       ? `${pairedHosts.filter((h) => h.connected).length} Active · ${pairedHosts.length} Paired`
-                      : "ch.6 offline"}
+                      : ch6Status.label}
                   </span>
                 </span>
               </div>
@@ -435,7 +442,7 @@ export function DevicesTab() {
                         }}
                         className="h-5 px-2 border border-[#3f2a0f] hover:border-[#fbbf24] text-[9px] uppercase tracking-[0.06em] cursor-pointer shrink-0 disabled:opacity-40"
                       >
-                        {isReopeningCh6 ? "Retrying…" : "Retry ch.6"}
+                        {isReopeningCh6 ? "Retrying…" : "Retry Link"}
                       </motion.button>
                     </div>
                   )}
@@ -443,9 +450,10 @@ export function DevicesTab() {
               ) : (
                 <div className="px-3 py-1.5 border border-[#1c1c1f] bg-[#050506] font-mono text-[10px] text-[#71717a] flex items-center justify-between gap-3">
                   <span className="truncate">
-                    {ch6ErrorText
-                      ? `${ch6ErrorText} — toggle BT reconnect on buds if stuck.`
-                      : "Waiting for OPOv1 0x0112 paired-host response…"}
+                    {ch6Status.hint ??
+                      (ch6ErrorText
+                        ? `${ch6ErrorText}`
+                        : "Waiting for OPOv1 0x0112 paired-host response…")}
                   </span>
                   <motion.button
                     type="button"
@@ -458,7 +466,7 @@ export function DevicesTab() {
                     }}
                     className="h-5 px-2 border border-[#27272a] hover:border-[#f4f4f5] text-[9px] uppercase tracking-[0.06em] text-[#d4d4d8] hover:text-[#f4f4f5] cursor-pointer shrink-0 disabled:opacity-40"
                   >
-                    {isReopeningCh6 ? "Retrying…" : "Retry ch.6"}
+                    {isReopeningCh6 ? "Retrying…" : "Retry Link"}
                   </motion.button>
                 </div>
               )}
