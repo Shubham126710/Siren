@@ -356,6 +356,7 @@ export function CoverPage() {
         {/* Ambient monochrome constellation visible across left/right flanks above #000000 */}
         <AmbientConstellation
           paused={webglPaused}
+          section={section.id}
           className="pointer-events-none absolute inset-0 z-[1]"
         />
 
