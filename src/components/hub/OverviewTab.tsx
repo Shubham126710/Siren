@@ -140,11 +140,11 @@ export function OverviewTab() {
       : deviceMeta?.signalLabel.split("·")[1]?.trim() ?? "—";
 
   return (
-    <div className="h-full min-h-0 flex flex-col bg-black overflow-hidden">
-      {/* Monumental Typography Hero + Studio Hardware Render */}
-      <section className="grid grid-cols-12 items-center border-b border-[#1c1c1f] px-6 py-3 flex-1 min-h-[236px] min-w-0 overflow-hidden">
+    <div className="h-full min-h-0 grid grid-rows-[minmax(0,1.12fr)_auto_minmax(0,0.7fr)] overflow-hidden overflow-y-hidden gap-0 bg-black">
+      {/* Row 1: Compact Hero + Studio Hardware Render */}
+      <section className="grid grid-cols-12 items-center border-b border-[#1c1c1f] px-6 py-2 min-h-0 min-w-0 overflow-hidden">
         <div className="col-span-6 min-w-0 flex flex-col justify-center">
-          <div className="font-mono text-[10.5px] uppercase tracking-[0.12em] text-[#71717a] mb-2.5 inline-flex items-center gap-2 flex-wrap">
+          <div className="font-mono text-[10.5px] uppercase tracking-[0.12em] text-[#71717a] mb-2 inline-flex items-center gap-2 flex-wrap">
             <span
               className="w-1.5 h-1.5"
               style={{ backgroundColor: isConnected ? "#f4f4f5" : "#3f3f46" }}
@@ -166,14 +166,14 @@ export function OverviewTab() {
 
           <div className="flex items-end gap-3 flex-wrap">
             <div
-              className={`text-[96px] leading-[0.88] font-light tracking-[-0.055em] tabular-nums ${
+              className={`text-[92px] leading-[0.88] font-light tracking-[-0.055em] tabular-nums ${
                 batteryKnown ? "text-[#f4f4f5]" : "text-[#52525b]"
               }`}
             >
               {batteryKnown ? (
                 <>
                   {headlineBattery}
-                  <span className="text-[48px] text-[#71717a] ml-1 font-light">%</span>
+                  <span className="text-[46px] text-[#71717a] ml-1 font-light">%</span>
                 </>
               ) : (
                 "—"
@@ -187,24 +187,24 @@ export function OverviewTab() {
             )}
           </div>
 
-          <p className="mt-3 text-[13px] text-[#a1a1aa] tracking-[-0.01em]">
+          <p className="mt-2.5 text-[12.5px] text-[#a1a1aa] tracking-[-0.01em] truncate">
             {formFactor === "Earbuds" ? "Earbuds" : "Headphones"} · {connectionLine}
             {isConnected && !batteryKnown ? " · Battery not reported" : ""}
           </p>
         </div>
 
-        <div className="col-span-6 min-w-0 h-full flex items-center justify-center bg-black overflow-hidden">
+        <div className="col-span-6 min-w-0 h-full min-h-0 flex items-center justify-center bg-black overflow-hidden py-1">
           <HardwareRender
             deviceId={selectedDeviceId}
             name={device?.name ?? "Bluetooth Headset"}
             formFactor={formFactor}
-            className="w-full h-full max-w-[400px]"
+            className="w-full h-full max-h-full max-w-[380px] object-contain"
           />
         </div>
       </section>
 
-      {/* Segmented Precision Battery, Link & Volume Meters (sharp 2px vertical ticks) */}
-      <section className="shrink-0 px-6 py-1.5 border-b border-[#1c1c1f] divide-y divide-[#141417]">
+      {/* Row 2: Segmented Precision Battery, Link & Volume Meters (sharp 2px vertical ticks) */}
+      <section className="px-6 py-0.5 border-b border-[#1c1c1f] divide-y divide-[#141417] min-w-0">
         {hasPerBudBattery ? (
           <>
             <TickBatteryMeter
@@ -255,14 +255,14 @@ export function OverviewTab() {
         <VolumeTickBar />
       </section>
 
-      {/* Clean 3-Column Bottom Telemetry Strip */}
-      <section className="shrink-0 grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-[#1c1c1f]">
+      {/* Row 3: Grounded 3-Column Bottom Telemetry Strip */}
+      <section className="min-h-0 grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-[#1c1c1f] overflow-hidden">
         {/* Cell 1: Listening Time Left */}
-        <div className="px-6 py-4.5 flex flex-col justify-between bg-black min-h-[142px]">
-          <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#71717a]">
+        <div className="px-6 py-3.5 flex flex-col justify-between bg-black min-h-0 min-w-0 overflow-hidden">
+          <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#71717a] truncate">
             Listening Time Left
           </span>
-          <div className="mt-4">
+          <div className="min-w-0">
             <div
               className={`text-[28px] font-light tracking-[-0.03em] tabular-nums leading-none ${
                 batteryKnown ? "text-[#f4f4f5]" : "text-[#52525b]"
@@ -270,7 +270,7 @@ export function OverviewTab() {
             >
               {batteryKnown ? listeningEstimate : "—"}
             </div>
-            <p className="mt-2 font-mono text-[10px] text-[#52525b]">
+            <p className="mt-1.5 font-mono text-[10px] text-[#52525b] truncate whitespace-nowrap">
               {!isConnected
                 ? "Device offline"
                 : !batteryKnown
@@ -295,25 +295,25 @@ export function OverviewTab() {
           type="button"
           disabled={!isConnected || !canAnc || isAncUpdating}
           onClick={() => void cycleAncMode()}
-          className="px-6 py-4.5 flex flex-col justify-between text-left bg-black hover:bg-[#050506] transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed min-h-[142px]"
+          className="px-6 py-3.5 flex flex-col justify-between text-left bg-black hover:bg-[#050506] transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed min-h-0 min-w-0 overflow-hidden"
         >
-          <div className="flex items-center justify-between gap-2 w-full">
-            <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#71717a]">
+          <div className="flex items-center justify-between gap-2 w-full min-w-0">
+            <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#71717a] truncate">
               Noise Mode
             </span>
             {canAnc ? (
               <Keycap active={pressedKey === "⌘⇧A"}>⌘⇧A</Keycap>
             ) : (
-              <span className="font-mono text-[9px] uppercase tracking-[0.1em] text-[#52525b]">
+              <span className="font-mono text-[9px] uppercase tracking-[0.1em] text-[#52525b] shrink-0">
                 Read-only
               </span>
             )}
           </div>
-          <div className="mt-4">
-            <div className="text-[20px] font-normal tracking-[-0.02em] text-[#f4f4f5]">
+          <div className="min-w-0">
+            <div className="text-[20px] font-normal tracking-[-0.02em] text-[#f4f4f5] truncate">
               {!isConnected ? "—" : canAnc ? ancLabel : "Not reported"}
             </div>
-            <p className="mt-2 font-mono text-[10px] text-[#52525b]">
+            <p className="mt-1.5 font-mono text-[10px] text-[#52525b] truncate whitespace-nowrap">
               {!canAnc
                 ? "Probe only · writes disabled"
                 : isAncUpdating
@@ -327,19 +327,19 @@ export function OverviewTab() {
         <button
           type="button"
           onClick={() => setActiveTab("equalizer")}
-          className="px-6 py-4.5 flex flex-col justify-between text-left bg-black hover:bg-[#050506] transition-colors cursor-pointer min-h-[142px]"
+          className="px-6 py-3.5 flex flex-col justify-between text-left bg-black hover:bg-[#050506] transition-colors cursor-pointer min-h-0 min-w-0 overflow-hidden"
         >
-          <div className="flex items-center justify-between gap-2 w-full">
-            <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#71717a]">
+          <div className="flex items-center justify-between gap-2 w-full min-w-0">
+            <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#71717a] truncate">
               Active EQ Profile
             </span>
-            <span className="font-mono text-[10px] text-[#52525b]">
+            <span className="font-mono text-[10px] text-[#52525b] shrink-0">
               {!canMutate ? "READ-ONLY" : isEqBypassed ? "BYPASSED" : "EDIT →"}
             </span>
           </div>
 
-          <div className="mt-3 w-full">
-            <div className="text-[16px] font-normal tracking-[-0.015em] text-[#f4f4f5] mb-2">
+          <div className="w-full min-w-0">
+            <div className="text-[16px] font-normal tracking-[-0.015em] text-[#f4f4f5] mb-1.5 truncate">
               {!canMutate
                 ? "Not reported"
                 : isEqBypassed
@@ -348,13 +348,13 @@ export function OverviewTab() {
                     ? activePreset.label
                     : "Custom"}
             </div>
-            <div className="h-10 w-full border-t border-b border-[#1c1c1f]">
+            <div className="h-9 w-full border-t border-b border-[#1c1c1f]">
               <EqCurveSvg
                 bands={canMutate ? eqBands : [0, 0, 0, 0, 0, 0, 0, 0]}
                 width={260}
-                height={38}
+                height={34}
                 paddingX={6}
-                paddingY={6}
+                paddingY={5}
                 showNodes={false}
                 muted={!isConnected || isEqBypassed || !canMutate}
                 strokeWidth={1.35}

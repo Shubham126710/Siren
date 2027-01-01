@@ -236,7 +236,7 @@ export function VolumeTickBar({ ticks = 28 }: VolumeTickBarProps) {
 
   return (
     <div
-      className={`py-2.5 flex items-center justify-between gap-6 ${
+      className={`py-2 flex items-center justify-between gap-6 ${
         state.available ? "" : "opacity-50"
       }`}
     >
