@@ -227,5 +227,5 @@ Siren/
 ---
 
 <div align="center">
-  <sub>Shubham Upadhyay &nbsp;·&nbsp; <a href="./LICENSE">MIT License</a></sub>
+  <sub>Shubham Upadhyay &nbsp;·&nbsp; <a href="./LICENSE">MIT License</a> &nbsp;·&nbsp; <a href="./SECURITY.md">Security</a> &nbsp;·&nbsp; <a href="https://siren-audio-hub.web.app/privacy">Privacy</a> &nbsp;·&nbsp; <a href="https://siren-audio-hub.web.app/terms">Terms</a></sub>
 </div>
