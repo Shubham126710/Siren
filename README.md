@@ -81,26 +81,26 @@ Framing (matching [`samiifound/Earshot`](https://github.com/samiifound/Earshot))
 <table>
   <tr>
     <td width="50%" align="center">
-      <img src="./.github/assets/auth.png" alt="Siren Sign In" width="100%" />
+      <img src="./.github/assets/auth.png" alt="Siren Authentication" width="100%" />
       <br />
-      <sub><em>Authentication — dynamic hardware preview, Email/Password &amp; Google OAuth bridge, offline Guest mode.</em></sub>
+      <sub><em><code>01 / AUTH</code> — dynamic hardware preview, Email/Password &amp; Google OAuth bridge, offline Guest mode.</em></sub>
     </td>
     <td width="50%" align="center">
       <img src="./.github/assets/workspace.png" alt="Siren Overview" width="100%" />
       <br />
-      <sub><em><code>01 / OVERVIEW</code> — zero-scroll viewport (<code>scrollHeight === clientHeight</code>), <code>Locate</code> trigger, segmented tick bars, and grounded 3-card strip (browser preview).</em></sub>
+      <sub><em><code>02 / OVERVIEW</code> — zero-scroll viewport, <code>Locate</code> trigger, segmented tick bars, and grounded 3-card strip (browser preview).</em></sub>
     </td>
   </tr>
   <tr>
     <td width="50%" align="center">
-      <img src="./.github/assets/devices.png" alt="Siren Device — Dual Connections and Find My Device" width="100%" />
-      <br />
-      <sub><em><code>05 / DEVICE</code> — Dual Connections, Find My Device stereo locator (<code>High-Pitch</code> / <code>Play Tone</code> / <code>Ring Check</code>), and 2×2 Hardware Controls (browser preview).</em></sub>
-    </td>
-    <td width="50%" align="center">
       <img src="./.github/assets/presets.png" alt="Siren Presets — Inline 8-Band Curve Editor" width="100%" />
       <br />
-      <sub><em><code>04 / PRESETS</code> — inline pointer-captured 8-band EQ curve editor with <code>Flat</code> reset and direct <code>Save</code> (no tab redirect).</em></sub>
+      <sub><em><code>03 / PRESETS</code> — inline pointer-captured 8-band EQ curve editor with <code>Flat</code> reset and direct <code>Save</code> (no tab redirect).</em></sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="./.github/assets/devices.png" alt="Siren Device — Dual Connections and Find My Device" width="100%" />
+      <br />
+      <sub><em><code>04 / DEVICE</code> — Dual Connections, Find My Device stereo locator (<code>High-Pitch</code> / <code>Play Tone</code> / <code>Ring Check</code>), and 2×2 Hardware Controls (browser preview).</em></sub>
     </td>
   </tr>
 </table>
