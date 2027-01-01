@@ -146,6 +146,26 @@ export function HubPage() {
   }, [batteryPercent, device?.name, lowEstimate, lowTier]);
 
   const showLowBatteryBanner = isLowBattery && dismissedLowTier !== lowTier;
+  const isOverview = activeTab === "overview";
+  const mainRef = useRef<HTMLElement>(null);
+
+  // Dev-only layout guard: assert Overview never overflows vertically.
+  useEffect(() => {
+    if (!import.meta.env.DEV || !isOverview) return;
+    const el = mainRef.current;
+    if (!el) return;
+    const check = () => {
+      if (el.scrollHeight > el.clientHeight + 1) {
+        console.warn(
+          `[siren-layout] Overview overflow detected: scrollHeight=${el.scrollHeight} > clientHeight=${el.clientHeight}`,
+        );
+      }
+    };
+    check();
+    const ro = new ResizeObserver(check);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [isOverview]);
 
   return (
     <div className="h-full w-full max-w-full flex flex-col bg-black text-[#f4f4f5] overflow-hidden">
@@ -214,11 +234,18 @@ export function HubPage() {
       <div className="flex-1 min-h-0 min-w-0 w-full max-w-full flex overflow-hidden">
         <Sidebar />
 
-        <main className="siren-scroll siren-scroll-stable flex-1 min-w-0 w-full max-w-full overflow-x-hidden overflow-y-scroll bg-black">
+        <main
+          ref={mainRef}
+          className={`flex-1 min-h-0 h-full min-w-0 w-full max-w-full flex flex-col overflow-x-hidden bg-black ${
+            isOverview
+              ? "overflow-hidden overflow-y-hidden"
+              : "siren-scroll siren-scroll-stable overflow-y-scroll"
+          }`}
+        >
           {error && (
             <div
               role="alert"
-              className="px-6 py-2.5 border-b border-[#dc2626]/40 bg-black flex items-center justify-between gap-3 font-mono text-[11px] text-[#f4f4f5]"
+              className="shrink-0 px-6 py-2.5 border-b border-[#dc2626]/40 bg-black flex items-center justify-between gap-3 font-mono text-[11px] text-[#f4f4f5]"
             >
               <span className="inline-flex items-center gap-2 min-w-0">
                 <span className="w-1.5 h-1.5 rounded-full bg-[#dc2626] shrink-0" />
@@ -238,7 +265,7 @@ export function HubPage() {
           {showLowBatteryBanner && (
             <div
               role="status"
-              className="px-6 py-2 border-b border-[#3f2a0f] bg-[#0a0702] flex items-center justify-between gap-3 font-mono text-[10.5px] text-[#d4d4d8]"
+              className="shrink-0 px-6 py-2 border-b border-[#3f2a0f] bg-[#0a0702] flex items-center justify-between gap-3 font-mono text-[10.5px] text-[#d4d4d8]"
             >
               <span className="inline-flex items-center gap-2 min-w-0">
                 <span className="w-1.5 h-1.5 bg-[#f59e0b] shrink-0" />
@@ -258,7 +285,11 @@ export function HubPage() {
             </div>
           )}
 
-          <div className="w-full max-w-full min-w-0 overflow-x-hidden">
+          <div
+            className={`w-full max-w-full min-w-0 flex-1 overflow-x-hidden ${
+              isOverview ? "h-full min-h-0 overflow-hidden" : ""
+            }`}
+          >
             <AnimatePresence mode="wait" initial={false}>
               <motion.div
                 key={activeTab}
@@ -266,7 +297,9 @@ export function HubPage() {
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -3 }}
                 transition={TAB_TRANSITION}
-                className="w-full max-w-full min-w-0 min-h-full overflow-x-hidden"
+                className={`w-full max-w-full min-w-0 overflow-x-hidden ${
+                  isOverview ? "h-full min-h-0 overflow-hidden" : "min-h-full"
+                }`}
               >
                 {activeTab === "overview" && <OverviewTab />}
                 {activeTab === "equalizer" && <EqualizerTab />}

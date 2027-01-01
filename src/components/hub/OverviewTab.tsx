@@ -140,10 +140,10 @@ export function OverviewTab() {
       : deviceMeta?.signalLabel.split("·")[1]?.trim() ?? "—";
 
   return (
-    <div className="h-full min-h-0 grid grid-rows-[minmax(0,1.12fr)_auto_minmax(0,0.7fr)] overflow-hidden overflow-y-hidden gap-0 bg-black">
+    <div className="h-full min-h-0 grid grid-rows-[minmax(0,1fr)_auto_minmax(104px,124px)] overflow-hidden overflow-y-hidden gap-0 bg-black">
       {/* Row 1: Compact Hero + Studio Hardware Render */}
       <section className="grid grid-cols-12 items-center border-b border-[#1c1c1f] px-6 py-2 min-h-0 min-w-0 overflow-hidden">
-        <div className="col-span-6 min-w-0 flex flex-col justify-center">
+        <div className="col-span-6 min-w-0 min-h-0 overflow-hidden flex flex-col justify-center">
           <div className="font-mono text-[10.5px] uppercase tracking-[0.12em] text-[#71717a] mb-2 inline-flex items-center gap-2 flex-wrap">
             <span
               className="w-1.5 h-1.5"
@@ -198,13 +198,13 @@ export function OverviewTab() {
             deviceId={selectedDeviceId}
             name={device?.name ?? "Bluetooth Headset"}
             formFactor={formFactor}
-            className="w-full h-full max-h-full max-w-[380px] object-contain"
+            className="w-full h-full max-h-[260px] max-w-[380px]"
           />
         </div>
       </section>
 
       {/* Row 2: Segmented Precision Battery, Link & Volume Meters (sharp 2px vertical ticks) */}
-      <section className="px-6 py-0.5 border-b border-[#1c1c1f] divide-y divide-[#141417] min-w-0">
+      <section className="shrink-0 px-6 py-0.5 border-b border-[#1c1c1f] divide-y divide-[#141417] min-w-0">
         {hasPerBudBattery ? (
           <>
             <TickBatteryMeter
@@ -258,7 +258,7 @@ export function OverviewTab() {
       {/* Row 3: Grounded 3-Column Bottom Telemetry Strip */}
       <section className="min-h-0 grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-[#1c1c1f] overflow-hidden">
         {/* Cell 1: Listening Time Left */}
-        <div className="px-6 py-3.5 flex flex-col justify-between bg-black min-h-0 min-w-0 overflow-hidden">
+        <div className="px-6 py-3 flex flex-col justify-between bg-black min-h-0 min-w-0 overflow-hidden">
           <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#71717a] truncate">
             Listening Time Left
           </span>
@@ -295,7 +295,7 @@ export function OverviewTab() {
           type="button"
           disabled={!isConnected || !canAnc || isAncUpdating}
           onClick={() => void cycleAncMode()}
-          className="px-6 py-3.5 flex flex-col justify-between text-left bg-black hover:bg-[#050506] transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed min-h-0 min-w-0 overflow-hidden"
+          className="px-6 py-3 flex flex-col justify-between text-left bg-black hover:bg-[#050506] transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed min-h-0 min-w-0 overflow-hidden"
         >
           <div className="flex items-center justify-between gap-2 w-full min-w-0">
             <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#71717a] truncate">
@@ -327,7 +327,7 @@ export function OverviewTab() {
         <button
           type="button"
           onClick={() => setActiveTab("equalizer")}
-          className="px-6 py-3.5 flex flex-col justify-between text-left bg-black hover:bg-[#050506] transition-colors cursor-pointer min-h-0 min-w-0 overflow-hidden"
+          className="px-6 py-3 flex flex-col justify-between text-left bg-black hover:bg-[#050506] transition-colors cursor-pointer min-h-0 min-w-0 overflow-hidden"
         >
           <div className="flex items-center justify-between gap-2 w-full min-w-0">
             <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#71717a] truncate">
