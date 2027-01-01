@@ -2,7 +2,9 @@ import { useRef, useState, type FormEvent } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { EqCurveSvg } from "../EqCurveSvg";
 import { useApp } from "../../context/AppContext";
+import { writeEqualizerApoConfig } from "../../lib/audioBridge";
 import { getDeviceCapabilities, supportsMutatingControls } from "../../lib/deviceCapabilities";
+import { buildEqualizerApoText, triggerBrowserDownload } from "../../lib/dspExport";
 import { hapticAlignment, hapticLevelChange } from "../../lib/haptics";
 import { INDICATOR_SPRING, TAB_TRANSITION, TAP_SCALE } from "../../lib/motion";
 import { uiAudio } from "../../lib/uiAudio";
@@ -250,7 +252,7 @@ export function PresetsTab() {
 
   const [showCreator, setShowCreator] = useState(false);
   const [isEditingCurve, setIsEditingCurve] = useState(false);
-  const [draftBands, setDraftBands] = useState<number[]>(() => [...eqBands]);
+  const [draftBands, setDraftBands] = useState<number[]>(() => [...DEFAULT_EQ]);
   const [showMacGuide, setShowMacGuide] = useState(false);
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
@@ -268,36 +270,18 @@ export function PresetsTab() {
     setShowCreator(true);
   };
 
-  const exportEqualizerApoConfig = () => {
+  const exportEqualizerApoConfig = async () => {
     const selectedPreset =
       displayedPresets.find((p) => p.id === selectedDspPresetId) ??
       liveHwPreset ??
       displayedPresets[0];
-    const bands = selectedPreset?.bands ?? eqBands;
-    const apoBands = [60, 230, 910, 3600, 7500, 14000];
-    const gains = [
-      bands[0] ?? 0,
-      bands[2] ?? 0,
-      bands[4] ?? 0,
-      bands[5] ?? 0,
-      bands[6] ?? 0,
-      bands[7] ?? 0,
-    ];
-    const clamped = gains.map((g) => Math.max(-6, Math.min(6, g)).toFixed(1));
-    const graphic = apoBands.map((hz, i) => `${hz} ${clamped[i]}`).join("; ");
-    const content = [
-      `# Written by Siren (${selectedPreset?.label ?? "Local DSP Profile"})`,
-      `# Compatible with Equalizer APO (Windows) — place in C:\\Program Files\\EqualizerAPO\\config\\`,
-      `GraphicEQ: ${graphic}`,
-      "",
-    ].join("\n");
-    const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "siren_realme_eq.txt";
-    a.click();
-    URL.revokeObjectURL(url);
+    const bands = selectedPreset?.bands ?? DEFAULT_EQ;
+    const label = selectedPreset?.label ?? "Local DSP Profile";
+    const content = buildEqualizerApoText(bands, label);
+    const res = await writeEqualizerApoConfig(content, "siren_realme_eq.txt");
+    if (!res.written) {
+      triggerBrowserDownload("siren_realme_eq.txt", content);
+    }
   };
 
   const handleCreate = (event: FormEvent) => {
@@ -310,7 +294,7 @@ export function PresetsTab() {
     );
     setName("");
     setDescription("");
-    setDraftBands([...eqBands]);
+    setDraftBands([...DEFAULT_EQ]);
     setIsEditingCurve(false);
     setShowCreator(false);
   };
@@ -341,7 +325,7 @@ export function PresetsTab() {
                 setShowCreator(false);
                 setIsEditingCurve(false);
               } else {
-                openCreatorWithBands(eqBands);
+                openCreatorWithBands(DEFAULT_EQ);
               }
             }}
             className="h-8 px-3.5 bg-[#f4f4f5] text-black hover:bg-white font-mono text-[10.5px] uppercase tracking-[0.06em] font-medium transition-colors cursor-pointer"
@@ -352,7 +336,7 @@ export function PresetsTab() {
           <div className="flex items-center gap-2 flex-wrap">
             <button
               type="button"
-              onClick={exportEqualizerApoConfig}
+              onClick={() => void exportEqualizerApoConfig()}
               className="h-7 px-2.5 border border-[#27272a] hover:border-[#f4f4f5] font-mono text-[9.5px] uppercase tracking-[0.08em] text-[#d4d4d8] hover:text-[#f4f4f5] cursor-pointer"
             >
               Export Equalizer APO

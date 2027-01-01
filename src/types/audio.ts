@@ -77,6 +77,9 @@ export interface TraceEntry {
   status: "ok" | "error";
 }
 
+/** Canonical 8 ISO/octave center frequencies in Hz shared by UI & all DSP exporters. */
+export const EQ_FREQUENCY_HZ = [63, 125, 250, 500, 1000, 2000, 4000, 8000] as const;
+
 export const EQ_FREQUENCIES = [
   "63Hz",
   "125Hz",
@@ -90,5 +93,5 @@ export const EQ_FREQUENCIES = [
 
 export const EQ_MIN_DB = -12;
 export const EQ_MAX_DB = 12;
-export const EQ_BAND_COUNT = EQ_FREQUENCIES.length;
+export const EQ_BAND_COUNT = EQ_FREQUENCY_HZ.length;
 export const DEFAULT_EQ = [0, 0, 0, 0, 0, 0, 0, 0] as const;

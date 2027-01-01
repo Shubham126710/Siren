@@ -1,4 +1,4 @@
-import { EQ_FREQUENCIES } from "../types/audio";
+import { EQ_FREQUENCIES, EQ_FREQUENCY_HZ, EQ_MAX_DB, EQ_MIN_DB } from "../types/audio";
 
 export interface EqBandRow {
   freqHz: number;
@@ -7,14 +7,13 @@ export interface EqBandRow {
   q: number;
 }
 
-const BAND_HZ: readonly number[] = [63, 125, 250, 500, 1000, 2000, 4000, 8000];
 const DEFAULT_PK_Q = 1.41;
 
 export function buildEqBandRows(bands: readonly number[]): EqBandRow[] {
-  return BAND_HZ.map((freqHz, idx) => ({
+  return EQ_FREQUENCY_HZ.map((freqHz, idx) => ({
     freqHz,
-    label: EQ_FREQUENCIES[idx] ?? `${freqHz}Hz`,
-    gainDb: Math.max(-12, Math.min(12, Number((bands[idx] ?? 0).toFixed(1)))),
+    label: EQ_FREQUENCIES[idx],
+    gainDb: Math.max(EQ_MIN_DB, Math.min(EQ_MAX_DB, Number((bands[idx] ?? 0).toFixed(1)))),
     q: DEFAULT_PK_Q,
   }));
 }
