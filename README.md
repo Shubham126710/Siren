@@ -85,20 +85,24 @@ Framing (matching [`samiifound/Earshot`](https://github.com/samiifound/Earshot))
       <sub><em>Authentication — dynamic hardware preview, Email/Password &amp; Google OAuth bridge, offline Guest mode.</em></sub>
     </td>
     <td width="50%" align="center">
-      <img src="./.github/assets/workspace.png" alt="Siren Overview — soundcore Q20i" width="100%" />
+      <img src="./.github/assets/workspace.png" alt="Siren Overview" width="100%" />
       <br />
-      <sub><em><code>01 / OVERVIEW</code> — zero-scroll viewport with live telemetry, tick-bar meters, and bottom 3-card strip.</em></sub>
+      <sub><em><code>01 / OVERVIEW</code> — zero-scroll viewport (<code>scrollHeight === clientHeight</code>), <code>Locate</code> trigger, segmented tick bars, and grounded 3-card strip (browser preview).</em></sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="./.github/assets/devices.png" alt="Siren Device — Dual Connections and Find My Device" width="100%" />
+      <br />
+      <sub><em><code>05 / DEVICE</code> — Dual Connections, Find My Device stereo locator (<code>High-Pitch</code> / <code>Play Tone</code> / <code>Ring Check</code>), and 2×2 Hardware Controls (browser preview).</em></sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="./.github/assets/presets.png" alt="Siren Presets — Inline 8-Band Curve Editor" width="100%" />
+      <br />
+      <sub><em><code>04 / PRESETS</code> — inline pointer-captured 8-band EQ curve editor with <code>Flat</code> reset and direct <code>Save</code> (no tab redirect).</em></sub>
     </td>
   </tr>
 </table>
-
-<p align="center">
-  <img src="./.github/assets/devices.png" alt="Siren Devices — Dual Connections and Hardware Controls" width="100%" />
-  <br />
-  <sub><em><code>05 / DEVICE</code> — active hardware card, Dual Connections multipoint routing, and on-device controls.</em></sub>
-</p>
-
-<sub><em>Note: Existing captures in <code>.github/assets/</code> reflect the <code>2080×1360</code> Retina layout prior to the <code>v0.3.2-alpha</code> Volume bar, Find My Device stereo locator, and inline <code>04 / PRESETS</code> curve editor additions.</em></sub>
 
 <h2 id="download">Download & Install</h2>
 
@@ -216,7 +220,7 @@ Siren/
     icons/                Generated native icons (icon.icns, icon.ico, PNGs from public/logo.png)
   hosting/                Firebase Hosting desktop Google OAuth bridge (siren-audio-hub.web.app)
   public/                 logo.png & devices/*.png
-  .github/assets/         README showcase screenshots (cover.png, auth.png, workspace.png, devices.png)
+  .github/assets/         README showcase screenshots (cover.png, auth.png, workspace.png, devices.png, presets.png)
   .github/workflows/      windows-build.yml (CI build & Release asset attachment)
 ```
 
