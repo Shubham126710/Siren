@@ -168,10 +168,9 @@
 
       .nav-links a:hover { color: var(--fg); }
 
-      /* ── Hero (tight centered copy + intentional masked showcase) ── */
+      /* ── Hero (tight centered copy + seamlessly dissolved preview) ── */
       .hero {
-        padding: 58px 0 44px;
-        border-bottom: 1px solid var(--hairline);
+        padding: 58px 0 0;
         text-align: center;
         overflow-x: clip;
       }
@@ -321,11 +320,14 @@
         position: relative;
         z-index: 1;
         margin: 0;
-        border: 1px solid rgba(255, 255, 255, 0.12);
-        border-radius: 8px;
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        border-bottom: none;
+        border-radius: 8px 8px 0 0;
         background: #000000;
         overflow: hidden;
         text-align: left;
+        -webkit-mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 1) 62%, rgba(0, 0, 0, 0) 100%);
+        mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 1) 62%, rgba(0, 0, 0, 0) 100%);
       }
 
       .window-chrome {
@@ -379,14 +381,15 @@
       }
 
       .window-screen img {
+        position: absolute;
+        left: 0;
+        top: -3%;
         display: block;
         width: 100%;
-        height: 100%;
+        height: 106%;
         object-fit: cover;
         object-position: top center;
         will-change: transform;
-        -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 62%, rgba(0, 0, 0, 0) 100%);
-        mask-image: linear-gradient(to bottom, #000 0%, #000 62%, rgba(0, 0, 0, 0) 100%);
       }
 
       .window-screen::after {
@@ -395,48 +398,32 @@
         left: 0;
         right: 0;
         bottom: 0;
-        height: 42%;
-        background: linear-gradient(to bottom, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, 0.85) 72%, #000000 100%);
+        height: 36%;
+        background: linear-gradient(to bottom, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, 0.72) 68%, #000000 100%);
         pointer-events: none;
       }
 
-      .hero-tour-row {
-        position: relative;
-        z-index: 2;
-        margin-top: 14px;
-        padding: 12px 16px;
-        border: 1px solid var(--hairline);
-        border-radius: 8px;
-        background: var(--surface);
+      .hero-gap {
+        margin: 44px 0 18px;
         display: flex;
         align-items: center;
-        justify-content: space-between;
-        gap: 16px;
-        font-family: var(--mono);
-        font-size: 10px;
-        letter-spacing: 0.1em;
-        text-transform: uppercase;
-        color: var(--dim);
-        transition: border-color 140ms ease, color 140ms ease, background 140ms ease;
+        justify-content: flex-start;
       }
 
-      .hero-tour-row:hover {
-        border-color: var(--hairline-strong);
-        background: var(--surface-elev);
-        color: #ffffff;
-      }
-
-      .hero-tour-row-meta {
-        color: var(--faint);
-        letter-spacing: 0.08em;
-      }
-
-      .hero-tour-row-cta {
-        color: var(--fg);
+      .hero-scroll-cue {
         display: inline-flex;
         align-items: center;
         gap: 8px;
-        white-space: nowrap;
+        font-family: var(--mono);
+        font-size: 10px;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: #71717a;
+        transition: color 120ms ease;
+      }
+
+      .hero-scroll-cue:hover {
+        color: var(--fg);
       }
 
       /* ── Generic Section Shell ── */
@@ -1055,13 +1042,13 @@
       @media (max-width: 560px) {
         .container { padding: 0 16px; }
         .topbar-inner { gap: 10px; }
-        .hero { padding: 40px 0 32px; }
+        .hero { padding: 40px 0 0; }
         .hero-eyebrow { font-size: 9px; letter-spacing: 0.1em; padding: 4px 8px; }
         .brand-sep, .brand-ver, .nav-hide-sm { display: none; }
         .nav-links { gap: 10px; font-size: 9px; letter-spacing: 0.08em; }
         .window-screen { max-height: 240px; }
-        .hero-tour-row { padding: 10px 12px; font-size: 9px; }
-        .hero-tour-row-meta { display: none; }
+        .hero-gap { margin: 32px 0 10px; }
+        .hero-scroll-cue { font-size: 9.5px; }
         .tour-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); overflow-x: visible; border-top: 1px solid var(--hairline); border-bottom: 1px solid var(--hairline); }
         .tour-tab { width: 100%; padding: 10px 8px; justify-content: center; border-bottom: none; border-right: 1px solid var(--hairline-soft); }
         .tour-tab:last-child { border-right: none; }
@@ -1171,12 +1158,11 @@
               />
             </div>
           </figure>
-          <a class="hero-tour-row" href="#tour">
-            <span class="hero-tour-row-meta">01 Overview · 02 Presets · 03 Device</span>
-            <span class="hero-tour-row-cta">
-              <span>Explore 01–03 Interface Tour</span>
-              <span aria-hidden="true">→</span>
-            </span>
+        </div>
+        <div class="hero-gap">
+          <a class="hero-scroll-cue" href="#tour">
+            <span aria-hidden="true">↓</span>
+            <span>Interface Tour</span>
           </a>
         </div>
       </section>
@@ -1700,12 +1686,12 @@ shasum -a 256 ~/Downloads/Siren_0.3.2-alpha_aarch64.dmg</pre>
               }
             );
 
-            // Subtle parallax scrub on the hero screenshot only (outer frame stays locked)
+            // Subtle parallax scrub on the hero screenshot only (outer hairline stays locked)
             gsap.fromTo(
               ".window-screen img",
-              { yPercent: -3 },
+              { yPercent: -2 },
               {
-                yPercent: 3,
+                yPercent: 2,
                 ease: "none",
                 scrollTrigger: {
                   trigger: ".hero-showcase",
