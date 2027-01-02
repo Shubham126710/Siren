@@ -1,0 +1,14 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Releases & Checksums
+    url: https://github.com/Shubham126710/Siren/releases
+    about: Download macOS (.dmg) and Windows (.exe) builds with SHA-256 checksums.
+  - name: Siren Companion Site
+    url: https://siren-audio-hub.web.app/
+    about: Overview, hardware compatibility matrix, and unsigned install guide.
+  - name: Privacy Policy
+    url: https://siren-audio-hub.web.app/privacy
+    about: Local-first storage details and optional Firebase cloud sync scope.
+  - name: Security Advisories
+    url: https://github.com/Shubham126710/Siren/security/advisories/new
+    about: Report security vulnerabilities privately instead of opening a public issue.

@@ -1,0 +1,102 @@
+name: Bug Report
+description: Report a crash, Bluetooth sync issue, UI glitch, or export problem in Siren.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting an issue in **Siren**. Please do **not** paste `.env` contents, tokens, or personal credentials.
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating System & Architecture
+      options:
+        - macOS (Apple Silicon / arm64)
+        - macOS (Intel / x64)
+        - Windows 11 (x64)
+        - Windows 10 (x64)
+        - Other
+    validations:
+      required: true
+
+  - type: input
+    id: os_version
+    attributes:
+      label: OS Version
+      placeholder: "e.g., macOS 15.2 or Windows 11 24H2"
+    validations:
+      required: true
+
+  - type: input
+    id: siren_version
+    attributes:
+      label: Siren Version
+      description: Found in `07 / Settings` or the installer filename.
+      placeholder: "v0.3.2-alpha"
+    validations:
+      required: true
+
+  - type: input
+    id: hardware
+    attributes:
+      label: Hardware Model & Firmware
+      placeholder: "e.g., soundcore Q20i (A3004, FW 00.26) or realme Buds T310 (FW 1.1.0.45)"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: connection_mode
+    attributes:
+      label: Connection Mode / Transport
+      options:
+        - Soundcore RFCOMM (ch.10)
+        - realme OPOv1 (ch.6)
+        - Generic Bluetooth (Read-Only OS Telemetry)
+        - Browser Preview (Non-Tauri)
+        - Offline / Disconnected
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: areas
+    attributes:
+      label: Affected Area(s)
+      options:
+        - label: Connection / Disconnect sync / Contention (`0xe00002bc` / `0xe00002e7`)
+        - label: Equalizer / Host DSP / Export (APO, AU Lab, JSON)
+        - label: Ambient Sound / ANC / Switches
+        - label: Find My Device / Stereo Locator
+        - label: Optional Firebase Auth / Cloud Firestore preset sync
+        - label: UI layout / Native menubar / Volume / Haptics
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce
+      placeholder: |
+        1. Connect device...
+        2. Open tab...
+        3. Click...
+    validations:
+      required: true
+
+  - type: textarea
+    id: behavior
+    attributes:
+      label: Expected vs. Actual Behavior
+      placeholder: |
+        Expected: ...
+        Actual: ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Local Logs / Diagnostics (Redacted)
+      description: |
+        Optional excerpt from `06 / Diagnostics` or terminal (`SIREN_BT_DEBUG=1` / `SIREN_BT_TRACE=1`).
+        Remove any tokens, email addresses, or personal identifiers before submitting.
+      render: text

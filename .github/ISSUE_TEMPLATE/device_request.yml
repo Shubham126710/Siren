@@ -1,0 +1,64 @@
+name: Device Support Request
+description: Request compatibility or protocol mapping for a Bluetooth headset or earbuds model.
+title: "[Device]: "
+labels: ["device-request"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Siren uses a modular multi-vendor transport registry. Share as much accurate detail as you have so we can classify your hardware honestly.
+
+  - type: input
+    id: brand_model
+    attributes:
+      label: Brand & Model Name
+      placeholder: "e.g., Soundcore Space One (A3035) or realme Buds Air 6"
+    validations:
+      required: true
+
+  - type: input
+    id: model_id
+    attributes:
+      label: Model ID / Hardware Revision (if known)
+      placeholder: "e.g., A3035, RMA2303, WH-1000XM5"
+
+  - type: dropdown
+    id: support_tier
+    attributes:
+      label: Expected Support Tier
+      description: Initial support starts conservative until live protocol ACKs are verified.
+      options:
+        - Verified (live protocol testing planned)
+        - Community-Tested
+        - Experimental (opt-in writes / probe)
+        - Read-Only OS Telemetry Fallback
+    validations:
+      required: true
+
+  - type: textarea
+    id: bt_notes
+    attributes:
+      label: Bluetooth / RFCOMM / SDP Notes (if known)
+      description: Mention any known RFCOMM channel numbers, vendor UUID128s, companion app names, or open-source protocol references.
+      placeholder: "e.g., Exposes SPP UUID ..., tested with ..."
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: Your Platform
+      options:
+        - macOS (Apple Silicon / arm64)
+        - macOS (Intel / x64)
+        - Windows 11 (x64)
+        - Windows 10 (x64)
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: testing
+    attributes:
+      label: Willingness to Test
+      options:
+        - label: I am willing to test unsigned alpha/beta builds and share redacted diagnostic logs
+        - label: I understand Siren is an independent open-source project and unverified writes are opt-in
+          required: true

@@ -107,16 +107,34 @@ Framing (matching [`samiifound/Earshot`](https://github.com/samiifound/Earshot))
 
 <h2 id="download">Download & Install</h2>
 
+- **Companion Site:** [siren-audio-hub.web.app](https://siren-audio-hub.web.app/) — downloads, compatibility matrix, and install guide.
 - **macOS (Apple Silicon `arm64`, macOS 11.0+):** Download `Siren_0.3.2-alpha_aarch64.dmg` from **[GitHub Releases (`v0.3.2-alpha`)](https://github.com/Shubham126710/Siren/releases/tag/v0.3.2-alpha)** and drag **Siren.app** into **Applications**.
 - **Windows (x64):** Download `Siren_0.3.2-alpha_x64-setup.exe` from **[GitHub Releases (`v0.3.2-alpha`)](https://github.com/Shubham126710/Siren/releases/tag/v0.3.2-alpha)** (built via **[GitHub Actions (`windows-latest`)](https://github.com/Shubham126710/Siren/actions/workflows/windows-build.yml)**; MSI packages build on numeric `X.Y.Z` versions).
 
-> **First-launch notes (unsigned preview):**
-> - **macOS:** Right-click `/Applications/Siren.app` → **Open** → **Open**, or run:
->   ```bash
->   xattr -cr /Applications/Siren.app
->   ```
->   Grant **Bluetooth** access when prompted.
-> - **Windows:** Click **More info → Run anyway** if SmartScreen prompts.
+### Unsigned Builds (Important)
+
+Siren binaries are **explicitly unsigned** (no paid Apple Developer ID notarization or Windows EV code-signing certificate). Always verify the downloaded file's SHA-256 checksum against the GitHub Release notes before launching.
+
+- **macOS (Gatekeeper quarantine):**
+  macOS flags unsigned apps downloaded from the internet as *"damaged"* or *"cannot be opened because the developer cannot be verified."*
+  1. **System Settings:** Try opening `Siren.app`, then go to **System Settings → Privacy & Security** and click **Open Anyway** (or right-click `/Applications/Siren.app` → **Open**).
+  2. **Terminal alternative** (clears quarantine attribute only):
+     ```bash
+     xattr -cr /Applications/Siren.app
+     ```
+  3. **Verify SHA-256:**
+     ```bash
+     shasum -a 256 ~/Downloads/Siren_0.3.2-alpha_aarch64.dmg
+     ```
+  Grant **Bluetooth** permission when prompted.
+
+- **Windows (SmartScreen):**
+  Windows Defender SmartScreen warns for newly published unsigned installers.
+  1. Click **More info** → **Run anyway** if you verified the checksum.
+  2. **Verify SHA-256 in PowerShell:**
+     ```powershell
+     Get-FileHash "$HOME\Downloads\Siren_0.3.2-alpha_x64-setup.exe" -Algorithm SHA256
+     ```
 
 ### OAuth Bridge & Privacy Notes
 - Desktop Google Sign-In uses a one-shot local `127.0.0.1:0` loopback callback paired with [`https://siren-audio-hub.web.app/auth/desktop`](https://siren-audio-hub.web.app/auth/desktop) (no client secrets bundled in the app).

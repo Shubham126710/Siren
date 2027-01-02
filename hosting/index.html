@@ -3,35 +3,695 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Siren</title>
+    <meta name="referrer" content="no-referrer" />
+    <meta
+      name="description"
+      content="Siren — open-source, local-first desktop acoustic control hub for Bluetooth headphones and earbuds on macOS and Windows."
+    />
+    <link rel="icon" type="image/png" href="/logo.png" />
+    <title>Siren — Desktop Acoustic Control Hub</title>
     <style>
+      :root {
+        color-scheme: dark;
+        --bg: #000000;
+        --surface: #050506;
+        --surface-elev: #0a0a0c;
+        --fg: #f4f4f5;
+        --muted: #a1a1aa;
+        --dim: #71717a;
+        --faint: #52525b;
+        --hairline: #1c1c1f;
+        --hairline-strong: #2e2e33;
+        --lavender: #e6dff1;
+        --lavender-border: rgba(230, 223, 241, 0.28);
+        --lavender-tint: rgba(230, 223, 241, 0.06);
+        --sans: -apple-system, BlinkMacSystemFont, "DM Sans", "Inter", "Segoe UI", sans-serif;
+        --mono: ui-monospace, "DM Mono", SFMono-Regular, Menlo, monospace;
+      }
+
+      * { box-sizing: border-box; }
+
       html, body {
         margin: 0;
-        height: 100%;
-        background: #000000;
-        color: #f4f4f5;
-        font-family: -apple-system, BlinkMacSystemFont, "Inter", sans-serif;
+        min-height: 100%;
+        background: var(--bg);
+        color: var(--fg);
+        font-family: var(--sans);
+        -webkit-font-smoothing: antialiased;
+        line-height: 1.55;
+      }
+
+      a {
+        color: inherit;
+        text-decoration: none;
+      }
+
+      .container {
+        max-width: 960px;
+        margin: 0 auto;
+        padding: 0 24px;
+      }
+
+      /* Top Navigation */
+      .topbar {
+        border-bottom: 1px solid var(--hairline);
+        background: var(--bg);
+        position: sticky;
+        top: 0;
+        z-index: 20;
+      }
+
+      .topbar-inner {
+        height: 58px;
         display: flex;
-        flex-direction: column;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+      }
+
+      .brand {
+        display: inline-flex;
+        align-items: center;
+        gap: 11px;
+      }
+
+      .brand-mark {
+        width: 30px;
+        height: 30px;
+        border-radius: 7px;
+        overflow: hidden;
+        border: 1px solid var(--hairline-strong);
+        background: var(--lavender);
+        display: inline-flex;
+        flex-shrink: 0;
+      }
+
+      .brand-mark img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        display: block;
+      }
+
+      .brand-name {
+        font-size: 13px;
+        font-weight: 800;
+        letter-spacing: 0.26em;
+        text-transform: uppercase;
+        color: #ffffff;
+      }
+
+      .nav-links {
+        display: inline-flex;
+        align-items: center;
+        gap: 20px;
+        font-family: var(--mono);
+        font-size: 10.5px;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+        color: var(--dim);
+      }
+
+      .nav-links a:hover {
+        color: var(--fg);
+      }
+
+      /* Hero */
+      .hero {
+        padding: 72px 0 56px;
+        border-bottom: 1px solid var(--hairline);
+        display: grid;
+        grid-template-columns: 1fr auto;
+        gap: 40px;
+        align-items: center;
+      }
+
+      .eyebrow {
+        font-family: var(--mono);
+        font-size: 10px;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: var(--lavender);
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        margin-bottom: 18px;
+      }
+
+      .eyebrow-dot {
+        width: 6px;
+        height: 6px;
+        background: var(--lavender);
+        display: inline-block;
+      }
+
+      h1 {
+        margin: 0;
+        font-size: clamp(32px, 5vw, 48px);
+        font-weight: 600;
+        letter-spacing: -0.038em;
+        line-height: 1.06;
+        color: #ffffff;
+        max-width: 620px;
+      }
+
+      .lead {
+        margin: 18px 0 0;
+        font-size: 15.5px;
+        color: var(--muted);
+        max-width: 560px;
+        line-height: 1.6;
+      }
+
+      .cta-row {
+        margin-top: 28px;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+      }
+
+      .btn {
+        display: inline-flex;
         align-items: center;
         justify-content: center;
-        gap: 20px;
+        gap: 8px;
+        height: 40px;
+        padding: 0 18px;
+        font-family: var(--mono);
+        font-size: 11px;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        border: 1px solid var(--hairline-strong);
+        background: var(--bg);
+        color: var(--fg);
+        transition: border-color 140ms ease, background 140ms ease;
       }
-      a.cta { color: #f4f4f5; text-decoration: none; border: 1px solid #27272a; padding: 8px 14px; font-family: ui-monospace, monospace; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; }
-      a.cta:hover { border-color: #f4f4f5; }
-      footer { display: inline-flex; align-items: center; gap: 10px; font-family: ui-monospace, monospace; font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; color: #52525b; }
-      footer a { color: #71717a; text-decoration: none; }
-      footer a:hover { color: #f4f4f5; }
+
+      .btn:hover {
+        border-color: var(--fg);
+        background: var(--surface-elev);
+      }
+
+      .btn-primary {
+        background: var(--lavender);
+        border-color: var(--lavender);
+        color: #000000;
+        font-weight: 600;
+      }
+
+      .btn-primary:hover {
+        background: #ffffff;
+        border-color: #ffffff;
+      }
+
+      .unsigned-note {
+        margin-top: 16px;
+        font-family: var(--mono);
+        font-size: 10px;
+        letter-spacing: 0.06em;
+        color: var(--dim);
+      }
+
+      .unsigned-note a {
+        color: var(--lavender);
+        border-bottom: 1px solid var(--lavender-border);
+      }
+
+      .hero-tile {
+        width: 176px;
+        height: 176px;
+        border: 1px solid var(--lavender-border);
+        background: var(--lavender);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+      }
+
+      .hero-tile img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        display: block;
+      }
+
+      /* Sections */
+      section.block {
+        padding: 56px 0;
+        border-bottom: 1px solid var(--hairline);
+      }
+
+      .section-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 12px;
+        margin-bottom: 24px;
+      }
+
+      .section-kicker {
+        font-family: var(--mono);
+        font-size: 10px;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: var(--dim);
+        margin: 0 0 6px;
+      }
+
+      h2 {
+        margin: 0;
+        font-size: 22px;
+        font-weight: 500;
+        letter-spacing: -0.025em;
+        color: #ffffff;
+      }
+
+      /* Capabilities hairline grid */
+      .cap-grid {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 1px;
+        background: var(--hairline);
+        border: 1px solid var(--hairline);
+      }
+
+      .cap-cell {
+        background: var(--bg);
+        padding: 22px 20px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+
+      .cap-idx {
+        font-family: var(--mono);
+        font-size: 10px;
+        color: var(--lavender);
+        letter-spacing: 0.12em;
+      }
+
+      .cap-title {
+        font-size: 14.5px;
+        font-weight: 500;
+        color: var(--fg);
+        letter-spacing: -0.015em;
+        margin: 0;
+      }
+
+      .cap-desc {
+        font-size: 13px;
+        color: var(--muted);
+        margin: 0;
+        line-height: 1.5;
+      }
+
+      /* Compatibility Matrix */
+      .table-wrap {
+        border: 1px solid var(--hairline);
+        overflow-x: auto;
+      }
+
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 13px;
+      }
+
+      th, td {
+        text-align: left;
+        padding: 13px 16px;
+        border-bottom: 1px solid var(--hairline);
+        vertical-align: top;
+      }
+
+      tr:last-child td { border-bottom: none; }
+
+      th {
+        font-family: var(--mono);
+        font-size: 9.5px;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        color: var(--dim);
+        background: var(--surface);
+        font-weight: 500;
+      }
+
+      td { color: var(--muted); }
+      td strong { color: var(--fg); font-weight: 500; }
+
+      .badge {
+        display: inline-flex;
+        align-items: center;
+        padding: 2px 7px;
+        font-family: var(--mono);
+        font-size: 9px;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+        border: 1px solid var(--hairline-strong);
+        color: var(--muted);
+        white-space: nowrap;
+      }
+
+      .badge-verified {
+        border-color: var(--lavender-border);
+        background: var(--lavender-tint);
+        color: var(--lavender);
+      }
+
+      .badge-exp {
+        border-color: #3f2a0f;
+        color: #fbbf24;
+      }
+
+      /* Unsigned Install Guide */
+      .install-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 1px;
+        background: var(--hairline);
+        border: 1px solid var(--hairline);
+      }
+
+      .install-card {
+        background: var(--bg);
+        padding: 22px 20px;
+      }
+
+      .install-card h3 {
+        margin: 0 0 10px;
+        font-size: 14.5px;
+        font-weight: 500;
+        color: var(--fg);
+      }
+
+      .install-card p, .install-card li {
+        font-size: 13px;
+        color: var(--muted);
+        margin: 0 0 8px;
+      }
+
+      .install-card ol {
+        margin: 0;
+        padding-left: 18px;
+      }
+
+      pre {
+        margin: 10px 0 0;
+        padding: 10px 12px;
+        background: var(--surface);
+        border: 1px solid var(--hairline);
+        font-family: var(--mono);
+        font-size: 11px;
+        color: var(--fg);
+        overflow-x: auto;
+        white-space: pre;
+      }
+
+      /* Footer */
+      footer {
+        padding: 28px 0 40px;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        font-family: var(--mono);
+        font-size: 10px;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+        color: var(--faint);
+      }
+
+      footer nav {
+        display: inline-flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 12px;
+      }
+
+      footer a { color: var(--dim); }
+      footer a:hover { color: var(--lavender); }
+
+      @media (max-width: 780px) {
+        .hero { grid-template-columns: 1fr; padding: 48px 0 40px; }
+        .hero-tile { width: 120px; height: 120px; order: -1; }
+        .cap-grid { grid-template-columns: 1fr; }
+        .install-grid { grid-template-columns: 1fr; }
+        .nav-links { gap: 12px; font-size: 9.5px; }
+      }
     </style>
   </head>
   <body>
-    <a class="cta" href="/auth/desktop">Open Desktop Auth Bridge</a>
-    <footer>
-      <a href="/privacy">Privacy</a>
-      <span>·</span>
-      <a href="/terms">Terms</a>
-      <span>·</span>
-      <a href="https://github.com/Shubham126710/Siren" target="_blank" rel="noopener noreferrer">GitHub</a>
-    </footer>
+    <header class="topbar">
+      <div class="container topbar-inner">
+        <a class="brand" href="/">
+          <span class="brand-mark" aria-hidden="true">
+            <img src="/logo-lavender.png" alt="Siren" width="30" height="30" />
+          </span>
+          <span class="brand-name">Siren</span>
+        </a>
+        <nav class="nav-links" aria-label="Primary">
+          <a href="#capabilities">Capabilities</a>
+          <a href="#hardware">Hardware</a>
+          <a href="#unsigned">Install</a>
+          <a href="https://github.com/Shubham126710/Siren" target="_blank" rel="noopener noreferrer">GitHub</a>
+        </nav>
+      </div>
+    </header>
+
+    <main class="container">
+      <!-- Hero -->
+      <section class="hero">
+        <div>
+          <p class="eyebrow">
+            <span class="eyebrow-dot" aria-hidden="true"></span>
+            v0.3.2-alpha · Open Source · Local-First
+          </p>
+          <h1>Precision acoustic control for desktop.</h1>
+          <p class="lead">
+            A matte-black, zero-telemetry desktop hub for Bluetooth headphones and earbuds on macOS and Windows. Native RFCOMM control, inline 8-band EQ with host DSP export, stereo Find My Device, and optional Firestore preset sync.
+          </p>
+          <div class="cta-row">
+            <a
+              class="btn btn-primary"
+              href="https://github.com/Shubham126710/Siren/releases/tag/v0.3.2-alpha"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Download macOS (.dmg)
+            </a>
+            <a
+              class="btn"
+              href="https://github.com/Shubham126710/Siren/releases/tag/v0.3.2-alpha"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Download Windows (.exe)
+            </a>
+            <a
+              class="btn"
+              href="https://github.com/Shubham126710/Siren"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Source on GitHub
+            </a>
+          </div>
+          <p class="unsigned-note">
+            Explicitly unsigned preview builds (no ads, zero analytics, no background tracking).
+            <a href="#unsigned">Read Gatekeeper / SmartScreen &amp; SHA-256 notes →</a>
+          </p>
+        </div>
+
+        <div class="hero-tile" aria-hidden="true">
+          <img src="/logo-lavender.png" alt="Siren lavender mark" width="176" height="176" />
+        </div>
+      </section>
+
+      <!-- Core Capabilities -->
+      <section id="capabilities" class="block">
+        <div class="section-head">
+          <div>
+            <p class="section-kicker">01 · Capabilities</p>
+            <h2>Built for honest hardware control</h2>
+          </div>
+        </div>
+
+        <div class="cap-grid">
+          <article class="cap-cell">
+            <span class="cap-idx">01</span>
+            <h3 class="cap-title">Live Battery &amp; Link Telemetry</h3>
+            <p class="cap-desc">
+              Real-time OS disconnect sync (including headsets dropped from macOS <code>pairedDevices</code>), per-bud levels, firmware, and dynamic listening-time estimates.
+            </p>
+          </article>
+
+          <article class="cap-cell">
+            <span class="cap-idx">02</span>
+            <h3 class="cap-title">Native RFCOMM &amp; OPOv1</h3>
+            <p class="cap-desc">
+              Direct macOS <code>IOBluetooth</code> and Windows WinRT sockets with serialized mutexes, jittered contention backoff, and dynamic <code>Audio → Switch Device</code> menus.
+            </p>
+          </article>
+
+          <article class="cap-cell">
+            <span class="cap-idx">03</span>
+            <h3 class="cap-title">Inline 8-Band EQ &amp; Export</h3>
+            <p class="cap-desc">
+              Drag curve nodes directly inside <code>04 / Presets</code> with zero tab redirects. Export Equalizer APO (<code>.txt</code>), AU Lab summaries, or <code>siren.eq.v1</code> JSON.
+            </p>
+          </article>
+
+          <article class="cap-cell">
+            <span class="cap-idx">04</span>
+            <h3 class="cap-title">Taptic Volume Control</h3>
+            <p class="cap-desc">
+              Async coalesced CoreAudio / <code>IAudioEndpointVolume</code> segmented tick-bar with macOS Taptic Engine detents and zero drag lag.
+            </p>
+          </article>
+
+          <article class="cap-cell">
+            <span class="cap-idx">05</span>
+            <h3 class="cap-title">Find My Device Locator</h3>
+            <p class="cap-desc">
+              Local-first <code>last_seen</code> breadcrumbs and boosted stereo chimes (<code>L/R/Both</code>, brickwall limiter, 30s auto-stop, <code>0x1B</code> Spatial pause/restore).
+            </p>
+          </article>
+
+          <article class="cap-cell">
+            <span class="cap-idx">06</span>
+            <h3 class="cap-title">Optional Cloud Preset Sync</h3>
+            <p class="cap-desc">
+              100% offline Guest mode by default. Sign in optionally for two-way Cloud Firestore preset sync (LWW + <code>deletedAt</code> tombstones) under owner-only rules.
+            </p>
+          </article>
+        </div>
+      </section>
+
+      <!-- Hardware Compatibility Matrix -->
+      <section id="hardware" class="block">
+        <div class="section-head">
+          <div>
+            <p class="section-kicker">02 · Hardware Matrix</p>
+            <h2>Supported devices &amp; honest status</h2>
+          </div>
+          <a
+            class="btn"
+            href="https://github.com/Shubham126710/Siren/issues/new?template=device_request.yml"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Request a Device
+          </a>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Device</th>
+                <th>Protocol / Transport</th>
+                <th>Tier</th>
+                <th>Notes</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>soundcore Q20i (A3004)</strong></td>
+                <td>Soundcore RFCOMM (<code>ch.10</code>)</td>
+                <td><span class="badge badge-verified">Verified</span></td>
+                <td>Live on macOS (battery, FW, ANC/Normal/Transparency, 8-band EQ, Dual Connections). Windows WinRT CI-built; live check pending.</td>
+              </tr>
+              <tr>
+                <td><strong>realme Buds T310 (RMA2303)</strong></td>
+                <td>OPOv1 RFCOMM (<code>ch.6</code>)</td>
+                <td><span class="badge badge-verified">Verified</span></td>
+                <td>Live ANC (<code>0x0404</code>), L/R battery, FW <code>1.1.0.45</code>, multipoint list &amp; EQ ID readback. Custom EQ via Host DSP / APO export; extended writes opt-in.</td>
+              </tr>
+              <tr>
+                <td><strong>Community-Tested Models</strong></td>
+                <td>Multi-vendor registry</td>
+                <td><span class="badge">Community-Tested</span></td>
+                <td>No additional community-verified reports logged yet — submit your findings via the Device Request template.</td>
+              </tr>
+              <tr>
+                <td><strong>Space Q45 · Life Q30 · Liberty 4 NC</strong></td>
+                <td>Soundcore RFCOMM</td>
+                <td><span class="badge badge-exp">Experimental</span></td>
+                <td>Mapped in registry; awaiting live hardware verification.</td>
+              </tr>
+              <tr>
+                <td><strong>Other Bluetooth Headsets</strong></td>
+                <td><code>generic_bt</code> fallback</td>
+                <td><span class="badge">Read-Only</span></td>
+                <td>OS battery &amp; connection telemetry where exposed; refuses mutating writes.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Unsigned Build Install Guide -->
+      <section id="unsigned" class="block">
+        <div class="section-head">
+          <div>
+            <p class="section-kicker">03 · Unsigned Builds</p>
+            <h2>First-launch verification &amp; install guide</h2>
+          </div>
+          <a
+            class="btn"
+            href="https://github.com/Shubham126710/Siren/releases"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            View SHA-256 Checksums
+          </a>
+        </div>
+
+        <div class="install-grid">
+          <div class="install-card">
+            <h3>macOS (Apple Silicon · Gatekeeper)</h3>
+            <p>
+              Siren is distributed without a paid Apple Developer ID notarization certificate. macOS flags unsigned downloads as unverified until you allow them explicitly.
+            </p>
+            <ol>
+              <li>Drag <code>Siren.app</code> from the <code>.dmg</code> into <strong>Applications</strong>.</li>
+              <li>Attempt to open it, then go to <strong>System Settings → Privacy &amp; Security → Open Anyway</strong> (or right-click → <strong>Open</strong>).</li>
+              <li>Alternatively, clear only the quarantine attribute in Terminal:</li>
+            </ol>
+            <pre>xattr -cr /Applications/Siren.app
+shasum -a 256 ~/Downloads/Siren_0.3.2-alpha_aarch64.dmg</pre>
+          </div>
+
+          <div class="install-card">
+            <h3>Windows (x64 · SmartScreen)</h3>
+            <p>
+              Siren installers are built on GitHub Actions without an EV code-signing certificate, so Windows Defender SmartScreen may show a warning on first run.
+            </p>
+            <ol>
+              <li>Verify the downloaded installer's SHA-256 hash matches the GitHub Release notes.</li>
+              <li>Click <strong>More info → Run anyway</strong> when SmartScreen prompts.</li>
+            </ol>
+            <pre>Get-FileHash "$HOME\Downloads\Siren_0.3.2-alpha_x64-setup.exe" -Algorithm SHA256</pre>
+          </div>
+        </div>
+      </section>
+
+      <footer>
+        <span>siren-audio-hub.web.app · MIT License</span>
+        <nav aria-label="Footer">
+          <a href="/privacy">Privacy</a>
+          <span>·</span>
+          <a href="/terms">Terms</a>
+          <span>·</span>
+          <a href="/auth/desktop">Auth Bridge</a>
+          <span>·</span>
+          <a href="https://github.com/Shubham126710/Siren/releases" target="_blank" rel="noopener noreferrer">Checksums</a>
+          <span>·</span>
+          <a href="https://github.com/Shubham126710/Siren" target="_blank" rel="noopener noreferrer">GitHub</a>
+        </nav>
+      </footer>
+    </main>
   </body>
 </html>
