@@ -18,14 +18,15 @@
 
   <p align="center">
     <sub>
+      <a href="https://siren-audio-hub.web.app">Website</a> &nbsp;·&nbsp;
+      <a href="#download">Download (.dmg / .exe)</a> &nbsp;·&nbsp;
+      <a href="https://github.com/Shubham126710/Siren/releases">Releases</a> &nbsp;·&nbsp;
+      <a href="https://siren-audio-hub.web.app/privacy">Privacy</a> &nbsp;·&nbsp;
+      <a href="https://siren-audio-hub.web.app/terms">Terms</a> &nbsp;·&nbsp;
       <a href="#overview">Overview</a> &nbsp;·&nbsp;
-      <a href="#highlights">Highlights</a> &nbsp;·&nbsp;
       <a href="#hardware">Hardware</a> &nbsp;·&nbsp;
       <a href="#screenshots">Screenshots</a> &nbsp;·&nbsp;
-      <a href="#download">Download</a> &nbsp;·&nbsp;
-      <a href="#architecture">Architecture</a> &nbsp;·&nbsp;
-      <a href="#shortcuts">Shortcuts</a> &nbsp;·&nbsp;
-      <a href="#getting-started">Getting Started</a>
+      <a href="#architecture">Architecture</a>
     </sub>
   </p>
 </div>
@@ -107,7 +108,7 @@ Framing (matching [`samiifound/Earshot`](https://github.com/samiifound/Earshot))
 
 <h2 id="download">Download & Install</h2>
 
-- **Companion Site:** [siren-audio-hub.web.app](https://siren-audio-hub.web.app/) — downloads, compatibility matrix, and install guide.
+- **Landing Page:** Visit **[siren-audio-hub.web.app](https://siren-audio-hub.web.app)** for the interactive interface tour, hardware compatibility matrix, and unsigned-build Gatekeeper / SmartScreen verification steps.
 - **macOS (Apple Silicon `arm64`, macOS 11.0+):** Download `Siren_0.3.2-alpha_aarch64.dmg` from **[GitHub Releases (`v0.3.2-alpha`)](https://github.com/Shubham126710/Siren/releases/tag/v0.3.2-alpha)** and drag **Siren.app** into **Applications**.
 - **Windows (x64):** Download `Siren_0.3.2-alpha_x64-setup.exe` from **[GitHub Releases (`v0.3.2-alpha`)](https://github.com/Shubham126710/Siren/releases/tag/v0.3.2-alpha)** (built via **[GitHub Actions (`windows-latest`)](https://github.com/Shubham126710/Siren/actions/workflows/windows-build.yml)**; MSI packages build on numeric `X.Y.Z` versions).
 
