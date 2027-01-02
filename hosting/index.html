@@ -16,6 +16,8 @@
       rel="stylesheet"
     />
     <title>Siren — Desktop Acoustic Control Hub</title>
+    <script defer src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/gsap.min.js"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/ScrollTrigger.min.js"></script>
     <style>
       :root {
         color-scheme: dark;
@@ -297,11 +299,12 @@
         color: var(--accent);
       }
 
-      /* Ambient matte halo + deliberate masked hero showcase */
+      /* Ambient matte halo + deliberate masked hero showcase aligned flush with tour */
       .hero-showcase {
         position: relative;
         margin: 34px auto 0;
-        max-width: 920px;
+        width: 100%;
+        max-width: 100%;
       }
 
       .hero-showcase::before {
@@ -319,8 +322,7 @@
         z-index: 1;
         margin: 0;
         border: 1px solid rgba(255, 255, 255, 0.12);
-        border-bottom: none;
-        border-radius: 10px 10px 0 0;
+        border-radius: 8px;
         background: #000000;
         overflow: hidden;
         text-align: left;
@@ -370,7 +372,7 @@
         display: block;
         width: 100%;
         aspect-ratio: 16 / 9;
-        max-height: 440px;
+        max-height: 460px;
         background: #000000;
         overflow: hidden;
         cursor: zoom-in;
@@ -382,46 +384,73 @@
         height: 100%;
         object-fit: cover;
         object-position: top center;
-        -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 68%, rgba(0, 0, 0, 0) 100%);
-        mask-image: linear-gradient(to bottom, #000 0%, #000 68%, rgba(0, 0, 0, 0) 100%);
+        will-change: transform;
+        -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 62%, rgba(0, 0, 0, 0) 100%);
+        mask-image: linear-gradient(to bottom, #000 0%, #000 62%, rgba(0, 0, 0, 0) 100%);
       }
 
-      .hero-fade {
+      .window-screen::after {
+        content: "";
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        height: 42%;
+        background: linear-gradient(to bottom, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, 0.85) 72%, #000000 100%);
+        pointer-events: none;
+      }
+
+      .hero-tour-row {
         position: relative;
         z-index: 2;
-        margin-top: -42px;
-        padding-top: 22px;
+        margin-top: 14px;
+        padding: 12px 16px;
+        border: 1px solid var(--hairline);
+        border-radius: 8px;
+        background: var(--surface);
         display: flex;
         align-items: center;
-        justify-content: center;
-        background: linear-gradient(to bottom, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, 0.92) 60%, #000000 100%);
+        justify-content: space-between;
+        gap: 16px;
+        font-family: var(--mono);
+        font-size: 10px;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+        color: var(--dim);
+        transition: border-color 140ms ease, color 140ms ease, background 140ms ease;
       }
 
-      .hero-tour-link {
+      .hero-tour-row:hover {
+        border-color: var(--hairline-strong);
+        background: var(--surface-elev);
+        color: #ffffff;
+      }
+
+      .hero-tour-row-meta {
+        color: var(--faint);
+        letter-spacing: 0.08em;
+      }
+
+      .hero-tour-row-cta {
+        color: var(--fg);
         display: inline-flex;
         align-items: center;
         gap: 8px;
-        padding: 5px 12px;
-        font-family: var(--mono);
-        font-size: 10px;
-        letter-spacing: 0.12em;
-        text-transform: uppercase;
-        color: var(--muted);
-        background: rgba(5, 5, 6, 0.9);
-        border: 1px solid var(--hairline-strong);
-        border-radius: 4px;
-        transition: color 120ms ease, border-color 120ms ease;
-      }
-
-      .hero-tour-link:hover {
-        color: #ffffff;
-        border-color: var(--fg);
+        white-space: nowrap;
       }
 
       /* ── Generic Section Shell ── */
       section.block {
+        position: relative;
         padding: 56px 0;
-        border-bottom: 1px solid var(--hairline);
+      }
+
+      .section-rule {
+        display: block;
+        width: 100%;
+        height: 1px;
+        background: var(--hairline);
+        transform-origin: left center;
       }
 
       .section-head {
@@ -555,7 +584,6 @@
         height: 100%;
         object-fit: cover;
         object-position: top center;
-        transition: opacity 160ms ease;
       }
 
       .tour-zoom-btn {
@@ -974,13 +1002,13 @@
         .brand-sep, .brand-ver, .nav-hide-sm { display: none; }
         .nav-links { gap: 10px; font-size: 9px; letter-spacing: 0.08em; }
         .window-screen { max-height: 240px; }
-        .hero-fade { margin-top: -32px; padding-top: 16px; }
-        .tour-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); overflow-x: visible; border-top: 1px solid var(--hairline); border-bottom: 1px solid var(--hairline); }
-        .tour-tab { width: 100%; padding: 10px 8px; justify-content: flex-start; border-bottom: 1px solid var(--hairline-soft); border-right: 1px solid var(--hairline-soft); }
-        .tour-tab:nth-child(2n) { border-right: none; }
-        .tour-tab:nth-last-child(-n+2) { border-bottom: none; }
-        .tour-tab[aria-selected="true"]::before { left: 0; right: auto; top: 8px; bottom: 8px; width: 2px; height: auto; }
-        .tour-tab .keycap-dark { display: none; }
+        .hero-tour-row { padding: 10px 12px; font-size: 9px; }
+        .hero-tour-row-meta { display: none; }
+        .tour-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); overflow-x: visible; border-top: 1px solid var(--hairline); border-bottom: 1px solid var(--hairline); }
+        .tour-tab { width: 100%; padding: 10px 8px; justify-content: center; border-bottom: none; border-right: 1px solid var(--hairline-soft); }
+        .tour-tab:last-child { border-right: none; }
+        .tour-tab[aria-selected="true"]::before { left: 8px; right: 8px; top: auto; bottom: 0; width: auto; height: 2px; }
+        .tour-tab-label { font-size: 11.5px; gap: 6px; }
         .tour-zoom-btn { display: none; }
         .cap-grid { grid-template-columns: 1fr; }
         .window-meta { display: none; }
@@ -1074,7 +1102,7 @@
               <span class="window-title">Siren — 01 / Overview</span>
               <span class="window-meta">1040 × 680</span>
             </div>
-            <div class="window-screen" id="hero-preview" role="button" tabindex="0" aria-label="Open Overview screenshot full size">
+          <div class="window-screen" id="hero-preview" role="button" tabindex="0" aria-label="Open Overview screenshot full size">
               <img
                 src="/assets/workspace.png"
                 alt="Siren 01 / Overview window showing headphone render, segmented BATTERY / SIGNAL / VOLUME tick bars, and 3-column telemetry strip"
@@ -1083,12 +1111,13 @@
               />
             </div>
           </figure>
-          <div class="hero-fade">
-            <a class="hero-tour-link" href="#tour">
-              <span>View Full Tour</span>
-              <span aria-hidden="true">↓</span>
-            </a>
-          </div>
+          <a class="hero-tour-row" href="#tour">
+            <span class="hero-tour-row-meta">01 Overview · 02 Presets · 03 Device</span>
+            <span class="hero-tour-row-cta">
+              <span>Explore 01–03 Interface Tour</span>
+              <span aria-hidden="true">→</span>
+            </span>
+          </a>
         </div>
       </section>
 
@@ -1119,7 +1148,6 @@
                   <span class="tour-tab-num">01</span>
                   <span>Overview</span>
                 </span>
-                <span class="keycap-dark">⌘1</span>
               </button>
 
               <button
@@ -1136,7 +1164,6 @@
                   <span class="tour-tab-num">02</span>
                   <span>Presets</span>
                 </span>
-                <span class="keycap-dark">⌘4</span>
               </button>
 
               <button
@@ -1153,24 +1180,6 @@
                   <span class="tour-tab-num">03</span>
                   <span>Device</span>
                 </span>
-                <span class="keycap-dark">⌘5</span>
-              </button>
-
-              <button
-                type="button"
-                role="tab"
-                class="tour-tab"
-                aria-selected="false"
-                data-src="/assets/auth.png"
-                data-alt="Siren Auth — dynamic hardware preview with Email/Password, Google OAuth bridge, and Guest mode"
-                data-label="04 / Auth"
-                data-caption="Optional Firebase Auth browser bridge, dynamic device preview, and offline Guest mode."
-              >
-                <span class="tour-tab-label">
-                  <span class="tour-tab-num">04</span>
-                  <span>Auth</span>
-                </span>
-                <span class="keycap-dark">⌘K</span>
               </button>
             </div>
           </aside>
@@ -1196,6 +1205,7 @@
           </div>
         </div>
       </section>
+      <span class="section-rule" aria-hidden="true"></span>
 
       <!-- 02 · Capabilities -->
       <section id="capabilities" class="block">
@@ -1286,6 +1296,7 @@
           </article>
         </div>
       </section>
+      <span class="section-rule" aria-hidden="true"></span>
 
       <!-- 03 · Hardware Compatibility Matrix -->
       <section id="hardware" class="block">
@@ -1349,6 +1360,7 @@
           </table>
         </div>
       </section>
+      <span class="section-rule" aria-hidden="true"></span>
 
       <!-- 04 · Unsigned Build Install Guide -->
       <section id="unsigned" class="block">
@@ -1397,6 +1409,7 @@ shasum -a 256 ~/Downloads/Siren_0.3.2-alpha_aarch64.dmg</pre>
           </div>
         </div>
       </section>
+      <span class="section-rule" aria-hidden="true"></span>
 
       <footer>
         <span>siren-audio-hub.web.app · MIT License</span>
@@ -1463,6 +1476,21 @@ shasum -a 256 ~/Downloads/Siren_0.3.2-alpha_aarch64.dmg</pre>
         let activeSrc = img.getAttribute("src");
         let lbIdx = activeIdx;
         let lastFocused = null;
+        const reduceMotion = () =>
+          window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+        const animateTourSwap = () => {
+          if (reduceMotion() || typeof window.gsap === "undefined") {
+            img.style.opacity = "1";
+            img.style.transform = "";
+            return;
+          }
+          window.gsap.fromTo(
+            img,
+            { opacity: 0.35, x: 8 },
+            { opacity: 1, x: 0, duration: 0.25, ease: "power2.out", overwrite: true }
+          );
+        };
 
         const activate = (idx) => {
           const tab = tabs[idx];
@@ -1478,14 +1506,12 @@ shasum -a 256 ~/Downloads/Siren_0.3.2-alpha_aarch64.dmg</pre>
           }
           activeSrc = nextSrc;
           img.onload = () => {
-            if (activeSrc === nextSrc) img.style.opacity = "1";
+            if (activeSrc === nextSrc) animateTourSwap();
           };
           img.src = nextSrc;
           img.alt = tab.dataset.alt || "";
           if (img.complete && img.naturalWidth > 0) {
-            img.style.opacity = "1";
-          } else {
-            img.style.opacity = "0.5";
+            animateTourSwap();
           }
         };
 
@@ -1562,6 +1588,110 @@ shasum -a 256 ~/Downloads/Siren_0.3.2-alpha_aarch64.dmg</pre>
           else if (e.key === "ArrowLeft") renderLightbox((lbIdx - 1 + tabs.length) % tabs.length);
           else if (e.key === "ArrowRight") renderLightbox((lbIdx + 1) % tabs.length);
         });
+
+        // ── GSAP + ScrollTrigger choreography (with reduced-motion guard & cleanup) ──
+        const initMotion = () => {
+          if (reduceMotion()) return;
+          if (typeof window.gsap === "undefined" || typeof window.ScrollTrigger === "undefined") return;
+          const gsap = window.gsap;
+          const ScrollTrigger = window.ScrollTrigger;
+          gsap.registerPlugin(ScrollTrigger);
+
+          const ctx = gsap.context(() => {
+            // Above-the-fold staggered hero entrance
+            gsap.from(
+              [".hero-eyebrow", ".hero h1", ".hero-lead", ".cta-row", ".unsigned-note", ".hero-showcase"],
+              {
+                y: 14,
+                autoAlpha: 0,
+                duration: 0.7,
+                stagger: 0.06,
+                ease: "power3.out",
+                clearProps: "transform,opacity,visibility",
+              }
+            );
+
+            // Subtle parallax scrub on the hero screenshot only (outer frame stays locked)
+            gsap.fromTo(
+              ".window-screen img",
+              { yPercent: -3 },
+              {
+                yPercent: 3,
+                ease: "none",
+                scrollTrigger: {
+                  trigger: ".hero-showcase",
+                  start: "top bottom",
+                  end: "bottom top",
+                  scrub: true,
+                },
+              }
+            );
+
+            // Scroll-triggered reveals top-to-bottom (once: true, never stuck hidden)
+            gsap.utils.toArray("section.block").forEach((section) => {
+              const head = section.querySelector(".section-head");
+              const body = section.querySelectorAll(".tour-shell, .cap-cell, .table-wrap, .install-card");
+              const tl = gsap.timeline({
+                scrollTrigger: {
+                  trigger: section,
+                  start: "top 86%",
+                  once: true,
+                },
+              });
+              if (head) {
+                tl.from(head, {
+                  y: 18,
+                  autoAlpha: 0,
+                  duration: 0.55,
+                  ease: "power2.out",
+                  clearProps: "transform,opacity,visibility",
+                });
+              }
+              if (body.length) {
+                tl.from(
+                  body,
+                  {
+                    y: 18,
+                    autoAlpha: 0,
+                    duration: 0.5,
+                    stagger: body.length > 1 ? 0.05 : 0,
+                    ease: "power2.out",
+                    clearProps: "transform,opacity,visibility",
+                  },
+                  head ? "-=0.32" : 0
+                );
+              }
+            });
+
+            // Hairline rule draws between sections
+            gsap.utils.toArray(".section-rule").forEach((rule) => {
+              gsap.from(rule, {
+                scaleX: 0,
+                opacity: 0.25,
+                duration: 0.7,
+                ease: "power2.out",
+                clearProps: "transform,opacity",
+                scrollTrigger: {
+                  trigger: rule,
+                  start: "top 92%",
+                  once: true,
+                },
+              });
+            });
+          });
+
+          if (document.fonts && document.fonts.ready) {
+            document.fonts.ready.then(() => ScrollTrigger.refresh());
+          }
+          window.addEventListener("load", () => ScrollTrigger.refresh(), { once: true });
+          window.addEventListener("beforeunload", () => ctx.revert(), { once: true });
+        };
+
+        if (document.readyState === "loading") {
+          document.addEventListener("DOMContentLoaded", initMotion, { once: true });
+        } else {
+          initMotion();
+        }
       })();
     </script>
   </body>
